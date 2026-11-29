@@ -287,6 +287,7 @@ public sealed partial class MusselChartView
             }
         }
 
+        ArrangeDataLabels(map, position, new LabelBox(plotLeft, plotTop, plotRight, plotBottom), percent);
         ArrangeTracking(visible, position);
         ArrangeLegend(position, percent);
     }
@@ -1066,9 +1067,9 @@ public sealed partial class MusselChartView
 
         public string Translation => String.Create(CultureInfo.InvariantCulture, $"translate({OriginX:0.###} {OriginY:0.###})");
 
-        private double OriginX => Horizontal ? OffsetV + (ValueBase * ScaleV) : OffsetP + (PositionBase * ScaleP);
+        public double OriginX => Horizontal ? OffsetV + (ValueBase * ScaleV) : OffsetP + (PositionBase * ScaleP);
 
-        private double OriginY => Horizontal ? OffsetP + (PositionBase * ScaleP) : OffsetV - (ValueBase * ScaleV);
+        public double OriginY => Horizontal ? OffsetP + (PositionBase * ScaleP) : OffsetV - (ValueBase * ScaleV);
 
         public (double X, double Y) Map(double position, double value) => Horizontal
             ? (OffsetV + (value * ScaleV), OffsetP + (position * ScaleP))

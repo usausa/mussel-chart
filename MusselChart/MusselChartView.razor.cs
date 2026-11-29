@@ -47,6 +47,9 @@ public sealed partial class MusselChartView
     public bool LegendToggleEnabled { get; set; }
 
     [Parameter]
+    public ChartDataLabelsMode DataLabelsMode { get; set; }
+
+    [Parameter]
     public string? TrackingGroup { get; set; }
 
     [Parameter]

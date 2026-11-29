@@ -13,7 +13,7 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Stacked bars">
-        <MusselChartView Height="240">
+        <MusselChartView Height="240" DataLabelsMode="ChartDataLabelsMode.All">
             <CategoryAxis />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Store" Title="Store" StackGroup="total" ValueFormat="N0" />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Online" Title="Online" StackGroup="total" ValueFormat="N0" />
@@ -21,7 +21,7 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="100% stacked bars">
-        <MusselChartView Height="240" StackMode="ChartStackMode.Percent">
+        <MusselChartView Height="240" StackMode="ChartStackMode.Percent" DataLabelsMode="ChartDataLabelsMode.All">
             <CategoryAxis />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Store" Title="Store" StackGroup="total" ValueFormat="N0" />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Online" Title="Online" StackGroup="total" ValueFormat="N0" />
@@ -29,13 +29,13 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Horizontal ranking">
-        <MusselChartView Height="240" Orientation="ChartOrientation.Horizontal" LegendVisible="false">
+        <MusselChartView Height="240" Orientation="ChartOrientation.Horizontal" LegendVisible="false" DataLabelsMode="ChartDataLabelsMode.All">
             <CategoryAxis />
             <BarSeries Items="Ranking" Category="static x => x.Name" Y="static x => x.Value" Title="Units" Color="#3274D9" ValueFormat="N0" />
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Range bars of temperature (°C)">
-        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" DataLabelsMode="ChartDataLabelsMode.All">
             <CategoryAxis />
             <RangeBarSeries Items="Temperatures" Category="static x => x.Month" Low="static x => x.Low" High="static x => x.High" Title="Range" ValueFormat="{0:N1} °C" />
             <LineSeries Items="Temperatures" Category="static x => x.Month" Y="static x => x.Mean" Title="Mean" ValueFormat="{0:N1} °C" />

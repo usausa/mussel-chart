@@ -424,7 +424,7 @@ public sealed partial class MusselChartView
         {
             case ChartSeriesKind.Bar:
             case ChartSeriesKind.RangeBar:
-                AppendBar(state, text, sequence, bottom, top, value, slot, stackKey is not null);
+                AppendBar(state, text, sequence, x, bottom, top, value, slot, stackKey is not null);
                 return;
             case ChartSeriesKind.Scatter:
             case ChartSeriesKind.Bubble:
@@ -452,13 +452,13 @@ public sealed partial class MusselChartView
         state.Gap = false;
     }
 
-    private void AppendBar(SeriesState state, string text, long sequence, double bottom, double top, double value, long slot, bool stacked)
+    private void AppendBar(SeriesState state, string text, long sequence, double x, double bottom, double top, double value, long slot, bool stacked)
     {
         var low = Math.Min(bottom, top);
         var high = Math.Max(bottom, top);
         var lowText = stacked ? null : ChartFormat.Position(low - valueBase);
         var heightText = stacked ? null : ChartFormat.Position(high - low);
-        state.Bars.Add(new SeriesBar(sequence, text, value.ToString(CultureInfo.InvariantCulture), lowText, heightText, low, high, value, slot));
+        state.Bars.Add(new SeriesBar(sequence, text, value.ToString(CultureInfo.InvariantCulture), lowText, heightText, low, high, value, slot, x));
     }
 
     private (double Top, double Bottom) Stack((ChartSeriesKind Kind, string Group) key, long slot, double value)

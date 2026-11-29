@@ -106,6 +106,7 @@ The `Example` project shows a monitoring dashboard and a page for each kind of c
 | **Data** | Typed delegates, `ChartEntry` items, `ChartRingBuffer<T>` read incrementally on a time axis, gaps for missing values |
 | **Interaction** | A crosshair and a tooltip on hover or touch, shared by `TrackingGroup`, tooltips of slices, rings, cells, radar axes and state bands, and legend toggles of series and slices |
 | **Legend** | A list or a table with last, minimum, maximum and mean, and values and sides of the legend of other views |
+| **Data labels** | Values of the last point, the largest and the smallest, or every point of bars, range bars, lines and areas, left out where they would overlap |
 | **Hosting** | Interactive Server, WebAssembly (also trimmed) and Auto |
 
 ## 📖 API

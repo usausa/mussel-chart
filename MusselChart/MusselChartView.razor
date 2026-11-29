@@ -108,6 +108,15 @@
                         <text class="mussel-threshold-label" x="@line.LabelX" y="@line.LabelY" dy="-4" text-anchor="end" fill="@line.Color">@line.Label</text>
                     </g>
                 }
+                @if (dataLabels.Count > 0)
+                {
+                    <g class="mussel-data-labels" transform="@markerTransform">
+                        @foreach (var label in dataLabels)
+                        {
+                            <g @key="label.Key"><text class="mussel-data-label" x="@label.X" y="@label.Y" text-anchor="middle" dominant-baseline="central" fill="@label.Fill">@label.Text</text></g>
+                        }
+                    </g>
+                }
                 <g class="mussel-axis">
                     @foreach (var label in yLabels)
                     {

@@ -6,7 +6,7 @@ using System.Text;
 
 internal readonly record struct SeriesPoint(long Sequence, long Ticks, double X, double Value, double Top, double Bottom);
 
-internal readonly record struct SeriesBar(long Key, string XText, string ValueText, string? BottomText, string? HeightText, double Bottom, double Top, double Value, long StackSlot);
+internal readonly record struct SeriesBar(long Key, string XText, string ValueText, string? BottomText, string? HeightText, double Bottom, double Top, double Value, long StackSlot, double X);
 
 internal readonly record struct SeriesMarker(long Key, string XText, string YText, string? SizeText, double X, double Y, double Size);
 
@@ -235,15 +235,19 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
 {
     public (string? Y, string? Height) GetBarExtent(in SeriesBar bar)
     {
-        var bottom = bar.Bottom;
-        var top = bar.Top;
-        var far = bar.Value >= 0 ? bottom : top;
-        var clipped = (Kind == ChartSeriesKind.Bar) && ((far < ClipLow) || (far > ClipHigh));
-        if ((bar.BottomText is not null) && !clipped)
+        if ((bar.BottomText is not null) && !IsClipped(bar))
         {
             return (bar.BottomText, bar.HeightText);
         }
 
+        return TryGetBarRange(bar, out var bottom, out var top) ? (ChartFormat.Position(bottom - ValueBase), ChartFormat.Position(top - bottom)) : (null, null);
+    }
+
+    public bool TryGetBarRange(in SeriesBar bar, out double bottom, out double top)
+    {
+        bottom = bar.Bottom;
+        top = bar.Top;
+        var clipped = IsClipped(bar);
         if (StackGap > 0)
         {
             var half = StackGap / 2;
@@ -262,7 +266,7 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
 
             if (top <= bottom)
             {
-                return (null, null);
+                return false;
             }
         }
 
@@ -275,11 +279,21 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
             top = Math.Max(Math.Clamp(top, ClipLow, ClipHigh), bottom);
         }
 
-        return (ChartFormat.Position(bottom - ValueBase), ChartFormat.Position(top - bottom));
+        return true;
+    }
+
+    private bool IsClipped(in SeriesBar bar)
+    {
+        var far = bar.Value >= 0 ? bar.Bottom : bar.Top;
+        return (Kind == ChartSeriesKind.Bar) && ((far < ClipLow) || (far > ClipHigh));
     }
 }
 
 internal readonly record struct MarkerView(long Key, string XText, string YText, string? SizeText, string Cx, string Cy, string R, string? Path, string? OutsideText);
+
+internal readonly record struct DataLabelKey(SeriesState State, long Sequence, bool Low);
+
+internal readonly record struct DataLabelView(DataLabelKey Key, string X, string Y, string? Fill, string Text);
 
 internal readonly record struct AxisLabel(string Position, string Text);
 

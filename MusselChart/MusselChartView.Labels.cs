@@ -1,0 +1,321 @@
+namespace MusselChart;
+
+using MusselChart.Internal;
+
+public sealed partial class MusselChartView
+{
+    private const double DataLabelFontSize = 11;
+
+    private const double DataLabelOffset = 4;
+
+    private const double DataLabelPadding = 1;
+
+    private const double DataLabelSpacing = 2;
+
+    private const double LiveDotRadius = 4;
+
+    private const double LabelEdgeTolerance = 0.5;
+
+    private readonly List<DataLabelView> dataLabels = [];
+
+    private readonly List<LabelItem> labelItems = [];
+
+    private readonly List<LabelSeries> labelSeries = [];
+
+    private readonly List<LabelBox> placedLabels = [];
+
+    private void ArrangeDataLabels(in PlotMap map, in PositionRange position, in LabelBox plot, bool percent)
+    {
+        dataLabels.Clear();
+        labelItems.Clear();
+        labelSeries.Clear();
+        placedLabels.Clear();
+        var mode = DataLabelsMode;
+        if (mode == ChartDataLabelsMode.None)
+        {
+            return;
+        }
+
+        foreach (var view in seriesViews)
+        {
+            if (view.Markers is null)
+            {
+                labelSeries.Add(CollectLabelItems(view, position));
+            }
+        }
+
+        var frame = new LabelBox(plot.Left - map.OriginX, plot.Top - map.OriginY, plot.Right - map.OriginX, plot.Bottom - map.OriginY);
+        var all = mode == ChartDataLabelsMode.All;
+        var last = all || (mode == ChartDataLabelsMode.Last);
+        var extremes = all || (mode == ChartDataLabelsMode.MinMax);
+        if (last)
+        {
+            foreach (var series in labelSeries)
+            {
+                if (series.Last >= 0)
+                {
+                    PlaceDataLabel(series, series.Last, map, frame, percent);
+                }
+            }
+        }
+
+        if (extremes)
+        {
+            foreach (var series in labelSeries)
+            {
+                if ((series.Maximum >= 0) && !(last && (series.Maximum == series.Last)))
+                {
+                    PlaceDataLabel(series, series.Maximum, map, frame, percent);
+                }
+            }
+
+            foreach (var series in labelSeries)
+            {
+                if ((series.Minimum >= 0) && (series.Minimum != series.Maximum) && !(last && (series.Minimum == series.Last)))
+                {
+                    PlaceDataLabel(series, series.Minimum, map, frame, percent);
+                }
+            }
+        }
+
+        if (!all)
+        {
+            return;
+        }
+
+        foreach (var series in labelSeries)
+        {
+            for (var i = series.Start; i < series.End; i++)
+            {
+                if ((i != series.Last) && (i != series.Maximum) && (i != series.Minimum))
+                {
+                    PlaceDataLabel(series, i, map, frame, percent);
+                }
+            }
+        }
+    }
+
+    private LabelSeries CollectLabelItems(SeriesView view, in PositionRange position)
+    {
+        var state = view.State;
+        var share = (stackMode == ChartStackMode.Percent) && (state.Series.StackKey is not null);
+        var start = labelItems.Count;
+        if (IsBarKind(view.Kind))
+        {
+            var range = view.Kind == ChartSeriesKind.RangeBar;
+            foreach (var bar in state.Bars)
+            {
+                if ((bar.X >= position.Start) && (bar.X <= position.End) && view.TryGetBarRange(bar, out var low, out var high))
+                {
+                    var value = share ? Math.Sign(bar.Value) * (bar.Top - bar.Bottom) : bar.Value;
+                    labelItems.Add(new LabelItem(bar.Key, bar.X + state.BarOffset, low, high, value, range ? bar.Bottom : value));
+                }
+            }
+        }
+        else
+        {
+            foreach (var point in state.Points)
+            {
+                if (Double.IsFinite(point.Value) && (point.X >= position.Start) && (point.X <= position.End))
+                {
+                    var value = share ? point.Top - point.Bottom : point.Value;
+                    labelItems.Add(new LabelItem(point.Sequence, point.X, point.Top, point.Top, value, value));
+                }
+            }
+        }
+
+        var end = labelItems.Count;
+        var maximum = -1;
+        var minimum = -1;
+        for (var i = start; i < end; i++)
+        {
+            if ((maximum < 0) || (labelItems[i].Value > labelItems[maximum].Value))
+            {
+                maximum = i;
+            }
+
+            if ((minimum < 0) || (labelItems[i].LowValue < labelItems[minimum].LowValue))
+            {
+                minimum = i;
+            }
+        }
+
+        return new LabelSeries(view, share, start, end, end > start ? end - 1 : -1, maximum, minimum);
+    }
+
+    private void PlaceDataLabel(in LabelSeries series, int index, in PlotMap map, in LabelBox plot, bool percent)
+    {
+        var view = series.View;
+        var item = labelItems[index];
+        if (!IsBarKind(view.Kind))
+        {
+            var text = FormatDataLabel(view.State.Series.Options, item.Value, series.Share, percent);
+            var live = view.State.Series.Options.Live && (index == series.Last);
+            if (TryPlaceLineLabel(view, item, ChartText.Measure(text, DataLabelFontSize), live, map, plot, out var box))
+            {
+                AddDataLabel(view.State, item.Key, false, text, box, null);
+            }
+
+            return;
+        }
+
+        PlaceBarLabel(series, item, true, map, plot, percent);
+        if (view.Kind == ChartSeriesKind.RangeBar)
+        {
+            PlaceBarLabel(series, item, false, map, plot, percent);
+        }
+    }
+
+    private void PlaceBarLabel(in LabelSeries series, in LabelItem item, bool high, in PlotMap map, in LabelBox plot, bool percent)
+    {
+        var view = series.View;
+        var text = FormatDataLabel(view.State.Series.Options, high ? item.Value : item.LowValue, series.Share, percent);
+        var atHigh = view.Kind == ChartSeriesKind.RangeBar ? high : item.Value >= 0;
+        if (TryPlaceBarLabel(view, item, atHigh, ChartText.Measure(text, DataLabelFontSize), map, plot, out var box, out var inside))
+        {
+            AddDataLabel(view.State, item.Key, !high, text, box, inside ? ChartColor.Contrast(view.State.Color) : null);
+        }
+    }
+
+    private void AddDataLabel(SeriesState state, long key, bool low, string text, in LabelBox box, string? fill)
+    {
+        placedLabels.Add(box);
+        dataLabels.Add(new DataLabelView(
+            new DataLabelKey(state, key, low),
+            ChartGeometry.Text((box.Left + box.Right) / 2),
+            ChartGeometry.Text((box.Top + box.Bottom) / 2),
+            fill,
+            text));
+    }
+
+    private string FormatDataLabel(SeriesOptions options, double value, bool share, bool percent)
+    {
+        if (share)
+        {
+            return percent && (yAxis is { } axis) && ((axis.LabelFormat is not null) || (axis.LabelFormatter is not null))
+                ? ChartFormat.Value(value, axis.LabelFormat, axis.LabelFormatter, culture)
+                : (value / 100).ToString("P0", culture);
+        }
+
+        var (format, formatter) = ChartFormat.Pick(options.ValueFormat, options.ValueFormatter, yAxis?.LabelFormat, yAxis?.LabelFormatter);
+        return ChartFormat.Value(value, format, formatter, culture);
+    }
+
+    private bool TryPlaceBarLabel(SeriesView view, in LabelItem item, bool atHigh, double width, in PlotMap map, in LabelBox plot, out LabelBox box, out bool inside)
+    {
+        var half = view.State.BarWidth / 2;
+        var (x1, y1) = map.MapFromOrigin(item.Position - half, item.Low);
+        var (x2, y2) = map.MapFromOrigin(item.Position + half, item.High);
+        var bar = new LabelBox(Math.Max(Math.Min(x1, x2), plot.Left), Math.Max(Math.Min(y1, y2), plot.Top), Math.Min(Math.Max(x1, x2), plot.Right), Math.Min(Math.Max(y1, y2), plot.Bottom));
+        inside = true;
+        if ((bar.Right < bar.Left) || (bar.Bottom < bar.Top))
+        {
+            box = default;
+            return false;
+        }
+
+        var height = ChartText.LineHeight(DataLabelFontSize);
+        var centerX = (bar.Left + bar.Right) / 2;
+        var centerY = (bar.Top + bar.Bottom) / 2;
+        if (view.StackGap > 0)
+        {
+            box = CreateBox(centerX - (width / 2), centerY - (height / 2), width, height);
+            return FitsInside(bar, box) && IsFree(box);
+        }
+
+        if (map.Horizontal)
+        {
+            var top = Shift(centerY - (height / 2), height, plot.Top, plot.Bottom);
+            box = atHigh ? CreateBox(bar.Right + DataLabelOffset, top, width, height) : CreateBox(bar.Left - DataLabelOffset - width, top, width, height);
+        }
+        else
+        {
+            var left = Shift(centerX - (width / 2), width, plot.Left, plot.Right);
+            box = atHigh ? CreateBox(left, bar.Top - DataLabelOffset - height, width, height) : CreateBox(left, bar.Bottom + DataLabelOffset, width, height);
+        }
+
+        if (IsInside(plot, box) && IsFree(box))
+        {
+            inside = false;
+            return true;
+        }
+
+        if (map.Horizontal)
+        {
+            box = atHigh ? CreateBox(bar.Right - DataLabelOffset - width, centerY - (height / 2), width, height) : CreateBox(bar.Left + DataLabelOffset, centerY - (height / 2), width, height);
+        }
+        else
+        {
+            box = atHigh ? CreateBox(centerX - (width / 2), bar.Top + DataLabelOffset, width, height) : CreateBox(centerX - (width / 2), bar.Bottom - DataLabelOffset - height, width, height);
+        }
+
+        return FitsInside(bar, box) && IsFree(box);
+    }
+
+    private bool TryPlaceLineLabel(SeriesView view, in LabelItem item, double width, bool live, in PlotMap map, in LabelBox plot, out LabelBox box)
+    {
+        var (x, y) = map.MapFromOrigin(item.Position, item.High);
+        if (!IsInside(plot, new LabelBox(x, y, x, y)))
+        {
+            box = default;
+            return false;
+        }
+
+        var height = ChartText.LineHeight(DataLabelFontSize);
+        var offset = Math.Max(live ? LiveDotRadius : 0, view.State.Series.Options.Thickness / 2) + DataLabelOffset;
+        if (map.Horizontal)
+        {
+            var top = Shift(y - (height / 2), height, plot.Top, plot.Bottom);
+            box = CreateBox(x + offset, top, width, height);
+            if (IsInside(plot, box) && IsFree(box))
+            {
+                return true;
+            }
+
+            box = CreateBox(x - offset - width, top, width, height);
+        }
+        else
+        {
+            var left = Shift(x - (width / 2), width, plot.Left, plot.Right);
+            box = CreateBox(left, y - offset - height, width, height);
+            if (IsInside(plot, box) && IsFree(box))
+            {
+                return true;
+            }
+
+            box = CreateBox(left, y + offset, width, height);
+        }
+
+        return IsInside(plot, box) && IsFree(box);
+    }
+
+    private bool IsFree(in LabelBox box)
+    {
+        foreach (var placed in placedLabels)
+        {
+            if ((box.Left < placed.Right + DataLabelSpacing) && (box.Right > placed.Left - DataLabelSpacing) && (box.Top < placed.Bottom + DataLabelSpacing) && (box.Bottom > placed.Top - DataLabelSpacing))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static LabelBox CreateBox(double left, double top, double width, double height) => new(left, top, left + width, top + height);
+
+    private static double Shift(double start, double length, double low, double high) =>
+        length <= high - low ? Math.Clamp(start, low, high - length) : start;
+
+    private static bool IsInside(in LabelBox plot, in LabelBox box) =>
+        (box.Left >= plot.Left - LabelEdgeTolerance) && (box.Right <= plot.Right + LabelEdgeTolerance) && (box.Top >= plot.Top - LabelEdgeTolerance) && (box.Bottom <= plot.Bottom + LabelEdgeTolerance);
+
+    private static bool FitsInside(in LabelBox bar, in LabelBox box) =>
+        (box.Left >= bar.Left + DataLabelPadding) && (box.Right <= bar.Right - DataLabelPadding) && (box.Top >= bar.Top + DataLabelPadding) && (box.Bottom <= bar.Bottom - DataLabelPadding);
+
+    private readonly record struct LabelItem(long Key, double Position, double Low, double High, double Value, double LowValue);
+
+    private readonly record struct LabelSeries(SeriesView View, bool Share, int Start, int End, int Last, int Maximum, int Minimum);
+
+    private readonly record struct LabelBox(double Left, double Top, double Right, double Bottom);
+}

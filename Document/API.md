@@ -14,6 +14,7 @@ Axes and series are written as child components, and every component passes othe
 | `LegendVisible` | `bool?` | `null` | `null` shows the legend for two or more series with a title |
 | `LegendMode`, `LegendValues` | `ChartLegendMode`, `ChartLegendValues` | `List`, `None` | A list, or a table with `Last`, `Min`, `Max` and `Mean` of the points in view |
 | `LegendToggleEnabled` | `bool` | `false` | Clicking a legend item hides or shows its series; the last visible series stays. Hidden series show again when this is turned off, when the legend is hidden, or when a series leaves the legend |
+| `DataLabelsMode` | `ChartDataLabelsMode` | `None` | Values beside the points in view: `Last` (the last point of each series), `MinMax` (the largest and the smallest) or `All`; scatter and bubble series get none |
 | `TrackballMode` | `ChartTrackballMode` | `Hover` | `None` turns the crosshair and the tooltip off for the pointer over this chart; a chart in a `TrackingGroup` still follows the others |
 | `TooltipVisible` | `bool` | `true` | `false` keeps only the crosshair and the points |
 | `TrackingGroup`, `TrackingGroupMode` | `string?`, `ChartTrackingGroupMode` | `null`, `Crosshair` | Charts of the same group follow the chart under the pointer; `Tooltip` also shows their tooltips |
@@ -60,6 +61,19 @@ The tooltip formats values with `ValueFormat` (`N`, `F` and `P` formats and the 
 | Scatter | Points filled at `FillOpacity` and outlined with the series color; a point past an end of the X axis is drawn while its shape reaches into the plot, and the crosshair and the tooltip leave it out. With only scatter and bubble series, the crosshair snaps to the nearest point inside the plot in both directions and the tooltip shows only that point |
 | Bubbles | The area grows from 0 to the largest size among the visible bubble series: 0 and below get `MinBubbleSize` and the largest value gets `MaxBubbleSize`. `SizeIncludesZero` set to `false` starts from the smallest value. A point without a size is skipped, larger bubbles are drawn first, and the automatic ends of the axes grow by the radius of the largest bubble, as does the end of a time window without `Maximum`, which keeps its length |
 | Updates | Only a time axis with absolute values appends new points, and only while every series reads a `ChartRingBuffer` and the series of each stack read the same one; with a series that reads an array, on numeric and category axes and in `Percent` stacks, every point is read again at each render. A new `TimeZone` or a new delegate such as `Y` reads every point again; a static lambda, or one that uses only `this`, stays the same at each render, while one that captures a local variable does not. Scatter and bubble points already drawn keep their attributes when the window moves, and are written again when the scale of an axis or of the bubbles changes, as with a growing automatic time range or a new value range |
+
+### Data labels
+
+Labels are placed in this order, and a label that does not fit in the plot or comes within 2 pixels of one placed before it is left out: the last point of each series, the largest, the smallest, then the others.  
+
+| Element | Placement |
+|---|---|
+| Bar | 4 pixels outside the end of its value, or 4 pixels inside it when there is no room outside |
+| Stacked bar | The middle of its segment, only when it fits |
+| Range bar | The high value at the high end and the low value at the low end |
+| Line and area | Above the point (right of it in a horizontal chart), or below it (left of it) when there is no room |
+
+Labels are 11 pixels in `--mussel-secondary-text`, and white or dark by the color of the bar inside bars. They take the format of the legend; a series of a 100% stack shows its share of the stack, in the `LabelFormat` or `LabelFormatter` of an axis of only 100% stacks, otherwise like `35%`. Labels already drawn keep their attributes when the window moves, as scatter points do.  
 
 ## 🍩 MusselPieChartView
 
@@ -236,8 +250,8 @@ These are shared with the other Mussel libraries. Their light defaults follow th
 | `--mussel-good`, `--mussel-warning`, `--mussel-serious`, `--mussel-critical` | Threshold lines and bands, and the losses of sparklines |
 | `--mussel-font-family` | Font family |
 
-The level colors of `MusselRadialBarView`, `MusselBarGaugeView`, `MusselStatView` and `MusselStateTimelineView` stay the dark values in both themes and do not follow these variables. Series, slices and rings beyond the palette, and every view with an empty palette, are gray (`#B5B3AA`). Shades and gradients of a color, and the text on it, are worked out from hex colors (`#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`); shades keep the alpha of the color. The text drawn on a color, that is the inside labels of `MusselPieChartView`, the text on the bands of `MusselStateTimelineView` and the text of a `Gradient` tile of `MusselStatView`, is white or dark by the lightness of the color, which does not count its transparency, so for translucent colors set `fill` on `.mussel-pie-label` or `.mussel-timeline-text` in a global stylesheet. The text of a `Gradient` tile cannot be changed from an app, so give such a tile an opaque `Fill`. The colors of `MusselStatView` and `MusselRadialBarView`, and the marks of tooltips, are CSS colors of up to 64 characters; a color that is empty, longer, with `url(`, or with characters other than ASCII letters and digits, space and `# ( ) , . % - /` is not used: the tile and the rings take the color they would take without it, down to gray, and a tooltip shows no mark.  
+The level colors of `MusselRadialBarView`, `MusselBarGaugeView`, `MusselStatView` and `MusselStateTimelineView` stay the dark values in both themes and do not follow these variables. Series, slices and rings beyond the palette, and every view with an empty palette, are gray (`#B5B3AA`). Shades and gradients of a color, and the text on it, are worked out from hex colors (`#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`); shades keep the alpha of the color. The text drawn on a color, that is the inside labels of `MusselPieChartView`, the data labels inside bars of `MusselChartView`, the text on the bands of `MusselStateTimelineView` and the text of a `Gradient` tile of `MusselStatView`, is white or dark by the lightness of the color, which does not count its transparency, so for translucent colors set `fill` on `.mussel-pie-label`, `.mussel-data-label` or `.mussel-timeline-text` in a global stylesheet. The text of a `Gradient` tile cannot be changed from an app, so give such a tile an opaque `Fill`. The colors of `MusselStatView` and `MusselRadialBarView`, and the marks of tooltips, are CSS colors of up to 64 characters; a color that is empty, longer, with `url(`, or with characters other than ASCII letters and digits, space and `# ( ) , . % - /` is not used: the tile and the rings take the color they would take without it, down to gray, and a tooltip shows no mark.  
 
 ## 🚧 Not supported yet
 
-A second value axis, data labels, markers and smooth lines of series, annotations, selection, downsampling, vertical bar gauges, animations other than the live point, and the `Auto` layout of KPI tiles.  
+A second value axis, markers and smooth lines of series, annotations, selection, downsampling, vertical bar gauges, animations other than the live point, and the `Auto` layout of KPI tiles.  

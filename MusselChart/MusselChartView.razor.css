@@ -62,6 +62,12 @@
     font-size: 11px;
 }
 
+.mussel-data-labels {
+    fill: var(--mussel-secondary-text, #52514E);
+    font-size: 11px;
+    pointer-events: none;
+}
+
 .mussel-band {
     fill-opacity: 0.15;
 }

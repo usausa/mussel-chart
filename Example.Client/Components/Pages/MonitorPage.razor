@@ -33,7 +33,7 @@
 
         <section class="panel span-6">
             <h2>Network (KB/s)</h2>
-            <MusselChartView Height="180" Palette="ChartPalettes.PurpleShadesDark" LegendVisible="true" TrackingGroup="monitor" TrackingGroupMode="ChartTrackingGroupMode.Tooltip">
+            <MusselChartView Height="180" Palette="ChartPalettes.PurpleShadesDark" LegendVisible="true" TrackingGroup="monitor" TrackingGroupMode="ChartTrackingGroupMode.Tooltip" DataLabelsMode="ChartDataLabelsMode.Last">
                 <DateTimeAxis WindowSize="Window" />
                 <NumericAxis Minimum="0" />
                 <AreaSeries Items="Feed.Samples" X="static x => x.Time" Y="static x => x.Receive" Title="Receive" StackGroup="network" FillOpacity="0.4" ValueFormat="{0:N0} KB/s" LiveIndicatorVisible="true" />
