@@ -175,13 +175,19 @@
             <ChartTooltip />
             @if (legendVisible && (LegendMode == ChartLegendMode.Table))
             {
-                <table class="mussel-legend-table">
+                <table class="@(LegendSortEnabled ? "mussel-legend-table mussel-legend-sortable" : "mussel-legend-table")">
                     <thead>
                         <tr>
-                            <th>Name</th>
                             @foreach (var column in legendColumns)
                             {
-                                <th>@column</th>
+                                var sorted = legendSorted && (column.Key == legendSortBy);
+                                <th class="@(sorted ? "mussel-legend-sorted" : null)" aria-sort="@(sorted ? LegendSortText : null)" @onclick="() => SortLegendAsync(column.Key)">
+                                    @column.Text
+                                    @if (sorted)
+                                    {
+                                        <svg class="mussel-legend-arrow" width="7.2" height="3.6" viewBox="0 0 7.2 3.6"><polyline points="@LegendArrowPoints" /></svg>
+                                    }
+                                </th>
                             }
                         </tr>
                     </thead>

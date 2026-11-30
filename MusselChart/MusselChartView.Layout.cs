@@ -24,7 +24,17 @@ public sealed partial class MusselChartView
 
     private const int MaxStackAllocatedSlots = 32;
 
+    private const CompareOptions LegendNameOptions = CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.NumericOrdering;
+
     private static readonly List<string> NoLegendValues = [];
+
+    private static readonly (ChartLegendValues Value, ChartLegendSortKey Key, string Text)[] LegendValueHeaders =
+    [
+        (ChartLegendValues.Last, ChartLegendSortKey.Last, "Last *"),
+        (ChartLegendValues.Min, ChartLegendSortKey.Min, "Min"),
+        (ChartLegendValues.Max, ChartLegendSortKey.Max, "Max"),
+        (ChartLegendValues.Mean, ChartLegendSortKey.Mean, "Mean")
+    ];
 
     private static readonly DateTime SampleTime = new(2000, 10, 20, 20, 0, 0, DateTimeKind.Unspecified);
 
@@ -80,7 +90,7 @@ public sealed partial class MusselChartView
 
     private readonly List<LegendRow> legendRows = [];
 
-    private readonly List<string> legendColumns = [];
+    private readonly List<LegendColumn> legendColumns = [];
 
     private readonly List<SeriesView> seriesViews = [];
 
@@ -155,6 +165,8 @@ public sealed partial class MusselChartView
     private string? categoriesText;
 
     private bool legendVisible;
+
+    private bool legendSorted;
 
     private bool hasSecondaryAxis;
 
@@ -1123,6 +1135,7 @@ public sealed partial class MusselChartView
     private void ArrangeLegend(in PositionRange position)
     {
         legendSections = NoLegendSections;
+        legendSorted = false;
         var listed = 0;
         foreach (var series in seriesList)
         {
@@ -1138,12 +1151,13 @@ public sealed partial class MusselChartView
         legendValueColumns.Clear();
         if (LegendMode == ChartLegendMode.Table)
         {
-            foreach (var value in (ReadOnlySpan<ChartLegendValues>)[ChartLegendValues.Last, ChartLegendValues.Min, ChartLegendValues.Max, ChartLegendValues.Mean])
+            legendColumns.Add(new LegendColumn(ChartLegendSortKey.Name, "Name"));
+            foreach (var (value, key, text) in LegendValueHeaders)
             {
                 if ((LegendValues & value) != 0)
                 {
                     legendValueColumns.Add(value);
-                    legendColumns.Add(value == ChartLegendValues.Last ? "Last *" : value.ToString());
+                    legendColumns.Add(new LegendColumn(key, text));
                 }
             }
         }
@@ -1158,15 +1172,50 @@ public sealed partial class MusselChartView
                 var secondaryRow = series.YAxis == ChartAxisTarget.Secondary;
                 left |= !secondaryRow;
                 right |= secondaryRow;
-                legendRows.Add(new LegendRow(series, series.Title!, state.Color, !state.Visible, series.Kind is not (ChartSeriesKind.Line or ChartSeriesKind.Area), secondaryRow, CreateLegendValues(state, position)));
+                var values = CreateLegendValues(state, position, out var sortValue);
+                legendRows.Add(new LegendRow(series, series.Title!, state.Color, !state.Visible, series.Kind is not (ChartSeriesKind.Line or ChartSeriesKind.Area), secondaryRow, values, legendRows.Count, sortValue));
             }
         }
 
         legendSections = left ? (right ? BothLegendSections : PrimaryLegendSections) : (right ? SecondaryLegendSections : NoLegendSections);
+        legendSorted = (legendSortMode != ChartSortMode.None) && HasLegendColumn(legendSortBy);
+        if (legendSorted)
+        {
+            legendRows.Sort(CompareLegendRows);
+        }
     }
 
-    private List<string> CreateLegendValues(SeriesState state, in PositionRange position)
+    private bool HasLegendColumn(ChartLegendSortKey key)
     {
+        foreach (var column in legendColumns)
+        {
+            if (column.Key == key)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private int CompareLegendRows(LegendRow x, LegendRow y)
+    {
+        var result = legendSortBy == ChartLegendSortKey.Name
+            ? culture.CompareInfo.Compare(x.Title, y.Title, LegendNameOptions)
+            : SortValueOf(x).CompareTo(SortValueOf(y));
+        if (legendSortMode == ChartSortMode.Descending)
+        {
+            result = -result;
+        }
+
+        return result != 0 ? result : x.Index.CompareTo(y.Index);
+    }
+
+    private static double SortValueOf(LegendRow row) => Double.IsNaN(row.SortValue) ? Double.NegativeInfinity : row.SortValue;
+
+    private List<string> CreateLegendValues(SeriesState state, in PositionRange position, out double sortValue)
+    {
+        sortValue = Double.NaN;
         if (legendValueColumns.Count == 0)
         {
             return NoLegendValues;
@@ -1188,6 +1237,18 @@ public sealed partial class MusselChartView
                 maximum = Math.Max(maximum, point.Value);
                 sum += point.Value;
             }
+        }
+
+        if (count > 0)
+        {
+            sortValue = legendSortBy switch
+            {
+                ChartLegendSortKey.Last => last,
+                ChartLegendSortKey.Min => minimum,
+                ChartLegendSortKey.Max => maximum,
+                ChartLegendSortKey.Mean => sum / count,
+                _ => Double.NaN
+            };
         }
 
         var options = state.Series.Options;

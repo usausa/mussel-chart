@@ -305,4 +305,6 @@ internal readonly record struct ThresholdBand(string X, string Y, string Width, 
 
 internal readonly record struct LivePoint(string X, string Y, string Color);
 
-internal sealed record LegendRow(ChartSeries Series, string Title, string Color, bool Hidden, bool Dot, bool Secondary, List<string> Values);
+internal sealed record LegendRow(ChartSeries Series, string Title, string Color, bool Hidden, bool Dot, bool Secondary, List<string> Values, int Index, double SortValue);
+
+internal readonly record struct LegendColumn(ChartLegendSortKey Key, string Text);

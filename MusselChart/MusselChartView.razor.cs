@@ -24,6 +24,14 @@ public sealed partial class MusselChartView
 
     private TimeZoneInfo zone = TimeZoneInfo.Local;
 
+    private ChartLegendSortKey legendSortBy;
+
+    private ChartSortMode legendSortMode;
+
+    private ChartLegendSortKey givenLegendSortBy;
+
+    private ChartSortMode givenLegendSortMode;
+
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
 
@@ -49,6 +57,21 @@ public sealed partial class MusselChartView
     public bool LegendToggleEnabled { get; set; }
 
     [Parameter]
+    public bool LegendSortEnabled { get; set; }
+
+    [Parameter]
+    public ChartLegendSortKey LegendSortBy { get; set; }
+
+    [Parameter]
+    public EventCallback<ChartLegendSortKey> LegendSortByChanged { get; set; }
+
+    [Parameter]
+    public ChartSortMode LegendSortMode { get; set; }
+
+    [Parameter]
+    public EventCallback<ChartSortMode> LegendSortModeChanged { get; set; }
+
+    [Parameter]
     public ChartDataLabelsMode DataLabelsMode { get; set; }
 
     [Parameter]
@@ -67,6 +90,25 @@ public sealed partial class MusselChartView
     public TimeZoneInfo? TimeZone { get; set; }
 
     private string GroupModeText => TrackingGroupMode == ChartTrackingGroupMode.Tooltip ? "tooltip" : "crosshair";
+
+    private string LegendSortText => legendSortMode == ChartSortMode.Descending ? "descending" : "ascending";
+
+    private string LegendArrowPoints => legendSortMode == ChartSortMode.Descending ? "0,0 3.6,3.6 7.2,0" : "0,3.6 3.6,0 7.2,3.6";
+
+    protected override void OnParametersSet()
+    {
+        if (LegendSortBy != givenLegendSortBy)
+        {
+            givenLegendSortBy = LegendSortBy;
+            legendSortBy = LegendSortBy;
+        }
+
+        if (LegendSortMode != givenLegendSortMode)
+        {
+            givenLegendSortMode = LegendSortMode;
+            legendSortMode = LegendSortMode;
+        }
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -155,6 +197,36 @@ public sealed partial class MusselChartView
         }
 
         rebuildRequired = true;
+    }
+
+    private async Task SortLegendAsync(ChartLegendSortKey key)
+    {
+        if (!LegendSortEnabled)
+        {
+            return;
+        }
+
+        var previousKey = legendSortBy;
+        var previousMode = legendSortMode;
+        if ((key != legendSortBy) || (legendSortMode == ChartSortMode.None))
+        {
+            legendSortBy = key;
+            legendSortMode = ChartSortMode.Descending;
+        }
+        else
+        {
+            legendSortMode = legendSortMode == ChartSortMode.Descending ? ChartSortMode.Ascending : ChartSortMode.None;
+        }
+
+        if (legendSortBy != previousKey)
+        {
+            await LegendSortByChanged.InvokeAsync(legendSortBy).ConfigureAwait(true);
+        }
+
+        if (legendSortMode != previousMode)
+        {
+            await LegendSortModeChanged.InvokeAsync(legendSortMode).ConfigureAwait(true);
+        }
     }
 
     private void Prepare()
