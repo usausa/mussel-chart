@@ -4,7 +4,80 @@ internal readonly record struct ChartRangeOptions(double? Minimum, double? Maxim
 
 internal static class ChartRange
 {
+    private const int MaxIterations = 64;
+
     public static AxisScale Resolve(double minimum, double maximum, in ChartRangeOptions options, int divisions)
+    {
+        var (low, high, fixedMinimum, fixedMaximum) = GetBounds(minimum, maximum, options);
+        return NiceScale.Create(low, high, divisions, options.Nice && (fixedMinimum is null), options.Nice && (fixedMaximum is null));
+    }
+
+    public static AxisScale ResolveAligned(double minimum, double maximum, in ChartRangeOptions options, in AxisScale primary)
+    {
+        var (low, high, fixedMinimum, fixedMaximum) = GetBounds(minimum, maximum, options);
+        var steps = SnapIndex((primary.Maximum - primary.Minimum) / primary.Interval);
+        if (!Double.IsFinite(steps) || (steps <= 0))
+        {
+            return new AxisScale(low, high, high - low);
+        }
+
+        if (((fixedMinimum is not null) && (fixedMaximum is not null)) || !options.Nice)
+        {
+            return new AxisScale(low, high, (high - low) / steps);
+        }
+
+        if (fixedMinimum is not null)
+        {
+            var step = NiceScale.Step((high - low) / steps);
+            return new AxisScale(low, low + (step * steps), step);
+        }
+
+        if (fixedMaximum is not null)
+        {
+            var step = NiceScale.Step((high - low) / steps);
+            return new AxisScale(high - (step * steps), high, step);
+        }
+
+        var offset = SnapIndex((NiceScale.Ceiling(primary.Minimum, primary.Interval) - primary.Minimum) / primary.Interval);
+        var interval = NiceScale.Step((high - low) / steps);
+        for (var i = 0; i < MaxIterations; i++)
+        {
+            var index = Math.Floor((low / interval) + offset + NiceScale.Tolerance);
+            var end = NiceScale.Multiple(index - offset + steps, interval);
+            if (end >= high - (interval * NiceScale.Tolerance))
+            {
+                return new AxisScale(NiceScale.Multiple(index - offset, interval), end, interval);
+            }
+
+            interval = NiceScale.NextStep(interval);
+        }
+
+        return new AxisScale(low, high, (high - low) / steps);
+    }
+
+    public static (double? Minimum, double? Maximum) FixedEnds(double? minimum, double? maximum)
+    {
+        var low = Finite(minimum);
+        var high = Finite(maximum);
+        return (low is { } start) && (high is { } end) && !(end > start) ? (null, null) : (low, high);
+    }
+
+    public static double Above(double end) => end + 1 > end ? end + 1 : end + GetGap(end);
+
+    public static double Below(double end) => end - 1 < end ? end - 1 : end - GetGap(end);
+
+    public static (double Minimum, double Maximum) Pad(double minimum, double maximum, double padding, double length)
+    {
+        if ((padding <= 0) || !(length > padding * 2) || !Double.IsFinite(minimum) || !Double.IsFinite(maximum))
+        {
+            return (minimum, maximum);
+        }
+
+        var extra = (maximum - minimum) / (1 - (padding * 2 / length)) * padding / length;
+        return (minimum - extra, maximum + extra);
+    }
+
+    private static (double Low, double High, double? FixedMinimum, double? FixedMaximum) GetBounds(double minimum, double maximum, in ChartRangeOptions options)
     {
         if (!Double.IsFinite(minimum) || !Double.IsFinite(maximum))
         {
@@ -50,32 +123,16 @@ internal static class ChartRange
             }
         }
 
-        return NiceScale.Create(minimum, maximum, divisions, options.Nice && (fixedMinimum is null), options.Nice && (fixedMaximum is null));
-    }
-
-    public static (double? Minimum, double? Maximum) FixedEnds(double? minimum, double? maximum)
-    {
-        var low = Finite(minimum);
-        var high = Finite(maximum);
-        return (low is { } start) && (high is { } end) && !(end > start) ? (null, null) : (low, high);
-    }
-
-    public static double Above(double end) => end + 1 > end ? end + 1 : end + GetGap(end);
-
-    public static double Below(double end) => end - 1 < end ? end - 1 : end - GetGap(end);
-
-    public static (double Minimum, double Maximum) Pad(double minimum, double maximum, double padding, double length)
-    {
-        if ((padding <= 0) || !(length > padding * 2) || !Double.IsFinite(minimum) || !Double.IsFinite(maximum))
-        {
-            return (minimum, maximum);
-        }
-
-        var extra = (maximum - minimum) / (1 - (padding * 2 / length)) * padding / length;
-        return (minimum - extra, maximum + extra);
+        return (minimum, maximum, fixedMinimum, fixedMaximum);
     }
 
     private static double? Finite(double? value) => (value is { } number) && Double.IsFinite(number) ? number : null;
+
+    private static double SnapIndex(double value)
+    {
+        var index = Math.Round(value);
+        return Math.Abs(value - index) <= NiceScale.Tolerance ? index : value;
+    }
 
     private static double GetGap(double end)
     {

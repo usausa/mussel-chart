@@ -231,7 +231,7 @@ internal sealed class SeriesState
     }
 }
 
-internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ClipLow, double ClipHigh)
+internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ClipLow, double ClipHigh, string? Axis, string MarkerTransform)
 {
     public (string? Y, string? Height) GetBarExtent(in SeriesBar bar)
     {
@@ -297,10 +297,12 @@ internal readonly record struct DataLabelView(DataLabelKey Key, string X, string
 
 internal readonly record struct AxisLabel(string Position, string Text);
 
+internal readonly record struct TickMark(string X1, string Y1, string X2, string Y2);
+
 internal readonly record struct ThresholdLine(string X1, string Y1, string X2, string Y2, string LabelX, string LabelY, string Class, string? Color, string? Label);
 
 internal readonly record struct ThresholdBand(string X, string Y, string Width, string Height, string Class, string? Color);
 
 internal readonly record struct LivePoint(string X, string Y, string Color);
 
-internal sealed record LegendRow(ChartSeries Series, string Title, string Color, bool Hidden, bool Dot, List<string> Values);
+internal sealed record LegendRow(ChartSeries Series, string Title, string Color, bool Hidden, bool Dot, bool Secondary, List<string> Values);

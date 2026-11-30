@@ -154,9 +154,21 @@
 .mussel-legend {
     display: flex;
     flex-wrap: wrap;
+    justify-content: space-between;
     gap: 4px 12px;
     margin-top: 4px;
     font-size: 12px;
+}
+
+.mussel-legend-section {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+}
+
+.mussel-legend-right {
+    flex: 1 1 50%;
+    justify-content: flex-end;
 }
 
 .mussel-legend-item {

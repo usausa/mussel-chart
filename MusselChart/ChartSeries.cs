@@ -29,6 +29,9 @@ public abstract class ChartSeries : ComponentBase, IDisposable
     [Parameter]
     public Func<double, string>? ValueFormatter { get; set; }
 
+    [Parameter]
+    public ChartAxisTarget YAxis { get; set; }
+
     internal abstract ChartSeriesKind Kind { get; }
 
     internal abstract ChartXKind XKind { get; }
@@ -74,7 +77,7 @@ public abstract class ChartSeries : ComponentBase, IDisposable
         options = current;
     }
 
-    internal virtual SeriesOptions CreateOptions() => new(Title, Color, IsVisible, LegendVisible, ValueFormat, ValueFormatter, Source, XKind, 0, 0, null, false);
+    internal virtual SeriesOptions CreateOptions() => new(Title, Color, IsVisible, LegendVisible, ValueFormat, ValueFormatter, Source, XKind, 0, 0, null, false) { YAxis = YAxis };
 
     internal abstract ChartBufferRead ReadPoints(long afterSequence, int afterGeneration, ChartBufferMark? until, TimeZoneInfo zone, List<ChartPointData> destination);
 }

@@ -19,6 +19,15 @@
             <AreaSeries Items="Weather" X="static x => x.Time" Y="static x => x.Humidity" Title="Humidity" Color="#3274D9" FillOpacity="0.2" ValueFormat="{0:N0}%" />
         </MusselChartView>
     </SampleCard>
+    <SampleCard Title="Temperature and humidity">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" Thresholds="HumidityThresholds" ThresholdsMode="ChartThresholdsMode.Lines" TrackingGroup="weather">
+            <DateTimeAxis />
+            <NumericAxis LabelFormat="{0:0} °C" />
+            <SecondaryNumericAxis Minimum="0" Maximum="100" LabelFormat="{0:0}%" />
+            <AreaSeries Items="Weather" X="static x => x.Time" Y="static x => x.Humidity" Title="Humidity" YAxis="ChartAxisTarget.Secondary" Color="#3274D9" FillOpacity="0.2" />
+            <LineSeries Items="Weather" X="static x => x.Time" Y="static x => x.Tokyo" Title="Tokyo" Color="#56A64B" />
+        </MusselChartView>
+    </SampleCard>
     <SampleCard Title="Daily profit">
         <MusselChartView Height="240" LegendMode="ChartLegendMode.Table" LegendValues="ChartLegendValues.Min | ChartLegendValues.Max | ChartLegendValues.Mean" LegendVisible="true" DataLabelsMode="ChartDataLabelsMode.MinMax">
             <DateTimeAxis />

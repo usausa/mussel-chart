@@ -18,6 +18,8 @@ public sealed partial class MusselChartView
 
     private NumericAxis? yAxis;
 
+    private SecondaryNumericAxis? secondaryAxis;
+
     private CultureInfo culture = CultureInfo.CurrentCulture;
 
     private TimeZoneInfo zone = TimeZoneInfo.Local;
@@ -98,13 +100,17 @@ public sealed partial class MusselChartView
 
     internal void SetAxis(ChartAxis axis)
     {
-        if (axis is NumericAxis numericAxis and not NumericXAxis)
+        switch (axis)
         {
-            yAxis = numericAxis;
-        }
-        else
-        {
-            xAxis = axis;
+            case SecondaryNumericAxis secondaryNumericAxis:
+                secondaryAxis = secondaryNumericAxis;
+                break;
+            case NumericAxis numericAxis and not NumericXAxis:
+                yAxis = numericAxis;
+                break;
+            default:
+                xAxis = axis;
+                break;
         }
 
         RequestChildRender();
@@ -120,6 +126,11 @@ public sealed partial class MusselChartView
         if (ReferenceEquals(yAxis, axis))
         {
             yAxis = null;
+        }
+
+        if (ReferenceEquals(secondaryAxis, axis))
+        {
+            secondaryAxis = null;
         }
 
         RequestChildRender();

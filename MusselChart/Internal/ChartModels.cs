@@ -55,6 +55,8 @@ internal sealed record SeriesOptions(
     public bool SizeIncludesZero { get; init; }
 
     public SeriesSelectors Selectors { get; init; }
+
+    public ChartAxisTarget YAxis { get; init; }
 }
 
 internal static class ChartTime

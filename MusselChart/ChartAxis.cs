@@ -112,3 +112,11 @@ public class NumericAxis : ChartAxis
 }
 
 public sealed class NumericXAxis : NumericAxis;
+
+public sealed class SecondaryNumericAxis : NumericAxis
+{
+    [Parameter]
+    public ChartTickAlignment TickAlignment { get; set; }
+
+    internal override object CreateOptions() => (base.CreateOptions(), TickAlignment);
+}

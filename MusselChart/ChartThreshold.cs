@@ -9,4 +9,6 @@ public sealed record ChartThreshold
     public string? Color { get; init; }
 
     public string? Label { get; init; }
+
+    public ChartAxisTarget YAxis { get; init; }
 }

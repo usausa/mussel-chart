@@ -20,9 +20,9 @@ public sealed partial class MusselChartView
 
     private readonly Dictionary<IChartBuffer, ChartBufferMark> marks = [];
 
-    private readonly Dictionary<(ChartSeriesKind Kind, string Group), Dictionary<long, StackTop>> stacks = [];
+    private readonly Dictionary<(ChartSeriesKind Kind, string Group, ChartAxisTarget Axis), Dictionary<long, StackTop>> stacks = [];
 
-    private readonly Dictionary<(ChartSeriesKind Kind, string Group), Dictionary<long, StackTop>> totals = [];
+    private readonly Dictionary<(ChartSeriesKind Kind, string Group, ChartAxisTarget Axis), Dictionary<long, StackTop>> totals = [];
 
     private readonly Dictionary<string, int> categoryIndexes = new(StringComparer.Ordinal);
 
@@ -37,6 +37,10 @@ public sealed partial class MusselChartView
     private double valueBase;
 
     private bool hasValueBase;
+
+    private double secondaryValueBase;
+
+    private bool hasSecondaryValueBase;
 
     private ChartXKind xKind;
 
@@ -128,16 +132,28 @@ public sealed partial class MusselChartView
                 : numberBase.ToString(CultureInfo.InvariantCulture);
             valueBase = 0;
             valueBaseText = "0";
+            secondaryValueBase = 0;
+            secondaryValueBaseText = "0";
             hasValueBase = stackMode == ChartStackMode.Percent;
+            hasSecondaryValueBase = hasValueBase;
             if (stackMode == ChartStackMode.Percent)
             {
                 CollectTotals();
             }
         }
 
-        if (!hasValueBase)
+        if (!hasValueBase && (FindLowestValue(ChartAxisTarget.Primary) is { } lowest))
         {
-            ChooseValueBase();
+            valueBase = lowest;
+            valueBaseText = lowest.ToString(CultureInfo.InvariantCulture);
+            hasValueBase = true;
+        }
+
+        if (!hasSecondaryValueBase && (FindLowestValue(ChartAxisTarget.Secondary) is { } secondaryLowest))
+        {
+            secondaryValueBase = secondaryLowest;
+            secondaryValueBaseText = secondaryLowest.ToString(CultureInfo.InvariantCulture);
+            hasSecondaryValueBase = true;
         }
 
         foreach (var (state, read, start, count) in reads)
@@ -175,7 +191,7 @@ public sealed partial class MusselChartView
             for (var j = i + 1; j < ordered.Count; j++)
             {
                 var other = ordered[j].Series;
-                if (ordered[j].Visible && (other.Kind == series.Kind) && String.Equals(other.StackKey, key, StringComparison.Ordinal) && !ReferenceEquals(other.Source, series.Source))
+                if (ordered[j].Visible && (other.Kind == series.Kind) && (other.YAxis == series.YAxis) && String.Equals(other.StackKey, key, StringComparison.Ordinal) && !ReferenceEquals(other.Source, series.Source))
                 {
                     return false;
                 }
@@ -326,12 +342,14 @@ public sealed partial class MusselChartView
         _ => ChartFormat.Position(x)
     };
 
-    private void ChooseValueBase()
+    private double ValueBaseOf(SeriesState state) => state.Series.YAxis == ChartAxisTarget.Secondary ? secondaryValueBase : valueBase;
+
+    private double? FindLowestValue(ChartAxisTarget axis)
     {
         var lowest = Double.PositiveInfinity;
         foreach (var (state, _, start, count) in reads)
         {
-            if (!state.Visible)
+            if (!state.Visible || (state.Series.YAxis != axis))
             {
                 continue;
             }
@@ -345,12 +363,7 @@ public sealed partial class MusselChartView
             }
         }
 
-        if (Double.IsFinite(lowest))
-        {
-            valueBase = lowest;
-            valueBaseText = lowest.ToString(CultureInfo.InvariantCulture);
-            hasValueBase = true;
-        }
+        return Double.IsFinite(lowest) ? lowest : null;
     }
 
     private void CollectTotals()
@@ -362,7 +375,7 @@ public sealed partial class MusselChartView
                 continue;
             }
 
-            var key = (state.Series.Kind, stackKey);
+            var key = (state.Series.Kind, stackKey, state.Series.YAxis);
             if (!totals.TryGetValue(key, out var group))
             {
                 group = [];
@@ -409,7 +422,7 @@ public sealed partial class MusselChartView
         if ((stackKey is not null) && Double.IsFinite(value))
         {
             slot = GetStackSlot(x, point);
-            (top, bottom) = Stack((kind, stackKey), slot, value);
+            (top, bottom) = Stack((kind, stackKey, state.Series.YAxis), slot, value);
         }
 
         state.Points.Add(new SeriesPoint(sequence, point.Ticks, x, value, top, bottom));
@@ -420,15 +433,16 @@ public sealed partial class MusselChartView
         }
 
         var text = FormatX(x);
+        var origin = ValueBaseOf(state);
         switch (kind)
         {
             case ChartSeriesKind.Bar:
             case ChartSeriesKind.RangeBar:
-                AppendBar(state, text, sequence, x, bottom, top, value, slot, stackKey is not null);
+                AppendBar(state, text, sequence, x, bottom, top, value, slot, stackKey is not null, origin);
                 return;
             case ChartSeriesKind.Scatter:
             case ChartSeriesKind.Bubble:
-                state.Markers.Add(new SeriesMarker(sequence, text, ChartFormat.Position(value - valueBase), kind == ChartSeriesKind.Bubble ? ChartFormat.Position(point.Size) : null, x, value, point.Size));
+                state.Markers.Add(new SeriesMarker(sequence, text, ChartFormat.Position(value - origin), kind == ChartSeriesKind.Bubble ? ChartFormat.Position(point.Size) : null, x, value, point.Size));
                 state.MarkersSorted = false;
                 return;
         }
@@ -448,20 +462,20 @@ public sealed partial class MusselChartView
             chunk = next;
         }
 
-        chunk.Add(sequence, text, top - valueBase, bottom - valueBase, value, area, stacked);
+        chunk.Add(sequence, text, top - origin, bottom - origin, value, area, stacked);
         state.Gap = false;
     }
 
-    private void AppendBar(SeriesState state, string text, long sequence, double x, double bottom, double top, double value, long slot, bool stacked)
+    private static void AppendBar(SeriesState state, string text, long sequence, double x, double bottom, double top, double value, long slot, bool stacked, double origin)
     {
         var low = Math.Min(bottom, top);
         var high = Math.Max(bottom, top);
-        var lowText = stacked ? null : ChartFormat.Position(low - valueBase);
+        var lowText = stacked ? null : ChartFormat.Position(low - origin);
         var heightText = stacked ? null : ChartFormat.Position(high - low);
         state.Bars.Add(new SeriesBar(sequence, text, value.ToString(CultureInfo.InvariantCulture), lowText, heightText, low, high, value, slot, x));
     }
 
-    private (double Top, double Bottom) Stack((ChartSeriesKind Kind, string Group) key, long slot, double value)
+    private (double Top, double Bottom) Stack((ChartSeriesKind Kind, string Group, ChartAxisTarget Axis) key, long slot, double value)
     {
         if (!stacks.TryGetValue(key, out var tops))
         {
@@ -496,7 +510,7 @@ public sealed partial class MusselChartView
             var minimum = Int64.MaxValue;
             foreach (var state in ordered)
             {
-                if ((state.Points.Count > 0) && (state.Series.Kind == key.Kind) && String.Equals(state.Series.StackKey, key.Group, StringComparison.Ordinal))
+                if ((state.Points.Count > 0) && (state.Series.Kind == key.Kind) && (state.Series.YAxis == key.Axis) && String.Equals(state.Series.StackKey, key.Group, StringComparison.Ordinal))
                 {
                     minimum = Math.Min(minimum, state.Points[0].Ticks);
                 }

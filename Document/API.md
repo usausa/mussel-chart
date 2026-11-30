@@ -12,13 +12,13 @@ Axes and series are written as child components, and every component passes othe
 | `Orientation` | `ChartOrientation` | `Vertical` | `Horizontal` swaps the axes for horizontal bars and rankings, with the first X at the top |
 | `StackMode` | `ChartStackMode` | `Normal` | `Percent` scales each stack to 100% |
 | `LegendVisible` | `bool?` | `null` | `null` shows the legend for two or more series with a title |
-| `LegendMode`, `LegendValues` | `ChartLegendMode`, `ChartLegendValues` | `List`, `None` | A list, or a table with `Last`, `Min`, `Max` and `Mean` of the points in view |
+| `LegendMode`, `LegendValues` | `ChartLegendMode`, `ChartLegendValues` | `List`, `None` | A list, or a table with `Last`, `Min`, `Max` and `Mean` of the points in view; the list puts the series of the second value axis in a group on the right |
 | `LegendToggleEnabled` | `bool` | `false` | Clicking a legend item hides or shows its series; the last visible series stays. Hidden series show again when this is turned off, when the legend is hidden, or when a series leaves the legend |
 | `DataLabelsMode` | `ChartDataLabelsMode` | `None` | Values beside the points in view: `Last` (the last point of each series), `MinMax` (the largest and the smallest) or `All`; scatter and bubble series get none |
 | `TrackballMode` | `ChartTrackballMode` | `Hover` | `None` turns the crosshair and the tooltip off for the pointer over this chart; a chart in a `TrackingGroup` still follows the others |
 | `TooltipVisible` | `bool` | `true` | `false` keeps only the crosshair and the points |
 | `TrackingGroup`, `TrackingGroupMode` | `string?`, `ChartTrackingGroupMode` | `null`, `Crosshair` | Charts of the same group follow the chart under the pointer; `Tooltip` also shows their tooltips |
-| `Thresholds`, `ThresholdsMode` | `IReadOnlyList<ChartThreshold>?`, `ChartThresholdsMode` | `null`, `None` | Threshold `Lines` and `Bands` on the value axis, in the `Color` of each threshold, the color of its `Level`, or `--mussel-secondary-text` without either |
+| `Thresholds`, `ThresholdsMode` | `IReadOnlyList<ChartThreshold>?`, `ChartThresholdsMode` | `null`, `None` | Threshold `Lines` and `Bands` on the value axis of the `YAxis` of each threshold, in the `Color` of each threshold, the color of its `Level`, or `--mussel-secondary-text` without either; a band reaches the next threshold of the same axis, and `Secondary` without a second axis takes the value axis. Other views do not use `YAxis` |
 | `Culture`, `TimeZone` | `CultureInfo?`, `TimeZoneInfo?` | current culture, local zone | Formats and the zone of the times; a `DateTime` without a kind is read in that zone; positions and lengths follow real time across a change of the offset, so the repeated hour of a change shows its labels twice; the default time labels use `/` and `:` in every culture, with the day or the month first as in the culture, and the tooltip adds the date when the view crosses midnight in the zone, and the year when it crosses a year |
 | `EmptyText` | `string?` | `null` | Text drawn when there is no data |
 
@@ -33,7 +33,10 @@ The pie, radial bar, radar, heatmap and state timeline views do the same.
 | `DateTimeAxis` | The X axis of `X`: `WindowSize`, `Minimum`, `Maximum`, `LabelFormatter`; `WindowSize` is the time up to `Maximum` or the last point, without `Minimum`; `Minimum` and `Maximum` stay as set, so a bar or a bubble at them is cut in half, while an end taken from the points, the end of a window included, leaves half the spacing of bars and the radius of the largest bubble beyond them; a `Maximum` that is not after `Minimum` fixes neither end, and an end that the points are beyond is kept with the other end a second away, within the range of `DateTime` |
 | `CategoryAxis` | The X axis of `Category`: `LabelPlacement` (`BetweenTicks` or `OnTicks`), `LabelMaxLength`, `LabelFormatter` |
 | `NumericXAxis` | The X axis of `XValue`, with the parameters of `NumericAxis` |
-| `NumericAxis` | The value axis: `Minimum`, `Maximum`, `SoftMinimum`, `SoftMaximum`, `IncludeZero`, `NiceRange`, `LabelFormatter`; `IncludeZero` unset includes 0 while a bar or an area series is visible (never on `NumericXAxis`), and with 0 included, values that are all 0 take 0 to 1; a value that is not finite is not used, a `Minimum` that is not below `Maximum` fixes neither end, and an end that the values are beyond is kept with the other end 1 away, or a tenth of the end away when 1 is below its precision |
+| `NumericAxis` | The value axis: `Minimum`, `Maximum`, `SoftMinimum`, `SoftMaximum`, `IncludeZero`, `NiceRange`, `LabelFormatter`; `IncludeZero` unset includes 0 while a bar or an area series of the axis is visible (never on `NumericXAxis`), and with 0 included, values that are all 0 take 0 to 1; a value that is not finite is not used, a `Minimum` that is not below `Maximum` fixes neither end, and an end that the values are beyond is kept with the other end 1 away, or a tenth of the end away when 1 is below its precision |
+| `SecondaryNumericAxis` | The second value axis, for series with `YAxis` set to `Secondary`, on the right, or at the top of a horizontal chart; such a series creates it without this component. The parameters of `NumericAxis` and `TickAlignment`: `AlignToPrimary` puts the ticks at the heights of the ticks of the value axis, widening an automatic range to as many nice steps (1, 2, 2.5 or 5 times a power of ten), splitting a fixed `Minimum` and `Maximum` into them and stepping from a single fixed end, without `MaxLabelCount`; `Independent` takes ticks of its own with 4-pixel marks at the edge of the plot. `GridLinesVisible` unset leaves the grid lines to the value axis |
+
+Each value axis takes its range, its stacks and its 100% stacks from its own series, while bars of both axes share the slots of a column. The second axis and its thresholds are drawn while one of its series is visible. While only series of the second axis are visible, the value axis and its thresholds are not drawn, and the second axis takes ticks of its own and draws the grid lines in its place.  
 
 Without an X axis, the first series chooses it from the delegate it has, and the ends of a numeric X axis are not widened to the next tick.  
 Without `LabelFormat` and `LabelFormatter`, the numbers of the value axis and of a numeric X axis take the compact number format with the decimals of the interval between ticks, per unit with `K`, `M`, `B` and `T`, so that next labels differ.  
@@ -43,7 +46,7 @@ Categories merge the names of all series in order of appearance, hidden series i
 
 | Series | Parameters |
 |---|---|
-| All | `Items`, one of `X` (`DateTime`), `XValue` (`double`) or `Category` (`string`), `Y`, `Title`, `Color`, `IsVisible`, `LegendVisible`, `ValueFormat`, `ValueFormatter` |
+| All | `Items`, one of `X` (`DateTime`), `XValue` (`double`) or `Category` (`string`), `Y`, `Title`, `Color`, `IsVisible`, `LegendVisible`, `ValueFormat`, `ValueFormatter`, `YAxis` (`Primary` or `Secondary`) |
 | `LineSeries` | `Thickness` (2), `LiveIndicatorVisible` (a point on the last point, while it is inside the axes) |
 | `AreaSeries` | The line parameters, `FillOpacity` (0.1) and `StackGroup` |
 | `BarSeries` | `BarWidthRatio` (0.6), `MaxBarWidth` (24) and `StackGroup` |
@@ -51,12 +54,12 @@ Categories merge the names of all series in order of appearance, hidden series i
 | `ScatterSeries` | `MarkerSize` (8), `MarkerShape` (`Circle`, `Square` or `Diamond`) and `FillOpacity` (0.5) |
 | `BubbleSeries` | The scatter parameters, `Size`, `MinBubbleSize` (8), `MaxBubbleSize` (40) and `SizeIncludesZero` (`true`) |
 
-The tooltip formats values with `ValueFormat` (`N`, `F` and `P` formats and the compact number format) and does not call `ValueFormatter`. Without `ValueFormat`, a series takes the `LabelFormat` of the value axis in the tooltip. Without `ValueFormat` and `ValueFormatter`, it takes the `LabelFormat` or `LabelFormatter` of the value axis in the legend. Neither is taken on an axis of only 100% stacks. A point outside the axes gets no dot on hover and keeps its row in the tooltip.  
+The tooltip formats values with `ValueFormat` (`N`, `F` and `P` formats and the compact number format) and does not call `ValueFormatter`. Without `ValueFormat`, a series takes the `LabelFormat` of its value axis in the tooltip. Without `ValueFormat` and `ValueFormatter`, it takes the `LabelFormat` or `LabelFormatter` of its value axis in the legend. Neither is taken on an axis of only 100% stacks. A point outside the axes gets no dot on hover and keeps its row in the tooltip.  
 
 | Item | Rule |
 |---|---|
 | Grouping | Each bar series and each stack takes an equal slot of the column, narrowed by `MaxBarWidth` and centered; a group uses the `BarWidthRatio` of its first visible series |
-| Stacking | Series of the same kind and the same `StackGroup` stack at the same X: positive values up from 0, negative values down from 0, and `Percent` scales each side to its own total. Segments of bars are separated by 2 pixels. The tooltip keeps the original values, and an axis of only 100% stacks labels percentages |
+| Stacking | Series of the same kind, the same `StackGroup` and the same value axis stack at the same X: positive values up from 0, negative values down from 0, and `Percent` scales each side to its own total. Segments of bars are separated by 2 pixels. The tooltip keeps the original values, and an axis of only 100% stacks labels percentages |
 | Range bars | A bar from the low to the high value; swapped values are drawn from the smaller one, a point without both values is skipped, the value axis does not include 0 and the tooltip shows `12 – 25` |
 | Scatter | Points filled at `FillOpacity` and outlined with the series color; a point past an end of the X axis is drawn while its shape reaches into the plot, and the crosshair and the tooltip leave it out. With only scatter and bubble series, the crosshair snaps to the nearest point inside the plot in both directions and the tooltip shows only that point |
 | Bubbles | The area grows from 0 to the largest size among the visible bubble series: 0 and below get `MinBubbleSize` and the largest value gets `MaxBubbleSize`. `SizeIncludesZero` set to `false` starts from the smallest value. A point without a size is skipped, larger bubbles are drawn first, and the automatic ends of the axes grow by the radius of the largest bubble, as does the end of a time window without `Maximum`, which keeps its length |
@@ -254,4 +257,4 @@ The level colors of `MusselRadialBarView`, `MusselBarGaugeView`, `MusselStatView
 
 ## 🚧 Not supported yet
 
-A second value axis, markers and smooth lines of series, annotations, selection, downsampling, vertical bar gauges, animations other than the live point, and the `Auto` layout of KPI tiles.  
+Markers and smooth lines of series, annotations, selection, downsampling, vertical bar gauges, animations other than the live point, and the `Auto` layout of KPI tiles.  

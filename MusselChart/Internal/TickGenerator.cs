@@ -82,6 +82,23 @@ internal static class TickGenerator
         }
     }
 
+    public static void Aligned(in AxisScale primary, List<double> primaryTicks, in AxisScale secondary, List<double> ticks)
+    {
+        ticks.Clear();
+        var span = primary.Maximum - primary.Minimum;
+        if (!(span > 0))
+        {
+            return;
+        }
+
+        foreach (var tick in primaryTicks)
+        {
+            var fraction = (tick - primary.Minimum) / span;
+            var value = (secondary.Minimum * (1 - fraction)) + (secondary.Maximum * fraction);
+            ticks.Add(NiceScale.Snap(value, secondary.Interval));
+        }
+    }
+
     public static TimeInterval SelectTimeInterval(double span, double length, int maxDivisions, double gap, TimeLabelWidths labelWidths)
     {
         foreach (var interval in TimeIntervals)

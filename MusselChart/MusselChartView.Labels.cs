@@ -18,15 +18,18 @@ public sealed partial class MusselChartView
 
     private readonly List<DataLabelView> dataLabels = [];
 
+    private readonly List<DataLabelView> secondaryDataLabels = [];
+
     private readonly List<LabelItem> labelItems = [];
 
     private readonly List<LabelSeries> labelSeries = [];
 
     private readonly List<LabelBox> placedLabels = [];
 
-    private void ArrangeDataLabels(in PlotMap map, in PositionRange position, in LabelBox plot, bool percent)
+    private void ArrangeDataLabels(in PositionRange position, in LabelBox plot)
     {
         dataLabels.Clear();
+        secondaryDataLabels.Clear();
         labelItems.Clear();
         labelSeries.Clear();
         placedLabels.Clear();
@@ -44,7 +47,6 @@ public sealed partial class MusselChartView
             }
         }
 
-        var frame = new LabelBox(plot.Left - map.OriginX, plot.Top - map.OriginY, plot.Right - map.OriginX, plot.Bottom - map.OriginY);
         var all = mode == ChartDataLabelsMode.All;
         var last = all || (mode == ChartDataLabelsMode.Last);
         var extremes = all || (mode == ChartDataLabelsMode.MinMax);
@@ -54,7 +56,7 @@ public sealed partial class MusselChartView
             {
                 if (series.Last >= 0)
                 {
-                    PlaceDataLabel(series, series.Last, map, frame, percent);
+                    PlaceDataLabel(series, series.Last, plot);
                 }
             }
         }
@@ -65,7 +67,7 @@ public sealed partial class MusselChartView
             {
                 if ((series.Maximum >= 0) && !(last && (series.Maximum == series.Last)))
                 {
-                    PlaceDataLabel(series, series.Maximum, map, frame, percent);
+                    PlaceDataLabel(series, series.Maximum, plot);
                 }
             }
 
@@ -73,7 +75,7 @@ public sealed partial class MusselChartView
             {
                 if ((series.Minimum >= 0) && (series.Minimum != series.Maximum) && !(last && (series.Minimum == series.Last)))
                 {
-                    PlaceDataLabel(series, series.Minimum, map, frame, percent);
+                    PlaceDataLabel(series, series.Minimum, plot);
                 }
             }
         }
@@ -89,7 +91,7 @@ public sealed partial class MusselChartView
             {
                 if ((i != series.Last) && (i != series.Maximum) && (i != series.Minimum))
                 {
-                    PlaceDataLabel(series, i, map, frame, percent);
+                    PlaceDataLabel(series, i, plot);
                 }
             }
         }
@@ -143,44 +145,47 @@ public sealed partial class MusselChartView
         return new LabelSeries(view, share, start, end, end > start ? end - 1 : -1, maximum, minimum);
     }
 
-    private void PlaceDataLabel(in LabelSeries series, int index, in PlotMap map, in LabelBox plot, bool percent)
+    private void PlaceDataLabel(in LabelSeries series, int index, in LabelBox plot)
     {
         var view = series.View;
+        var axis = AxisOf(view.State.Series);
+        var map = axis.Map;
+        var frame = new LabelBox(plot.Left - map.OriginX, plot.Top - map.OriginY, plot.Right - map.OriginX, plot.Bottom - map.OriginY);
         var item = labelItems[index];
         if (!IsBarKind(view.Kind))
         {
-            var text = FormatDataLabel(view.State.Series.Options, item.Value, series.Share, percent);
+            var text = FormatDataLabel(axis, view.State.Series.Options, item.Value, series.Share);
             var live = view.State.Series.Options.Live && (index == series.Last);
-            if (TryPlaceLineLabel(view, item, ChartText.Measure(text, DataLabelFontSize), live, map, plot, out var box))
+            if (TryPlaceLineLabel(view, item, ChartText.Measure(text, DataLabelFontSize), live, map, frame, out var box))
             {
-                AddDataLabel(view.State, item.Key, false, text, box, null);
+                AddDataLabel(axis, view.State, item.Key, false, text, box, null);
             }
 
             return;
         }
 
-        PlaceBarLabel(series, item, true, map, plot, percent);
+        PlaceBarLabel(series, item, true, axis, frame);
         if (view.Kind == ChartSeriesKind.RangeBar)
         {
-            PlaceBarLabel(series, item, false, map, plot, percent);
+            PlaceBarLabel(series, item, false, axis, frame);
         }
     }
 
-    private void PlaceBarLabel(in LabelSeries series, in LabelItem item, bool high, in PlotMap map, in LabelBox plot, bool percent)
+    private void PlaceBarLabel(in LabelSeries series, in LabelItem item, bool high, ValueAxisState axis, in LabelBox plot)
     {
         var view = series.View;
-        var text = FormatDataLabel(view.State.Series.Options, high ? item.Value : item.LowValue, series.Share, percent);
+        var text = FormatDataLabel(axis, view.State.Series.Options, high ? item.Value : item.LowValue, series.Share);
         var atHigh = view.Kind == ChartSeriesKind.RangeBar ? high : item.Value >= 0;
-        if (TryPlaceBarLabel(view, item, atHigh, ChartText.Measure(text, DataLabelFontSize), map, plot, out var box, out var inside))
+        if (TryPlaceBarLabel(view, item, atHigh, ChartText.Measure(text, DataLabelFontSize), axis.Map, plot, out var box, out var inside))
         {
-            AddDataLabel(view.State, item.Key, !high, text, box, inside ? ChartColor.Contrast(view.State.Color) : null);
+            AddDataLabel(axis, view.State, item.Key, !high, text, box, inside ? ChartColor.Contrast(view.State.Color) : null);
         }
     }
 
-    private void AddDataLabel(SeriesState state, long key, bool low, string text, in LabelBox box, string? fill)
+    private void AddDataLabel(ValueAxisState axis, SeriesState state, long key, bool low, string text, in LabelBox box, string? fill)
     {
-        placedLabels.Add(box);
-        dataLabels.Add(new DataLabelView(
+        placedLabels.Add(ToPrimaryOrigin(box, axis.Map));
+        (ReferenceEquals(axis, secondary) ? secondaryDataLabels : dataLabels).Add(new DataLabelView(
             new DataLabelKey(state, key, low),
             ChartGeometry.Text((box.Left + box.Right) / 2),
             ChartGeometry.Text((box.Top + box.Bottom) / 2),
@@ -188,16 +193,24 @@ public sealed partial class MusselChartView
             text));
     }
 
-    private string FormatDataLabel(SeriesOptions options, double value, bool share, bool percent)
+    private LabelBox ToPrimaryOrigin(in LabelBox box, in PlotMap map)
     {
+        var dx = map.OriginX - primary.Map.OriginX;
+        var dy = map.OriginY - primary.Map.OriginY;
+        return new LabelBox(box.Left + dx, box.Top + dy, box.Right + dx, box.Bottom + dy);
+    }
+
+    private string FormatDataLabel(ValueAxisState axis, SeriesOptions options, double value, bool share)
+    {
+        var settings = axis.Axis;
         if (share)
         {
-            return percent && (yAxis is { } axis) && ((axis.LabelFormat is not null) || (axis.LabelFormatter is not null))
-                ? ChartFormat.Value(value, axis.LabelFormat, axis.LabelFormatter, culture)
+            return axis.Percent && (settings is not null) && ((settings.LabelFormat is not null) || (settings.LabelFormatter is not null))
+                ? ChartFormat.Value(value, settings.LabelFormat, settings.LabelFormatter, culture)
                 : (value / 100).ToString("P0", culture);
         }
 
-        var (format, formatter) = ChartFormat.Pick(options.ValueFormat, options.ValueFormatter, yAxis?.LabelFormat, yAxis?.LabelFormatter);
+        var (format, formatter) = ChartFormat.Pick(options.ValueFormat, options.ValueFormatter, settings?.LabelFormat, settings?.LabelFormatter);
         return ChartFormat.Value(value, format, formatter, culture);
     }
 
@@ -220,7 +233,7 @@ public sealed partial class MusselChartView
         if (view.StackGap > 0)
         {
             box = CreateBox(centerX - (width / 2), centerY - (height / 2), width, height);
-            return FitsInside(bar, box) && IsFree(box);
+            return FitsInside(bar, box) && IsFree(box, map);
         }
 
         if (map.Horizontal)
@@ -234,7 +247,7 @@ public sealed partial class MusselChartView
             box = atHigh ? CreateBox(left, bar.Top - DataLabelOffset - height, width, height) : CreateBox(left, bar.Bottom + DataLabelOffset, width, height);
         }
 
-        if (IsInside(plot, box) && IsFree(box))
+        if (IsInside(plot, box) && IsFree(box, map))
         {
             inside = false;
             return true;
@@ -249,7 +262,7 @@ public sealed partial class MusselChartView
             box = atHigh ? CreateBox(centerX - (width / 2), bar.Top + DataLabelOffset, width, height) : CreateBox(centerX - (width / 2), bar.Bottom - DataLabelOffset - height, width, height);
         }
 
-        return FitsInside(bar, box) && IsFree(box);
+        return FitsInside(bar, box) && IsFree(box, map);
     }
 
     private bool TryPlaceLineLabel(SeriesView view, in LabelItem item, double width, bool live, in PlotMap map, in LabelBox plot, out LabelBox box)
@@ -267,7 +280,7 @@ public sealed partial class MusselChartView
         {
             var top = Shift(y - (height / 2), height, plot.Top, plot.Bottom);
             box = CreateBox(x + offset, top, width, height);
-            if (IsInside(plot, box) && IsFree(box))
+            if (IsInside(plot, box) && IsFree(box, map))
             {
                 return true;
             }
@@ -278,7 +291,7 @@ public sealed partial class MusselChartView
         {
             var left = Shift(x - (width / 2), width, plot.Left, plot.Right);
             box = CreateBox(left, y - offset - height, width, height);
-            if (IsInside(plot, box) && IsFree(box))
+            if (IsInside(plot, box) && IsFree(box, map))
             {
                 return true;
             }
@@ -286,14 +299,15 @@ public sealed partial class MusselChartView
             box = CreateBox(left, y + offset, width, height);
         }
 
-        return IsInside(plot, box) && IsFree(box);
+        return IsInside(plot, box) && IsFree(box, map);
     }
 
-    private bool IsFree(in LabelBox box)
+    private bool IsFree(in LabelBox box, in PlotMap map)
     {
+        var shifted = ToPrimaryOrigin(box, map);
         foreach (var placed in placedLabels)
         {
-            if ((box.Left < placed.Right + DataLabelSpacing) && (box.Right > placed.Left - DataLabelSpacing) && (box.Top < placed.Bottom + DataLabelSpacing) && (box.Bottom > placed.Top - DataLabelSpacing))
+            if ((shifted.Left < placed.Right + DataLabelSpacing) && (shifted.Right > placed.Left - DataLabelSpacing) && (shifted.Top < placed.Bottom + DataLabelSpacing) && (shifted.Bottom > placed.Top - DataLabelSpacing))
             {
                 return false;
             }

@@ -148,13 +148,22 @@ export function fromPosition(chart, position) {
     return position.value - Number(chart.querySelector('svg').dataset.base);
 }
 
-function valueBase(chart) {
-    return Number(chart.querySelector('svg').dataset.valueBase);
+function valueBase(chart, axis) {
+    const data = chart.querySelector('svg').dataset;
+    return Number(axis === 'secondary' ? data.secondaryValueBase : data.valueBase);
+}
+
+function plotOf(chart, group) {
+    return group.closest?.('.mussel-plot') ?? chart.querySelector(group.dataset.axis === 'secondary' ? '.mussel-plot[data-axis="secondary"]' : '.mussel-plot:not([data-axis])');
+}
+
+function matrixOf(item, matrix) {
+    return (item.plot ? plotMatrix(item.plot) : null) ?? matrix;
 }
 
 export function readSeries(chart) {
-    const base = valueBase(chart);
     return [...chart.querySelectorAll('.mussel-series')].map(group => {
+        const base = valueBase(chart, group.dataset.axis);
         const values = new Map();
         for (const line of group.querySelectorAll('polyline')) {
             const originals = line.dataset.values?.split(' ');
@@ -185,6 +194,8 @@ export function readSeries(chart) {
             format: group.dataset.format ?? '',
             kind: group.dataset.kind ?? 'Line',
             group,
+            plot: plotOf(chart, group),
+            base,
             values
         };
     });
@@ -272,8 +283,9 @@ export function hoverEntries(series, x, matrix, bounds, culture) {
         }
 
         const along = entry.center ?? x;
-        const dotX = (matrix.a * along) + (matrix.c * entry.y) + matrix.e;
-        const dotY = (matrix.b * along) + (matrix.d * entry.y) + matrix.f;
+        const own = matrixOf(item, matrix);
+        const dotX = (own.a * along) + (own.c * entry.y) + own.e;
+        const dotY = (own.b * along) + (own.d * entry.y) + own.f;
         if (contains(bounds, dotX, dotY)) {
             dots.push([dotX, dotY, item.color]);
         }
@@ -288,19 +300,21 @@ export function nearestMarker(series, ctm, matrix, bounds, clientX, clientY) {
     let best = null;
     let distance = Infinity;
     for (const item of series) {
+        const own = matrixOf(item, matrix);
+        const screen = item.plot?.getScreenCTM?.() ?? ctm;
         for (const marker of item.group.querySelectorAll('.mussel-markers > *')) {
             const x = Number(marker.dataset.x);
             const y = Number(marker.dataset.y);
-            if (marker.dataset.outside === 'true' || !contains(bounds, (matrix.a * x) + (matrix.c * y) + matrix.e, (matrix.b * x) + (matrix.d * y) + matrix.f)) {
+            if (marker.dataset.outside === 'true' || !contains(bounds, (own.a * x) + (own.c * y) + own.e, (own.b * x) + (own.d * y) + own.f)) {
                 continue;
             }
 
-            const dx = (ctm.a * x) + (ctm.c * y) + ctm.e - clientX;
-            const dy = (ctm.b * x) + (ctm.d * y) + ctm.f - clientY;
+            const dx = (screen.a * x) + (screen.c * y) + screen.e - clientX;
+            const dy = (screen.b * x) + (screen.d * y) + screen.f - clientY;
             const current = (dx * dx) + (dy * dy);
             if (current < distance) {
                 distance = current;
-                best = { item, marker, x, y };
+                best = { item, marker, x, y, matrix: own };
             }
         }
     }
@@ -331,8 +345,9 @@ function showPoint(chart, series, ctm, event) {
         return;
     }
 
-    const px = (matrix.a * best.x) + (matrix.c * best.y) + matrix.e;
-    const py = (matrix.b * best.x) + (matrix.d * best.y) + matrix.f;
+    const own = best.matrix;
+    const px = (own.a * best.x) + (own.c * best.y) + own.e;
+    const py = (own.b * best.x) + (own.d * best.y) + own.f;
     placeCross(chart, px, py);
     const hover = chart.querySelector('.mussel-hover');
     hover.replaceChildren();
@@ -344,7 +359,7 @@ function showPoint(chart, series, ctm, event) {
         return;
     }
 
-    fillTooltip(tooltip, formatPosition(chart, best.x), [[best.item.color, best.item.title, formatEntry(best.item, markerEntry(best.marker, valueBase(chart)), chart.dataset.culture)]]);
+    fillTooltip(tooltip, formatPosition(chart, best.x), [[best.item.color, best.item.title, formatEntry(best.item, markerEntry(best.marker, best.item.base), chart.dataset.culture)]]);
     const svg = chart.querySelector('svg');
     const scale = svg.getBoundingClientRect().width / Number(svg.getAttribute('width') || 1);
     placeTooltip(chart, tooltip, px * scale, py * scale);
@@ -644,7 +659,7 @@ export function barEntry(rect, range, base) {
 }
 
 export function plotMatrix(plot) {
-    const list = plot?.transform.baseVal;
+    const list = plot?.transform?.baseVal;
     return list?.numberOfItems > 0 ? list.getItem(0).matrix : null;
 }
 

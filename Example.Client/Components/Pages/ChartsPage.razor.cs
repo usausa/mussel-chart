@@ -9,6 +9,11 @@ public sealed partial class ChartsPage
         new() { Value = 32, Level = ChartThresholdLevel.Critical, Label = "32 °C" }
     ];
 
+    private static readonly ChartThreshold[] HumidityThresholds =
+    [
+        new() { Value = 80, Level = ChartThresholdLevel.Warning, Label = "80%", YAxis = ChartAxisTarget.Secondary }
+    ];
+
     private static readonly WeatherPoint[] Weather = CreateWeather();
 
     private static readonly ValuePoint[] Profits = CreateProfits();

@@ -92,7 +92,7 @@ The `Example` project shows a monitoring dashboard and a page for each kind of c
 |---|---|
 | Theme | CSS variables shared with the Mussel family (`--mussel-primary-text`, `--mussel-grid-line` and more), and the dark `mussel-dark` |
 | Colors | `Palette` (`ChartPalettes`: default, Grafana, Material and shades) or `Color` of a series |
-| Thresholds | Lines and bands on charts, the state of tiles, the colors of gauges and rings, and the steps of state timelines |
+| Thresholds | Lines and bands on either value axis of charts, the state of tiles, the colors of gauges and rings, and the steps of state timelines |
 | Tiles and gauges | `ColorMode` and `LayoutMode` of a KPI tile, basic and segmented gauges and rings, gradients, threshold markers and glow of rings |
 | Pies | `InnerRadius`, `StartAngle` and `SweepAngle` for half donuts, `MaxSlices` with a merged slice, labels inside or outside with leader lines, and the center value |
 | Heatmaps | A matrix or a calendar, the Grafana Oranges scale or a `ColorScale` of your own, `CellGap` and a color scale |
@@ -102,10 +102,10 @@ The `Example` project shows a monitoring dashboard and a page for each kind of c
 | Category | Detail |
 |---|---|
 | **Charts** | Line, area, bar, range bar, scatter and bubble series mixed in one chart, grouped, stacked and 100% stacked bars, horizontal bars, stacked areas, pie, donut and half donut, radar with polygon or circle grids, matrix and calendar heatmaps, state timelines, KPI tiles, line, area, bar and win-loss sparklines, bar gauges and radial bars |
-| **Axes** | A date and time axis with a sliding window, category and numeric X axes, a value axis with fixed and soft ranges, label thinning |
+| **Axes** | A date and time axis with a sliding window, category and numeric X axes, a value axis with fixed and soft ranges, a second value axis with ticks aligned to the first or of its own, label thinning |
 | **Data** | Typed delegates, `ChartEntry` items, `ChartRingBuffer<T>` read incrementally on a time axis, gaps for missing values |
 | **Interaction** | A crosshair and a tooltip on hover or touch, shared by `TrackingGroup`, tooltips of slices, rings, cells, radar axes and state bands, and legend toggles of series and slices |
-| **Legend** | A list or a table with last, minimum, maximum and mean, and values and sides of the legend of other views |
+| **Legend** | A list with the series of the second value axis on the right, or a table with last, minimum, maximum and mean, and values and sides of the legend of other views |
 | **Data labels** | Values of the last point, the largest and the smallest, or every point of bars, range bars, lines and areas, left out where they would overlap |
 | **Hosting** | Interactive Server, WebAssembly (also trimmed) and Auto |
 
@@ -119,3 +119,4 @@ See the [API reference](Document/API.md).
 - [MusselSheet](https://github.com/usausa/mussel-sheet) - Input sheet
 - [MusselCalendar](https://github.com/usausa/mussel-calendar) - Calendar
 - [MusselDiagram](https://github.com/usausa/mussel-diagram) - Diagram editor
+- [MusselGantt](https://github.com/usausa/mussel-gantt) - Gantt chart

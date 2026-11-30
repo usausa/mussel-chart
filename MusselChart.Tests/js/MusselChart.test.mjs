@@ -228,3 +228,70 @@ test('the plot matrix is read without rewriting the transform', () => {
     assert.equal(plotMatrix({ transform: { baseVal: { numberOfItems: 0 } } }), null);
     assert.equal(plotMatrix(null), null);
 });
+
+test('a series of the second axis reads its values with the value base and the plot of its axis', () => {
+    const element = (attributes) => ({ getAttribute: (name) => attributes[name] ?? null, dataset: {} });
+    const lines = [element({ points: '0,0 1,5' })];
+    const primaryPlot = { name: 'primary' };
+    const secondaryPlot = { name: 'secondary' };
+    const group = (axis, plot) => ({
+        dataset: { title: 't', color: '#fff', format: '', kind: 'Line', axis },
+        closest: () => plot,
+        querySelectorAll: (selector) => (selector === 'polyline' ? lines : []),
+    });
+    const chart = {
+        querySelectorAll: () => [group(undefined, primaryPlot), group('secondary', secondaryPlot)],
+        querySelector: () => ({ dataset: { valueBase: '100', secondaryValueBase: '0.5' } }),
+    };
+
+    const [primary, secondary] = readSeries(chart);
+
+    assert.deepEqual([...primary.values], [[0, { y: 0, value: 100 }], [1, { y: 5, value: 105 }]]);
+    assert.deepEqual([...secondary.values], [[0, { y: 0, value: 0.5 }], [1, { y: 5, value: 5.5 }]]);
+    assert.deepEqual([primary.plot, secondary.plot], [primaryPlot, secondaryPlot]);
+});
+
+test('points outside the plots find the plot of their axis', () => {
+    const plots = { '.mussel-plot[data-axis="secondary"]': { name: 'secondary' }, '.mussel-plot:not([data-axis])': { name: 'primary' } };
+    const group = (axis) => ({ dataset: { title: 'p', color: '#fff', format: '', kind: 'Scatter', axis }, closest: () => null, querySelectorAll: () => [] });
+    const chart = {
+        querySelectorAll: () => [group(undefined), group('secondary')],
+        querySelector: (selector) => plots[selector] ?? { dataset: { valueBase: '0', secondaryValueBase: '0' } },
+    };
+
+    assert.deepEqual(readSeries(chart).map((item) => item.plot.name), ['primary', 'secondary']);
+});
+
+test('hover dots of each series take the matrix of its own plot', () => {
+    const plot = (matrix) => ({ transform: { baseVal: { numberOfItems: 1, getItem: () => ({ matrix }) } } });
+    const primary = { a: 10, b: 0, c: 0, d: -1, e: 50, f: 200 };
+    const secondary = { a: 10, b: 0, c: 0, d: -100, e: 50, f: 200 };
+    const bounds = { left: 0, top: 0, right: 600, bottom: 300 };
+    const series = [
+        { title: 'p', color: '#111', format: '', kind: 'Line', plot: plot(primary), values: new Map([[1, { y: 100, value: 100 }]]) },
+        { title: 's', color: '#222', format: '', kind: 'Line', plot: plot(secondary), values: new Map([[1, { y: 1, value: 1 }]]) },
+    ];
+
+    const { dots } = hoverEntries(series, 1, primary, bounds, 'en-US');
+
+    assert.deepEqual(dots, [[60, 100, '#111'], [60, 100, '#222']]);
+});
+
+test('the nearest point is measured with the matrices of the plot of its axis', () => {
+    const plot = (matrix) => ({ transform: { baseVal: { numberOfItems: 1, getItem: () => ({ matrix }) } }, getScreenCTM: () => matrix });
+    const primary = { a: 10, b: 0, c: 0, d: -1, e: 0, f: 100 };
+    const secondary = { a: 10, b: 0, c: 0, d: -100, e: 0, f: 100 };
+    const marker = (x, y) => ({ dataset: { x: String(x), y: String(y) } });
+    const near = marker(2, 0.5);
+    const far = marker(2, 90);
+    const bounds = { left: 0, top: 0, right: 100, bottom: 100 };
+    const series = [
+        { group: { querySelectorAll: () => [far] }, plot: plot(primary) },
+        { group: { querySelectorAll: () => [near] }, plot: plot(secondary) },
+    ];
+
+    const best = nearestMarker(series, primary, primary, bounds, 20, 50);
+
+    assert.equal(best.marker, near);
+    assert.equal(best.matrix, secondary);
+});
