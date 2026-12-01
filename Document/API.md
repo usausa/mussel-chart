@@ -30,7 +30,7 @@ The pie, radial bar, radar, heatmap and state timeline views do the same.
 
 | Axis | Parameters |
 |---|---|
-| All | `IsVisible`, `LabelsVisible`, `LabelFormat`, `MaxLabelCount`, `GridLinesVisible` |
+| All | `IsVisible`, `Title`, `TitleOrientation`, `LabelsVisible`, `LabelFormat`, `MaxLabelCount`, `GridLinesVisible` |
 | `DateTimeAxis` | The X axis of `X`: `WindowSize`, `Minimum`, `Maximum`, `LabelFormatter`; `WindowSize` is the time up to `Maximum` or the last point, without `Minimum`; `Minimum` and `Maximum` stay as set, so a bar or a bubble at them is cut in half, while an end taken from the points, the end of a window included, leaves half the spacing of bars and the radius of the largest bubble beyond them; a `Maximum` that is not after `Minimum` fixes neither end, and an end that the points are beyond is kept with the other end a second away, within the range of `DateTime` |
 | `CategoryAxis` | The X axis of `Category`: `LabelPlacement` (`BetweenTicks` or `OnTicks`), `LabelMaxLength`, `LabelFormatter` |
 | `NumericXAxis` | The X axis of `XValue`, with the parameters of `NumericAxis` |
@@ -39,6 +39,7 @@ The pie, radial bar, radar, heatmap and state timeline views do the same.
 
 Each value axis takes its range, its stacks and its 100% stacks from its own series, while bars of both axes share the slots of a column. The second axis and its thresholds are drawn while one of its series is visible. While only series of the second axis are visible, the value axis and its thresholds are not drawn, and the second axis takes ticks of its own and draws the grid lines in its place.  
 
+An axis with a `Title` shows it while the axis is drawn, in 11 pixels as the labels, as ClamChart does. The title of a vertical axis goes on a row above the plot, at the left end for the left axis and at the right end for the right axis; `TitleOrientation` `Vertical` turns it by 90 degrees as Grafana does, reading upward on the left and downward on the right, outside the labels and centered on the plot. The title of a horizontal axis goes outside its labels, centered on the plot. While a chart has a second value axis, the title of each value axis carries a dot for each of its visible series, after the text for the right axis and before it otherwise, so that a turned title has its dots at the bottom.  
 Without an X axis, the first series chooses it from the delegate it has, and the ends of a numeric X axis are not widened to the next tick.  
 Without `LabelFormat` and `LabelFormatter`, the numbers of the value axis and of a numeric X axis take the compact number format with the decimals of the interval between ticks, per unit with `K`, `M`, `B` and `T`, so that next labels differ.  
 Categories merge the names of all series in order of appearance, hidden series included, and overlapping labels are thinned keeping both ends.  
@@ -48,7 +49,7 @@ Categories merge the names of all series in order of appearance, hidden series i
 | Series | Parameters |
 |---|---|
 | All | `Items`, one of `X` (`DateTime`), `XValue` (`double`) or `Category` (`string`), `Y`, `Title`, `Color`, `IsVisible`, `LegendVisible`, `ValueFormat`, `ValueFormatter`, `YAxis` (`Primary` or `Secondary`) |
-| `LineSeries` | `Thickness` (2), `LiveIndicatorVisible` (a point on the last point, while it is inside the axes) |
+| `LineSeries` | `Thickness` (2), `Interpolation` (`Linear`, `StepBefore` or `StepAfter`), `LiveIndicatorVisible` (a point on the last point, while it is inside the axes) |
 | `AreaSeries` | The line parameters, `FillOpacity` (0.1) and `StackGroup` |
 | `BarSeries` | `BarWidthRatio` (0.6), `MaxBarWidth` (24) and `StackGroup` |
 | `RangeBarSeries` | `Low` and `High` instead of `Y`, `BarWidthRatio` (0.6) and `MaxBarWidth` (24) |
@@ -61,6 +62,7 @@ The tooltip formats values with `ValueFormat` (`N`, `F` and `P` formats and the 
 |---|---|
 | Grouping | Each bar series and each stack takes an equal slot of the column, narrowed by `MaxBarWidth` and centered; a group uses the `BarWidthRatio` of its first visible series |
 | Stacking | Series of the same kind, the same `StackGroup` and the same value axis stack at the same X: positive values up from 0, negative values down from 0, and `Percent` scales each side to its own total. Segments of bars are separated by 2 pixels. The tooltip keeps the original values, and an axis of only 100% stacks labels percentages |
+| Steps | `StepAfter` keeps the value of a point until the next point, and `StepBefore` takes the value of the next point from the point before, as `stepAfter` and `stepBefore` of Grafana (`Step` in ClamChart is `StepAfter`). The crosshair, the tooltip and the data labels use the points, not the corners. Each series of a stack draws its bottom with its own `Interpolation`, so series of different shapes in one stack do not meet |
 | Range bars | A bar from the low to the high value; swapped values are drawn from the smaller one, a point without both values is skipped, the value axis does not include 0 and the tooltip shows `12 – 25` |
 | Scatter | Points filled at `FillOpacity` and outlined with the series color; a point past an end of the X axis is drawn while its shape reaches into the plot, and the crosshair and the tooltip leave it out. With only scatter and bubble series, the crosshair snaps to the nearest point inside the plot in both directions and the tooltip shows only that point |
 | Bubbles | The area grows from 0 to the largest size among the visible bubble series: 0 and below get `MinBubbleSize` and the largest value gets `MaxBubbleSize`. `SizeIncludesZero` set to `false` starts from the smallest value. A point without a size is skipped, larger bubbles are drawn first, and the automatic ends of the axes grow by the radius of the largest bubble, as does the end of a time window without `Maximum`, which keeps its length |
@@ -78,6 +80,11 @@ Labels are placed in this order, and a label that does not fit in the plot or co
 | Line and area | Above the point (right of it in a horizontal chart), or below it (left of it) when there is no room |
 
 Labels are 11 pixels in `--mussel-secondary-text`, and white or dark by the color of the bar inside bars. They take the format of the legend; a series of a 100% stack shows its share of the stack, in the `LabelFormat` or `LabelFormatter` of an axis of only 100% stacks, otherwise like `35%`. Labels already drawn keep their attributes when the window moves, as scatter points do.  
+
+### Screen readers
+
+The SVG of a chart gets `role="img"` and an `aria-label` that sums up the visible series with points in view, so that a screen reader reads one sentence instead of every label; the legend reads as before. Each series gives its title, or `Series 2` by its place among the series while two or more are visible, the number of its points in view, and its largest and smallest values with their X, the first of equal values; a range bar takes its low end for the smallest: `CPU: 180 points, max 92.5% (12:03:10), min 4.1% (12:00:20)`.  
+Values take the format of the legend, and the X is written as in the tooltip, where a number also takes the `LabelFormatter` of the `NumericXAxis`. The words are Japanese (`CPU、180 点、最大 92.5%（12:03:10）、最小 4.1%（12:00:20）`) when `Culture`, or the UI culture without it, is Japanese, and English otherwise. An `aria-label` or `aria-labelledby` given to the chart goes to its root element, and the SVG then gets neither attribute, as with a chart without points in view.  
 
 ## 🍩 MusselPieChartView
 
@@ -205,7 +212,7 @@ A KPI tile that fills the height of its container.
 | `TrendValues`, `TrendPlacement` | Trend line at the `Bottom`, in the `Background` or `None`; values that are not finite are skipped and the line joins the others |
 | `Thresholds` | State by value; an empty value and a value below the first threshold take the color of the tile without thresholds, `Fill` or the first color of `Palette` |
 | `ColorMode`, `FillMode`, `Fill`, `Palette` | `None`, `Value`, `Indicator` or `Background`, solid or gradient |
-| `LayoutMode` | `Vertical` stacks the title and the value; `Horizontal` puts the value and the unit at the top right |
+| `LayoutMode` | `Vertical` (default) stacks the title and the value; `Horizontal` puts the value and the unit at the top right; `Auto` takes `Horizontal` while the tile is at least 2.5 times as wide as it is high, as the wide layout of Grafana. An `Auto` tile takes its height from its container and not from its content (a CSS size container), and keeps the minimum of 86 pixels without one. The default stays `Vertical`, while ClamChart defaults to `Auto` |
 
 ## ✨ MusselSparklineView
 
@@ -222,10 +229,13 @@ A KPI tile that fills the height of its container.
 |---|---|
 | `Items` | `ChartEntry` with a label, a value, a color, a maximum and a target; a value that is not finite shows `-` and an empty bar |
 | `Minimum`, `Maximum` | Range of every item; the maximum of an item comes first; a range that is not finite, or whose maximum is not above `Minimum`, shows `-` and an empty bar |
-| `DisplayMode`, `SegmentWidth`, `BarThickness` | `Basic` or `Segmented` bars |
-| `LabelPosition`, `ValueVisible`, `ValueMode` | Names at the `Top`, on the `Left` (one column for every bar, up to 40 % of the width) or `None`, and the value as a `Value`, a `Percent` or a `ValueOfMaximum` |
+| `Orientation`, `Height` | `Horizontal` (default) stacks rows whose height follows `BarThickness`; `Vertical` places columns that share the width, `Height` (240) pixels high, with the value above, the name below and the bar growing upward between them, as ClamChart and Grafana do |
+| `DisplayMode`, `SegmentWidth`, `BarThickness` | `Basic` or `Segmented` bars; `BarThickness` is the width of a vertical bar |
+| `LabelPosition`, `ValueVisible`, `ValueMode` | Names at the `Top`, on the `Left` (one column for every bar, up to 40 % of the width) or `None`, and the value as a `Value`, a `Percent` or a `ValueOfMaximum`; a vertical gauge puts the names of `Top` and `Left` below the bars |
 | `ValueFormat`, `ValueFormatter`, `Culture` | Format of the numbers |
 | `TrackVisible`, `Thresholds`, `Color`, `Palette` | Track, threshold colors by percentage and the bar color; a bar below the first threshold and a `-` take the color of the item, `Color` or the first color of `Palette`; `Segmented` always draws the cells that are not lit |
+
+The bar of `Basic`, its fill and the line at its end, moves to a new length over a second, as in Grafana, while `Segmented` lights its cells at once, as the LCD gauge of Grafana does. A bar does not move when it first appears, and stays still when the system asks for reduced motion (`prefers-reduced-motion: reduce`).  
 
 ## 🧰 ChartRingBuffer
 
@@ -258,4 +268,4 @@ The level colors of `MusselRadialBarView`, `MusselBarGaugeView`, `MusselStatView
 
 ## 🚧 Not supported yet
 
-Markers and smooth lines of series, annotations, selection, downsampling, vertical bar gauges, animations other than the live point, and the `Auto` layout of KPI tiles.  
+Markers and smooth lines of series, annotations, selection, downsampling, and animations other than the live point and the length of bar gauges.  

@@ -130,6 +130,85 @@ public sealed class MusselChartViewTests : BunitContext
     }
 
     [Fact]
+    public void StepLinesAddACornerBeforeOrAfterEachPoint()
+    {
+        Sample[] items = [new(Start, 0), new(Start.AddSeconds(1), 2), new(Start.AddSeconds(2), 1)];
+
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .AddChildContent<LineSeries<Sample>>(series => series
+                .Add(static p => p.Items, items)
+                .Add(static p => p.X, static x => x.Time)
+                .Add(static p => p.Y, static x => x.Value)
+                .Add(static p => p.Interpolation, ChartLineInterpolation.StepAfter))
+            .AddChildContent<AreaSeries<Sample>>(series => series
+                .Add(static p => p.Items, items)
+                .Add(static p => p.X, static x => x.Time)
+                .Add(static p => p.Y, static x => x.Value)
+                .Add(static p => p.Interpolation, ChartLineInterpolation.StepBefore))
+            .AddChildContent<LineSeries<Sample>>(series => series
+                .Add(static p => p.Items, items)
+                .Add(static p => p.X, static x => x.Time)
+                .Add(static p => p.Y, static x => x.Value)));
+
+        var lines = cut.FindAll("polyline");
+        Assert.Equal(["after", "before", null], cut.FindAll("g.mussel-series").Select(static x => x.GetAttribute("data-step")));
+        Assert.Equal("0,0 1,0 1,2 2,2 2,1", lines[0].GetAttribute("points"));
+        Assert.Equal("0,0 0,2 1,2 1,1 2,1", lines[1].GetAttribute("points"));
+        Assert.Equal("0,0 1,2 2,1", lines[2].GetAttribute("points"));
+        Assert.Equal("0,0 0,2 1,2 1,1 2,1 2,0 1,0 1,0 0,0 0,0", cut.FindAll("polygon")[0].GetAttribute("points"));
+    }
+
+    [Theory]
+    [InlineData(ChartLineInterpolation.StepAfter, "0,2 1,2 1,3", "2 2 1", "0,2 1,2 1,3 1,2 1,0 0,0")]
+    [InlineData(ChartLineInterpolation.StepBefore, "0,2 0,3 1,3", "2 1 1", "0,2 0,3 1,3 1,2 0,2 0,0")]
+    public void StackedStepAreasKeepAValueForEachCorner(ChartLineInterpolation interpolation, string points, string values, string polygon)
+    {
+        Sample[] items = [new(Start, 1, 2), new(Start.AddSeconds(1), 3, 1)];
+
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .AddChildContent<AreaSeries<Sample>>(series => series
+                .Add(static p => p.Items, items)
+                .Add(static p => p.X, static x => x.Time)
+                .Add(static p => p.Y, static x => x.Value)
+                .Add(static p => p.StackGroup, "total")
+                .Add(static p => p.Interpolation, interpolation))
+            .AddChildContent<AreaSeries<Sample>>(series => series
+                .Add(static p => p.Items, items)
+                .Add(static p => p.X, static x => x.Time)
+                .Add(static p => p.Y, static x => x.Other)
+                .Add(static p => p.StackGroup, "total")
+                .Add(static p => p.Interpolation, interpolation)));
+
+        var upper = cut.FindAll("polyline")[1];
+        Assert.Equal(points, upper.GetAttribute("points"));
+        Assert.Equal(values, upper.GetAttribute("data-values"));
+        Assert.Equal(polygon, cut.FindAll("polygon")[1].GetAttribute("points"));
+    }
+
+    [Fact]
+    public void StepLinesKeep32PointsInAChunkAndStartTheNextAtTheLastPoint()
+    {
+        var buffer = CreateBuffer(100, 40);
+
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .AddChildContent<LineSeries<Sample>>(series => series
+                .Add(static p => p.Items, buffer)
+                .Add(static p => p.X, static x => x.Time)
+                .Add(static p => p.Y, static x => x.Value)
+                .Add(static p => p.Interpolation, ChartLineInterpolation.StepAfter)));
+
+        var lines = cut.FindAll("polyline");
+        var first = lines[0].GetAttribute("points")!.Split(' ');
+        var second = lines[1].GetAttribute("points")!.Split(' ');
+        Assert.Equal(63, first.Length);
+        Assert.Equal(first[^1], second[0]);
+        Assert.Equal(17, second.Length);
+    }
+
+    [Fact]
     public void StacksOfSeriesThatReadDifferentBuffersKeepTheOrderOfTheSeries()
     {
         var first = new ChartRingBuffer<Sample>(10);
@@ -179,6 +258,7 @@ public sealed class MusselChartViewTests : BunitContext
             .Add(static p => p.LegendVisible, true)
             .Add(static p => p.LegendMode, ChartLegendMode.Table)
             .Add(static p => p.LegendValues, ChartLegendValues.Min)
+            .AddUnmatched("aria-label", "Buffer")
             .AddChildContent<LineSeries<Sample>>(series => series
                 .Add(static p => p.Items, buffer)
                 .Add(static p => p.X, static x => x.Time)

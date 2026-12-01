@@ -182,6 +182,22 @@ test('series values add the value base unless the line keeps its own values', ()
     assert.deepEqual([...series.values], [[0, { y: 0, value: 1234567890 }], [1, { y: 65, value: 1234567955 }], [2, { y: 3, value: 7 }], [3, { y: 10, value: 1234567900, size: '2' }]]);
 });
 
+test('a step line reads its points and leaves out the corners between them', () => {
+    const read = (step, points) => {
+        const line = { getAttribute: (name) => (name === 'points' ? points : null), dataset: {} };
+        const group = {
+            dataset: { title: 's', color: '#fff', format: '', kind: 'Line', step },
+            querySelectorAll: (selector) => (selector === 'polyline' ? [line] : []),
+        };
+        const chart = { querySelectorAll: () => [group], querySelector: () => ({ dataset: { valueBase: '0' } }) };
+        return [...readSeries(chart)[0].values].map(([x, entry]) => [x, entry.y]);
+    };
+
+    assert.deepEqual(read('after', '0,0 1,0 1,2 2,2 2,1'), [[0, 0], [1, 2], [2, 1]]);
+    assert.deepEqual(read('before', '0,0 0,2 1,2 1,1 2,1'), [[0, 0], [1, 2], [2, 1]]);
+    assert.deepEqual(read(undefined, '0,0 0,2 1,2'), [[0, 2], [1, 2]]);
+});
+
 test('a series of range bars reads its bars as ranges', () => {
     const bars = [rect({ x: '1', y: '0', height: '5' }, { v: '-5' })];
     const group = {

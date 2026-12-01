@@ -25,9 +25,28 @@
     grid-template-columns: subgrid;
 }
 
+.mussel-gauge-vertical {
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+}
+
+.mussel-gauge-vertical .mussel-gauge-row {
+    grid-template-areas: "value" "bar" "label";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    justify-items: center;
+}
+
 .mussel-gauge-label {
     grid-area: label;
     color: var(--mussel-secondary-text, #52514E);
+}
+
+.mussel-gauge-vertical .mussel-gauge-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .mussel-gauge-left .mussel-gauge-label {
@@ -41,6 +60,10 @@
     grid-area: bar;
 }
 
+.mussel-gauge-vertical .mussel-gauge-bar {
+    transform: scaleY(-1);
+}
+
 .mussel-gauge-value {
     grid-area: value;
     font-size: 12px;
@@ -51,6 +74,21 @@
     fill: var(--mussel-track, rgba(0, 0, 0, 0.07));
 }
 
+.mussel-gauge-fill {
+    transition: width 1s, height 1s;
+}
+
+.mussel-gauge-end {
+    transition: x 1s, y 1s;
+}
+
 .mussel-gauge-target {
     fill: var(--mussel-primary-text, #0B0B0B);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mussel-gauge-fill,
+    .mussel-gauge-end {
+        transition: none;
+    }
 }

@@ -11,7 +11,7 @@
             Prepare();
         }
         <div @ref="element" @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass(LegendToggleEnabled ? "mussel-chart mussel-toggle" : "mussel-chart", AdditionalAttributes)" data-group="@TrackingGroup" data-group-mode="@GroupModeText" data-trackball="@TrackballText" data-tooltip="@TooltipText" data-culture="@cultureName" data-offset="@offsetText" data-offset-changes="@offsetChangesText" data-time-format="@timeFormat" data-x-kind="@xKindText" data-x-format="@xFormatText" data-categories="@categoriesText" data-orientation="@(Orientation == ChartOrientation.Horizontal ? "horizontal" : "vertical")">
-            <svg class="@(Measured ? "mussel-chart-svg" : Prerendering ? "mussel-chart-svg mussel-prerendering" : "mussel-chart-svg mussel-unmeasured")" width="@ChartFormat.Pixel(Width)" height="@ChartFormat.Pixel(Height)" viewBox="@ViewBox" data-base="@baseText" data-value-base="@valueBaseText" data-secondary-value-base="@(hasSecondaryAxis ? secondaryValueBaseText : null)">
+            <svg class="@(Measured ? "mussel-chart-svg" : Prerendering ? "mussel-chart-svg mussel-prerendering" : "mussel-chart-svg mussel-unmeasured")" role="@(summaryText is null ? null : "img")" aria-label="@summaryText" width="@ChartFormat.Pixel(Width)" height="@ChartFormat.Pixel(Height)" viewBox="@ViewBox" data-base="@baseText" data-value-base="@valueBaseText" data-secondary-value-base="@(hasSecondaryAxis ? secondaryValueBaseText : null)">
                 <defs>
                     <clipPath id="@clipId">
                         <rect x="@clipX" y="@clipY" width="@clipWidth" height="@clipHeight" />
@@ -47,7 +47,7 @@
                                     continue;
                                 }
 
-                                <g class="mussel-series" data-title="@view.State.Series.Title" data-color="@view.State.Color" data-kind="@view.Kind" data-format="@view.Format" data-axis="@view.Axis">
+                                <g class="mussel-series" data-title="@view.State.Series.Title" data-color="@view.State.Color" data-kind="@view.Kind" data-format="@view.Format" data-axis="@view.Axis" data-step="@view.Step">
                                     @if (view.Kind == ChartSeriesKind.Area)
                                     {
                                         <g class="mussel-fill">
@@ -157,6 +157,16 @@
                             {
                                 <g><text x="@secondaryLabelX" y="@label.Position" text-anchor="start" dominant-baseline="middle">@label.Text</text></g>
                             }
+                        }
+                    </g>
+                }
+                @foreach (var title in axisTitles)
+                {
+                    <g class="mussel-axis-title" transform="@title.Transform">
+                        <text x="@title.X" y="@title.Y" text-anchor="@title.Anchor" dominant-baseline="middle">@title.Text</text>
+                        @foreach (var marker in title.Markers)
+                        {
+                            <circle cx="@marker.Cx" cy="@marker.Cy" r="4" fill="@marker.Color" />
                         }
                     </g>
                 }

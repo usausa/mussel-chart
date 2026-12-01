@@ -133,7 +133,12 @@ public sealed partial class MusselStatView : IDisposable
 
         var text = filled ? (ChartColor.Brightness(tileColor) > BrightThreshold ? " mussel-stat-dark-text" : " mussel-stat-light-text") : string.Empty;
         var empty = Double.IsNaN(value) ? " mussel-stat-empty" : string.Empty;
-        var layout = LayoutMode == ChartStatLayoutMode.Horizontal ? " mussel-stat-horizontal" : string.Empty;
+        var layout = LayoutMode switch
+        {
+            ChartStatLayoutMode.Horizontal => " mussel-stat-horizontal",
+            ChartStatLayoutMode.Auto => " mussel-stat-auto",
+            _ => string.Empty
+        };
         rootClass = "mussel-stat" + layout + text + empty;
     }
 

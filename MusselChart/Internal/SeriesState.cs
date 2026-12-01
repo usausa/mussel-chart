@@ -18,11 +18,14 @@ internal sealed class SeriesChunk
 
     private readonly List<(string X, double Bottom)> bottoms = [];
 
+    private readonly ChartLineInterpolation interpolation;
+
     private StringBuilder? values;
 
-    public SeriesChunk(long key)
+    public SeriesChunk(long key, ChartLineInterpolation interpolation)
     {
         Key = key;
+        this.interpolation = interpolation;
     }
 
     public long Key { get; }
@@ -63,17 +66,35 @@ internal sealed class SeriesChunk
     {
         if (Count > 0)
         {
-            line.Append(' ');
+            switch (interpolation)
+            {
+                case ChartLineInterpolation.StepBefore:
+                    AddPoint(LastX, top, bottom, value, area, stacked);
+                    break;
+                case ChartLineInterpolation.StepAfter:
+                    AddPoint(x, LastTop, LastBottom, LastValue, area, stacked);
+                    break;
+            }
         }
 
-        line.Append(x).Append(',').Append(CultureInfo.InvariantCulture, $"{top:G9}");
-        LinePoints = null;
+        AddPoint(x, top, bottom, value, area, stacked);
         Count++;
         LastSequence = sequence;
         LastX = x;
         LastTop = top;
         LastBottom = bottom;
         LastValue = value;
+    }
+
+    private void AddPoint(string x, double top, double bottom, double value, bool area, bool stacked)
+    {
+        if (line.Length > 0)
+        {
+            line.Append(' ');
+        }
+
+        line.Append(x).Append(',').Append(CultureInfo.InvariantCulture, $"{top:G9}");
+        LinePoints = null;
 
         if (stacked)
         {
@@ -233,6 +254,13 @@ internal sealed class SeriesState
 
 internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ClipLow, double ClipHigh, string? Axis, string MarkerTransform)
 {
+    public string? Step => State.Series.Options.Interpolation switch
+    {
+        ChartLineInterpolation.StepBefore => "before",
+        ChartLineInterpolation.StepAfter => "after",
+        _ => null
+    };
+
     public (string? Y, string? Height) GetBarExtent(in SeriesBar bar)
     {
         if ((bar.BottomText is not null) && !IsClipped(bar))
@@ -296,6 +324,10 @@ internal readonly record struct DataLabelKey(SeriesState State, long Sequence, b
 internal readonly record struct DataLabelView(DataLabelKey Key, string X, string Y, string? Fill, string Text);
 
 internal readonly record struct AxisLabel(string Position, string Text);
+
+internal sealed record AxisTitleView(string Text, string X, string Y, string Anchor, string? Transform, IReadOnlyList<AxisTitleMarker> Markers);
+
+internal readonly record struct AxisTitleMarker(string Cx, string Cy, string Color);
 
 internal readonly record struct TickMark(string X1, string Y1, string X2, string Y2);
 

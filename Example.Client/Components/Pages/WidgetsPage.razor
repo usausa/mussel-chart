@@ -13,6 +13,9 @@
     <MusselStatView Title="Load" Value="68.4" Unit="%" ValueFormat="N1" ColorMode="ChartStatColorMode.Background" FillMode="ChartFillMode.Gradient" Fill="#FF9830" TrendValues="Trend" TrendPlacement="ChartTrendPlacement.Background" />
     <MusselStatView Title="Offline" Value="Double.NaN" EmptyText="No data" />
 </div>
+<div class="tile-wide">
+    <MusselStatView Title="Throughput" Value="842" Unit=" req/s" ValueFormat="N0" LayoutMode="ChartStatLayoutMode.Auto" TrendValues="Trend" TrendPlacement="ChartTrendPlacement.Background" />
+</div>
 
 <MudText Typo="Typo.subtitle2" HtmlTag="h2" Class="mt-2 mb-1">MusselSparklineView</MudText>
 <div class="sparklines">
@@ -29,5 +32,8 @@
     </SampleCard>
     <SampleCard>
         <MusselBarGaugeView Items="Disks" DisplayMode="ChartBarGaugeMode.Segmented" LabelPosition="ChartBarGaugeLabelPosition.Left" BarThickness="12" Thresholds="DiskThresholds" />
+    </SampleCard>
+    <SampleCard>
+        <MusselBarGaugeView Items="Disks" Orientation="ChartOrientation.Vertical" Height="200" DisplayMode="ChartBarGaugeMode.Segmented" BarThickness="16" Thresholds="DiskThresholds" />
     </SampleCard>
 </div>

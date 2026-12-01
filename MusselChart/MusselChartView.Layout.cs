@@ -195,6 +195,7 @@ public sealed partial class MusselChartView
         legendColumns.Clear();
         seriesViews.Clear();
         plotGroups.Clear();
+        axisTitles.Clear();
 
         var palette = Palette ?? ChartPalettes.DefaultLight;
         var visible = visibleStates;
@@ -234,6 +235,14 @@ public sealed partial class MusselChartView
         primary.Shown = !secondary.Shown || (primary.Visible.Count > 0);
         primary.Prepare(yAxis);
         secondary.Prepare(secondaryAxis);
+        var titles = horizontal
+            ? new TitleAxes(TitleOf(xAxis, true), null, TitleOf(yAxis, primary.Shown), TitleOf(secondaryAxis, secondary.Shown))
+            : new TitleAxes(TitleOf(yAxis, primary.Shown), TitleOf(secondaryAxis, secondary.Shown), TitleOf(xAxis, true), null);
+        var rowSpace = IsRowTitle(titles.Left) || IsRowTitle(titles.Right) ? TitleSpace : 0;
+        var leftSpace = IsRotatedTitle(titles.Left) ? TitleSpace : 0;
+        var rightSpace = IsRotatedTitle(titles.Right) ? TitleSpace : 0;
+        var bottomSpace = titles.Bottom is null ? 0 : TitleSpace;
+        var topSpace = titles.Top is null ? 0 : TitleSpace;
 
         SizeBubbles(visible);
         var window = ResolveWindow(visible, hasData);
@@ -247,23 +256,23 @@ public sealed partial class MusselChartView
         PositionRange position;
         if (horizontal)
         {
-            plotTop = secondary.LabelsVisible ? XLabelHeight : PlotPadding;
-            plotBottom = Height - (primary.LabelsVisible ? XLabelHeight : PlotPadding);
+            plotTop = rowSpace + topSpace + (secondary.LabelsVisible ? XLabelHeight : PlotPadding);
+            plotBottom = Height - bottomSpace - (primary.LabelsVisible ? XLabelHeight : PlotPadding);
             var length = Math.Max(plotBottom - plotTop, 1);
             position = ResolvePosition(visible, window, length);
             CollectPositionTicks(position, length, true);
             var labelWidth = positionLabelsVisible ? MeasurePositionLabels() : 0;
-            plotLeft = PlotPadding + labelWidth;
+            plotLeft = PlotPadding + leftSpace + labelWidth;
             plotRight = Math.Max(Width - PlotPadding - (live ? LiveRadius : HorizontalEndMargin), plotLeft + 1);
             ResolveValueScales(window, plotRight - plotLeft, TickGenerator.HorizontalLabelSpacing);
         }
         else
         {
-            plotTop = PlotPadding;
-            plotBottom = Height - (positionLabelsVisible ? XLabelHeight : PlotPadding);
+            plotTop = PlotPadding + rowSpace;
+            plotBottom = Height - bottomSpace - (positionLabelsVisible ? XLabelHeight : PlotPadding);
             ResolveValueScales(window, Math.Max(plotBottom - plotTop, 1), TickGenerator.VerticalLabelSpacing);
-            plotLeft = PlotPadding + MeasureValueLabels(primary);
-            plotRight = Math.Max(Width - PlotPadding - (live ? LiveRadius : 0) - MeasureValueLabels(secondary), plotLeft + 1);
+            plotLeft = PlotPadding + leftSpace + MeasureValueLabels(primary);
+            plotRight = Math.Max(Width - PlotPadding - rightSpace - (live ? LiveRadius : 0) - MeasureValueLabels(secondary), plotLeft + 1);
             position = ResolvePosition(visible, window, plotRight - plotLeft);
             CollectPositionTicks(position, plotRight - plotLeft, false);
         }
@@ -290,10 +299,11 @@ public sealed partial class MusselChartView
         clipWidth = ChartFormat.Pixel(plotWidth + markerMargin + (live ? LiveRadius : markerMargin));
         clipHeight = ChartFormat.Pixel(plotHeight + (clipMargin * 2));
         yLabelX = ChartFormat.Pixel(plotLeft - LabelGap);
-        xLabelY = ChartFormat.Pixel(Height - 6);
+        xLabelY = ChartFormat.Pixel(Height - 6 - bottomSpace);
         secondaryLabelX = ChartFormat.Pixel(plotRight + (live ? LiveRadius : 0) + LabelGap);
         secondaryLabelY = ChartFormat.Pixel(plotTop - LabelGap);
         emptyText = hasData ? string.Empty : EmptyText ?? string.Empty;
+        PlaceAxisTitles(titles, horizontal, plotLeft, plotTop, plotRight, plotBottom, rowSpace);
 
         var box = new LabelBox(plotLeft, plotTop, plotRight, plotBottom);
         ArrangeValueAxes(box);
@@ -338,6 +348,7 @@ public sealed partial class MusselChartView
         GroupPlots();
         ArrangeDataLabels(position, box);
         ArrangeTracking(visible, position);
+        ArrangeSummary(position);
         ArrangeLegend(position);
     }
 
@@ -1251,8 +1262,7 @@ public sealed partial class MusselChartView
             };
         }
 
-        var options = state.Series.Options;
-        var axis = AxisOf(state.Series);
+        var (format, formatter) = ValueFormatOf(state.Series);
         foreach (var column in legendValueColumns)
         {
             if (count == 0)
@@ -1268,11 +1278,17 @@ public sealed partial class MusselChartView
                 ChartLegendValues.Max => maximum,
                 _ => sum / count
             };
-            var (format, formatter) = ChartFormat.Pick(options.ValueFormat, options.ValueFormatter, axis.Percent ? null : axis.Axis?.LabelFormat, axis.Percent ? null : axis.Axis?.LabelFormatter);
             values.Add(ChartFormat.Value(value, format, formatter, culture));
         }
 
         return values;
+    }
+
+    private (string? Format, Func<double, string>? Formatter) ValueFormatOf(ChartSeries series)
+    {
+        var options = series.Options;
+        var axis = AxisOf(series);
+        return ChartFormat.Pick(options.ValueFormat, options.ValueFormatter, axis.Percent ? null : axis.Axis?.LabelFormat, axis.Percent ? null : axis.Axis?.LabelFormatter);
     }
 
     private string FormatAxisValue(ValueAxisState axis, double value, double step)

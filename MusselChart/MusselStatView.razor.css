@@ -62,6 +62,25 @@
     white-space: nowrap;
 }
 
+.mussel-stat-auto {
+    container-type: size;
+}
+
+@container (min-aspect-ratio: 5 / 2) {
+    .mussel-stat-auto .mussel-stat-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .mussel-stat-auto .mussel-stat-value {
+        margin-top: 0;
+        text-align: right;
+        white-space: nowrap;
+    }
+}
+
 .mussel-stat-trend {
     display: block;
     margin-top: 4px;

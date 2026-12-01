@@ -137,9 +137,12 @@ public class LineSeries<TItem> : XySeries<TItem>
     [Parameter]
     public bool LiveIndicatorVisible { get; set; }
 
+    [Parameter]
+    public ChartLineInterpolation Interpolation { get; set; }
+
     internal override ChartSeriesKind Kind => ChartSeriesKind.Line;
 
-    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = Thickness, Live = LiveIndicatorVisible };
+    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = Thickness, Live = LiveIndicatorVisible, Interpolation = Interpolation };
 }
 
 public sealed class AreaSeries<TItem> : LineSeries<TItem>

@@ -452,7 +452,7 @@ public sealed partial class MusselChartView
         var chunk = state.Chunks.Count > 0 ? state.Chunks[^1] : null;
         if ((chunk is null) || state.Gap || (chunk.Count >= ChunkSize))
         {
-            var next = new SeriesChunk(sequence);
+            var next = new SeriesChunk(sequence, state.Series.Options.Interpolation);
             if ((chunk is not null) && !state.Gap)
             {
                 next.Add(chunk.LastSequence, chunk.LastX, chunk.LastTop, chunk.LastBottom, chunk.LastValue, area, stacked);

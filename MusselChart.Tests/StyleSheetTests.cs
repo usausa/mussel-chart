@@ -43,6 +43,59 @@ public sealed partial class StyleSheetTests
     }
 
     [Theory]
+    [InlineData(".mussel-gauge-vertical", "grid-auto-flow: column;")]
+    [InlineData(".mussel-gauge-vertical .mussel-gauge-row", "grid-template-areas: \"value\" \"bar\" \"label\";")]
+    [InlineData(".mussel-gauge-vertical .mussel-gauge-bar", "transform: scaleY(-1);")]
+    public void AVerticalGaugeLaysItsRowsOutAsColumnsThatGrowUpward(string selector, string declaration)
+    {
+        var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselChart", "MusselBarGaugeView.razor.css"));
+
+        var body = Rule().Matches(css).Single(x => x.Groups["selector"].Value.Trim() == selector).Groups["body"].Value;
+
+        Assert.Contains(declaration, body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AxisTitlesAreWrittenAsTheLabelsAre()
+    {
+        var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselChart", "MusselChartView.razor.css"));
+
+        var rule = Rule().Matches(css).Single(static x => TopLevelComma().Split(x.Groups["selector"].Value).Select(static y => y.Trim()).Contains(".mussel-axis-title text"));
+
+        Assert.Contains(".mussel-axis text", rule.Groups["selector"].Value, StringComparison.Ordinal);
+        Assert.Contains("font-size: 11px;", rule.Groups["body"].Value, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAutoTileTakesTheHorizontalLayoutWhenItIsTwoAndAHalfTimesAsWideAsItIsHigh()
+    {
+        var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselChart", "MusselStatView.razor.css"));
+        var rules = Rule().Matches(css).ToDictionary(static x => x.Groups["selector"].Value.Trim(), static x => x.Groups["body"].Value.Trim(), StringComparer.Ordinal);
+        var wide = WideContainer().Match(css);
+
+        Assert.Equal("container-type: size;", rules[".mussel-stat-auto"]);
+        Assert.True(wide.Success);
+        var auto = Rule().Matches(wide.Groups["body"].Value).ToDictionary(static x => x.Groups["selector"].Value.Trim(), static x => Spaces().Replace(x.Groups["body"].Value.Trim(), " "), StringComparer.Ordinal);
+        Assert.Equal(Spaces().Replace(rules[".mussel-stat-horizontal .mussel-stat-header"], " "), auto[".mussel-stat-auto .mussel-stat-header"]);
+        Assert.Equal(Spaces().Replace(rules[".mussel-stat-horizontal .mussel-stat-value"], " "), auto[".mussel-stat-auto .mussel-stat-value"]);
+    }
+
+    [Fact]
+    public void TheLengthOfABasicBarMovesForASecondUnlessMotionIsReduced()
+    {
+        var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselChart", "MusselBarGaugeView.razor.css"));
+        var rules = Rule().Matches(css).ToDictionary(static x => x.Groups["selector"].Value.Trim(), static x => x.Groups["body"].Value.Trim(), StringComparer.Ordinal);
+        var reduced = ReducedMotionMedia().Match(css);
+
+        Assert.Equal("transition: width 1s, height 1s;", rules[".mussel-gauge-fill"]);
+        Assert.Equal("transition: x 1s, y 1s;", rules[".mussel-gauge-end"]);
+        Assert.True(reduced.Success);
+        var rule = Assert.Single(Rule().Matches(reduced.Groups["body"].Value));
+        Assert.Equal([".mussel-gauge-fill", ".mussel-gauge-end"], TopLevelComma().Split(rule.Groups["selector"].Value).Select(static x => x.Trim()));
+        Assert.Equal("transition: none;", rule.Groups["body"].Value.Trim());
+    }
+
+    [Theory]
     [InlineData("MusselPieChartView.razor.css", ".mussel-slices-hover:hover .mussel-slice:not(:hover)")]
     [InlineData("MusselRadialBarView.razor.css", ".mussel-rings-hover:hover .mussel-ring:not(:hover)")]
     public void DimmingTheOthersNeedsAPointerThatHovers(string file, string selector)
@@ -122,6 +175,15 @@ public sealed partial class StyleSheetTests
 
     [GeneratedRegex(@"@media \(hover: hover\)\s*\{(?<body>(?:[^{}]*\{[^{}]*\})*[^{}]*)\}")]
     private static partial Regex HoverMedia();
+
+    [GeneratedRegex(@"@container \(min-aspect-ratio: 5 / 2\)\s*\{(?<body>(?:[^{}]*\{[^{}]*\})*[^{}]*)\}")]
+    private static partial Regex WideContainer();
+
+    [GeneratedRegex(@"@media \(prefers-reduced-motion: reduce\)\s*\{(?<body>(?:[^{}]*\{[^{}]*\})*[^{}]*)\}")]
+    private static partial Regex ReducedMotionMedia();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
 
     [GeneratedRegex(@"^(?::where\([^()]*\)\s*)+$")]
     private static partial Regex WhereOnly();

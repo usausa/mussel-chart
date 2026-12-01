@@ -16,6 +16,18 @@ public sealed partial class ChartsPage
 
     private static readonly WeatherPoint[] Weather = CreateWeather();
 
+    private static readonly ValuePoint[] Setpoints =
+    [
+        new(new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Unspecified), 18),
+        new(new DateTime(2026, 7, 1, 6, 0, 0, DateTimeKind.Unspecified), 22),
+        new(new DateTime(2026, 7, 1, 9, 0, 0, DateTimeKind.Unspecified), 19),
+        new(new DateTime(2026, 7, 1, 17, 0, 0, DateTimeKind.Unspecified), 22),
+        new(new DateTime(2026, 7, 1, 23, 0, 0, DateTimeKind.Unspecified), 18),
+        new(new DateTime(2026, 7, 2, 0, 0, 0, DateTimeKind.Unspecified), 18)
+    ];
+
+    private static readonly ValuePoint[] Room = CreateRoom();
+
     private static readonly ValuePoint[] Profits = CreateProfits();
 
     private static readonly ValuePoint[] Empty = [];
@@ -28,6 +40,21 @@ public sealed partial class ChartsPage
                 23 + (8 * Math.Sin((i - 8) * Math.PI / 12)) - ((i % 3) * 0.4),
                 65 - (20 * Math.Sin((i - 9) * Math.PI / 12))))
             .ToArray();
+
+    private static ValuePoint[] CreateRoom()
+    {
+        var room = new ValuePoint[49];
+        var value = 18.5;
+        for (var i = 0; i < room.Length; i++)
+        {
+            var time = Setpoints[0].Time.AddMinutes(i * 30);
+            var target = Setpoints.Last(x => x.Time <= time).Value;
+            value += ((target - value) * 0.35) + (((i % 3) - 1) * 0.1);
+            room[i] = new ValuePoint(time, Math.Round(value, 2));
+        }
+
+        return room;
+    }
 
     private static ValuePoint[] CreateProfits() =>
         Enumerable.Range(0, 14)

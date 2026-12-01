@@ -21,11 +21,19 @@
     </SampleCard>
     <SampleCard Title="Temperature and humidity">
         <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" Thresholds="HumidityThresholds" ThresholdsMode="ChartThresholdsMode.Lines" TrackingGroup="weather">
-            <DateTimeAxis />
-            <NumericAxis LabelFormat="{0:0} °C" />
-            <SecondaryNumericAxis Minimum="0" Maximum="100" LabelFormat="{0:0}%" />
+            <DateTimeAxis Title="Time" />
+            <NumericAxis Title="Temperature" LabelFormat="{0:0} °C" />
+            <SecondaryNumericAxis Title="Humidity" Minimum="0" Maximum="100" LabelFormat="{0:0}%" />
             <AreaSeries Items="Weather" X="static x => x.Time" Y="static x => x.Humidity" Title="Humidity" YAxis="ChartAxisTarget.Secondary" Color="#3274D9" FillOpacity="0.2" />
             <LineSeries Items="Weather" X="static x => x.Time" Y="static x => x.Tokyo" Title="Tokyo" Color="#56A64B" />
+        </MusselChartView>
+    </SampleCard>
+    <SampleCard Title="Room temperature and setpoint (°C)">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight">
+            <DateTimeAxis />
+            <NumericAxis SoftMinimum="16" SoftMaximum="24" />
+            <LineSeries Items="Room" X="static x => x.Time" Y="static x => x.Value" Title="Room" ValueFormat="{0:N1} °C" />
+            <LineSeries Items="Setpoints" X="static x => x.Time" Y="static x => x.Value" Title="Setpoint" Interpolation="ChartLineInterpolation.StepAfter" ValueFormat="{0:N0} °C" />
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Daily profit">

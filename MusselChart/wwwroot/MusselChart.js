@@ -164,13 +164,14 @@ function matrixOf(item, matrix) {
 export function readSeries(chart) {
     return [...chart.querySelectorAll('.mussel-series')].map(group => {
         const base = valueBase(chart, group.dataset.axis);
+        const step = group.dataset.step !== undefined;
         const values = new Map();
         for (const line of group.querySelectorAll('polyline')) {
             const originals = line.dataset.values?.split(' ');
             const pairs = (line.getAttribute('points') ?? '').split(' ');
             pairs.forEach((pair, index) => {
                 const comma = pair.indexOf(',');
-                if (comma > 0) {
+                if ((comma > 0) && !(step && (index % 2 === 1))) {
                     const y = Number(pair.substring(comma + 1));
                     values.set(Number(pair.substring(0, comma)), { y, value: originals ? Number(originals[index]) : y + base });
                 }

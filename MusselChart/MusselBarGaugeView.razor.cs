@@ -12,6 +12,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
     private const double ValueCharWidth = 7.5;
 
+    private const double ValueLineHeight = 16;
+
     private readonly string idPrefix = "mussel-" + Guid.NewGuid().ToString("N")[..12];
 
     private readonly List<GaugeRow> rows = [];
@@ -36,6 +38,12 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
     private string valueWidth = string.Empty;
 
+    private string valueHeight = string.Empty;
+
+    private string? columnStyle;
+
+    private bool vertical;
+
     public MusselBarGaugeView()
     {
         sources = new ChartSourceWatcher(InvokeAsync, StateHasChanged);
@@ -49,6 +57,12 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
     [Parameter]
     public double Maximum { get; set; } = 100;
+
+    [Parameter]
+    public ChartOrientation Orientation { get; set; } = ChartOrientation.Horizontal;
+
+    [Parameter]
+    public double Height { get; set; } = 240;
 
     [Parameter]
     public ChartBarGaugeMode DisplayMode { get; set; }
@@ -100,8 +114,11 @@ public sealed partial class MusselBarGaugeView : IDisposable
         sources.Add(Items);
         sources.Apply();
         var fallback = Color ?? ChartColor.At(Palette ?? ChartPalettes.DefaultLight, 0);
-        rootClass = LabelPosition == ChartBarGaugeLabelPosition.Left ? "mussel-gauge mussel-gauge-left" : "mussel-gauge";
+        vertical = Orientation == ChartOrientation.Vertical;
+        rootClass = vertical ? "mussel-gauge mussel-gauge-vertical" : LabelPosition == ChartBarGaugeLabelPosition.Left ? "mussel-gauge mussel-gauge-left" : "mussel-gauge";
+        columnStyle = vertical ? $"height: {ChartFormat.Pixel(Height)}px" : null;
         barHeight = ChartFormat.Pixel(BarThickness);
+        valueHeight = vertical ? ChartFormat.Pixel(ValueLineHeight) : barHeight;
         segmentWidth = ChartFormat.Pixel(SegmentWidth);
         segmentCell = ChartFormat.Pixel(Math.Max(SegmentWidth - SegmentGap, 1));
 

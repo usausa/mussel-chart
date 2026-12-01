@@ -32,7 +32,7 @@
     shape-rendering: crispEdges;
 }
 
-.mussel-axis text {
+.mussel-axis text, .mussel-axis-title text {
     fill: var(--mussel-secondary-text, #52514E);
     font-size: 11px;
 }

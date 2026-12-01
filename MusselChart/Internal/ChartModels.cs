@@ -57,6 +57,8 @@ internal sealed record SeriesOptions(
     public SeriesSelectors Selectors { get; init; }
 
     public ChartAxisTarget YAxis { get; init; }
+
+    public ChartLineInterpolation Interpolation { get; init; }
 }
 
 internal static class ChartTime

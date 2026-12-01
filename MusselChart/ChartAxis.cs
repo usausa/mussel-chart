@@ -13,6 +13,12 @@ public abstract class ChartAxis : ComponentBase, IDisposable
     public bool? IsVisible { get; set; }
 
     [Parameter]
+    public string? Title { get; set; }
+
+    [Parameter]
+    public ChartOrientation TitleOrientation { get; set; } = ChartOrientation.Horizontal;
+
+    [Parameter]
     public bool LabelsVisible { get; set; } = true;
 
     [Parameter]
@@ -40,7 +46,7 @@ public abstract class ChartAxis : ComponentBase, IDisposable
 
     protected override void OnParametersSet()
     {
-        var current = CreateOptions();
+        var current = (CreateOptions(), Title, TitleOrientation);
         if (!current.Equals(options))
         {
             options = current;

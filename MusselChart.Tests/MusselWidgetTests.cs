@@ -121,6 +121,18 @@ public sealed class MusselWidgetTests : BunitContext
     }
 
     [Fact]
+    public void StatAutoLayoutLeavesTheChoiceToTheStyleSheet()
+    {
+        var cut = Render<MusselStatView>(parameters => parameters
+            .Add(static p => p.Title, "CPU")
+            .Add(static p => p.Value, 1)
+            .Add(static p => p.LayoutMode, ChartStatLayoutMode.Auto));
+
+        Assert.Equal("mussel-stat mussel-stat-auto", cut.Find("div").ClassName);
+        Assert.Equal(["mussel-stat-title", "mussel-stat-value"], cut.Find(".mussel-stat-header").Children.Select(static x => x.ClassName));
+    }
+
+    [Fact]
     public void GaugeTrackCanBeLeftOut()
     {
         var shown = Render<MusselBarGaugeView>(parameters => parameters.Add(static p => p.Items, [new ChartEntry("Shop", 30)]));
@@ -178,6 +190,66 @@ public sealed class MusselWidgetTests : BunitContext
         Assert.Equal([("0", "#73BF69"), ("0.7", "#73BF69"), ("0.7", "#FADE2A"), ("0.85", "#FADE2A"), ("0.85", "#F2495C"), ("1", "#F2495C")], stops);
         Assert.NotNull(cut.Find("mask"));
         Assert.Equal("#F2495C", cut.Find(".mussel-gauge-value text").GetAttribute("fill"));
+    }
+
+    [Fact]
+    public void TheFillAndTheEndOfABasicBarCarryTheClassesThatMoveThem()
+    {
+        var basic = Render<MusselBarGaugeView>(parameters => parameters
+            .Add(static p => p.Items, [new ChartEntry("Shop", 30, null, 40)])
+            .Add(static p => p.BarThickness, 10));
+        var segmented = Render<MusselBarGaugeView>(parameters => parameters
+            .Add(static p => p.Items, [new ChartEntry("Shop", 30, null, 40)])
+            .Add(static p => p.DisplayMode, ChartBarGaugeMode.Segmented));
+
+        var fill = basic.Find(".mussel-gauge-fill");
+        var end = basic.Find(".mussel-gauge-end");
+        Assert.Equal(("rect", "75%", "100%", "0.35"), (fill.LocalName, fill.GetAttribute("width"), fill.GetAttribute("height"), fill.GetAttribute("fill-opacity")));
+        Assert.Equal(("rect", "75%", null, "translate(-2 0)", "2", "10"), (end.LocalName, end.GetAttribute("x"), end.GetAttribute("y"), end.GetAttribute("transform"), end.GetAttribute("width"), end.GetAttribute("height")));
+        Assert.Empty(segmented.FindAll(".mussel-gauge-fill, .mussel-gauge-end"));
+    }
+
+    [Fact]
+    public void AVerticalGaugeDrawsColumnsThatGrowUpward()
+    {
+        var plain = Render<MusselBarGaugeView>(parameters => parameters.Add(static p => p.Items, [new ChartEntry("Shop", 30)]));
+        var cut = Render<MusselBarGaugeView>(parameters => parameters
+            .Add(static p => p.Items, [new ChartEntry("Shop", 30, null, 40, 35)])
+            .Add(static p => p.Orientation, ChartOrientation.Vertical)
+            .Add(static p => p.Height, 180)
+            .Add(static p => p.BarThickness, 10)
+            .Add(static p => p.LabelPosition, ChartBarGaugeLabelPosition.Left));
+
+        Assert.Equal(("mussel-gauge", null), (plain.Find("div").GetAttribute("class"), plain.Find(".mussel-gauge-row").GetAttribute("style")));
+        Assert.Equal(("mussel-gauge mussel-gauge-vertical", "height: 180px"), (cut.Find("div").GetAttribute("class"), cut.Find(".mussel-gauge-row").GetAttribute("style")));
+        var bar = cut.Find(".mussel-gauge-bar");
+        var gradient = cut.Find("linearGradient");
+        Assert.Equal(("10", "100%", "0", "100%"), (bar.GetAttribute("width"), bar.GetAttribute("height"), gradient.GetAttribute("x2"), gradient.GetAttribute("y2")));
+        var fill = cut.Find(".mussel-gauge-bar > rect[fill-opacity='0.35']");
+        var end = cut.Find(".mussel-gauge-end");
+        Assert.Equal(("100%", "75%"), (fill.GetAttribute("width"), fill.GetAttribute("height")));
+        Assert.Equal(("75%", null, "translate(0 -2)", "10", "2"), (end.GetAttribute("y"), end.GetAttribute("x"), end.GetAttribute("transform"), end.GetAttribute("width"), end.GetAttribute("height")));
+        var target = cut.Find(".mussel-gauge-target");
+        Assert.Equal(("87.5%", null, "-1", "10", "2"), (target.ParentElement!.GetAttribute("y"), target.ParentElement.GetAttribute("x"), target.GetAttribute("y"), target.GetAttribute("width"), target.GetAttribute("height")));
+        var value = cut.Find(".mussel-gauge-value text");
+        Assert.Equal(("50%", "middle", "16"), (value.GetAttribute("x"), value.GetAttribute("text-anchor"), cut.Find(".mussel-gauge-value").GetAttribute("height")));
+        Assert.Equal("Shop", cut.Find(".mussel-gauge-label").TextContent);
+    }
+
+    [Fact]
+    public void AVerticalSegmentedGaugeStacksItsCells()
+    {
+        var cut = Render<MusselBarGaugeView>(parameters => parameters
+            .Add(static p => p.Items, [new ChartEntry("C:", 90)])
+            .Add(static p => p.Orientation, ChartOrientation.Vertical)
+            .Add(static p => p.DisplayMode, ChartBarGaugeMode.Segmented)
+            .Add(static p => p.BarThickness, 10));
+
+        var pattern = cut.Find("pattern");
+        var cell = pattern.FirstElementChild!;
+        var lit = cut.FindAll("g[mask] > rect")[1];
+        Assert.Equal(("10", "12", "10", "10"), (pattern.GetAttribute("width"), pattern.GetAttribute("height"), cell.GetAttribute("width"), cell.GetAttribute("height")));
+        Assert.Equal(("100%", "90%"), (lit.GetAttribute("width"), lit.GetAttribute("height")));
     }
 
     [Fact]
