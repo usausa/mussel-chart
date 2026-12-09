@@ -240,6 +240,11 @@ public sealed partial class MusselChartView
         RestoreHiddenSeries();
         SyncData();
         Arrange();
+        if (Rescale())
+        {
+            SyncData();
+            Arrange();
+        }
     }
 
     private void RestoreHiddenSeries()

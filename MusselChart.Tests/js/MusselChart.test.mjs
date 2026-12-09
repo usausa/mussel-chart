@@ -176,18 +176,18 @@ test('the root loses its mark when the script is disposed', () => {
 });
 
 test('a range bar takes its low end from the rect and puts the dot on the high end', () => {
-    assert.deepEqual(barEntry(rect({ x: '1', y: '12345.67', height: '4.45' }, { v: '12350.12' }), true, 0), { y: 12350.12, value: 12350.12, low: 12345.67, high: 12350.12, center: 1.5 });
-    assert.deepEqual(barEntry(rect({ x: '1', y: '0', height: '7' }, { v: '-5' }), true, -12), { y: 7, value: -5, low: -12, high: -5, center: 1.5 });
+    assert.deepEqual(barEntry(rect({ x: '1', y: '12345.67', height: '4.45' }, { v: '12350.12' }), true, 0, 1), { y: 12350.12, value: 12350.12, low: 12345.67, high: 12350.12, center: 1.5 });
+    assert.deepEqual(barEntry(rect({ x: '1', y: '0', height: '7' }, { v: '-5' }), true, -12, 1), { y: 7, value: -5, low: -12, high: -5, center: 1.5 });
 });
 
 test('a range bar shows its ends with the value base, and every bar keeps its dot in the plot', () => {
-    assert.deepEqual(barEntry(rect({ x: '2', y: '-3', height: '3' }, { v: '-3' }), false, 0), { y: -3, value: -3, center: 2.5 });
-    assert.deepEqual(barEntry(rect({ x: '1', y: '0', height: '75' }, { v: '1234567955' }), true, 1234567880), { y: 75, value: 1234567955, low: 1234567880, high: 1234567955, center: 1.5 });
-    assert.deepEqual(barEntry(rect({ x: '1', y: '-210', height: '275' }, { v: '1234567955' }), false, 1234567890), { y: 65, value: 1234567955, center: 1.5 });
+    assert.deepEqual(barEntry(rect({ x: '2', y: '-3', height: '3' }, { v: '-3' }), false, 0, 1), { y: -3, value: -3, center: 2.5 });
+    assert.deepEqual(barEntry(rect({ x: '1', y: '0', height: '75' }, { v: '1234567955' }), true, 1234567880, 1), { y: 75, value: 1234567955, low: 1234567880, high: 1234567955, center: 1.5 });
+    assert.deepEqual(barEntry(rect({ x: '1', y: '-210', height: '275' }, { v: '1234567955' }), false, 1234567890, 1), { y: 65, value: 1234567955, center: 1.5 });
 });
 
 test('a log axis passes the original values of range bars and markers', () => {
-    assert.deepEqual(barEntry(rect({ x: '1', y: '-400', height: '402' }, { v: '100', y: '2', low: '0' }), true, 0), { y: 2, value: 100, low: 0, high: 100, center: 1.5 });
+    assert.deepEqual(barEntry(rect({ x: '1', y: '-400', height: '402' }, { v: '100', y: '2', low: '0' }), true, 0, 1), { y: 2, value: 100, low: 0, high: 100, center: 1.5 });
     const element = (dataset) => ({ getAttribute: () => null, dataset });
     const markers = [element({ x: '1', y: '2', v: '100' }), element({ x: '2', y: '-0.301029996', v: '0.5' })];
     const group = {
@@ -199,6 +199,30 @@ test('a log axis passes the original values of range bars and markers', () => {
     const [series] = readSeries(chart);
 
     assert.deepEqual([...series.values], [[1, { y: 2, value: 100, size: undefined }], [2, { y: -0.301029996, value: 0.5, size: undefined }]]);
+});
+
+test('a range bar undoes the value scale of its axis', () => {
+    assert.deepEqual(barEntry(rect({ x: '1', y: '-50', height: '250' }, { v: '3' }), true, 1, 100), { y: 200, value: 3, low: 0.5, high: 3, center: 1.5 });
+});
+
+test('series values undo the value scale of their axis', () => {
+    const element = (attributes, dataset = {}) => ({ getAttribute: (name) => attributes[name] ?? null, dataset });
+    const lines = [element({ d: 'M0,0 1,250' })];
+    const markers = [element({}, { x: '3', y: '50' })];
+    const group = (axis) => ({
+        dataset: { title: 't', color: '#fff', format: '', kind: 'Line', axis },
+        closest: () => null,
+        querySelectorAll: (selector) => (selector === '.mussel-stroke path' ? lines : (selector === '.mussel-markers > *' ? markers : [])),
+    });
+    const chart = {
+        querySelectorAll: () => [group(undefined), group('secondary')],
+        querySelector: () => ({ dataset: { valueBase: '1', valueScale: '100', secondaryValueBase: '2', secondaryValueScale: '10' } }),
+    };
+
+    const [primary, secondary] = readSeries(chart);
+
+    assert.deepEqual([...primary.values], [[0, { y: 0, value: 1 }], [1, { y: 250, value: 3.5 }], [3, { y: 50, value: 1.5, size: undefined }]]);
+    assert.deepEqual([...secondary.values], [[0, { y: 0, value: 2 }], [1, { y: 250, value: 27 }], [3, { y: 50, value: 7, size: undefined }]]);
 });
 
 test('a numeric position adds the base of its chart', () => {

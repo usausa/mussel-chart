@@ -150,7 +150,9 @@ export function fromPosition(chart, position) {
 
 function valueBase(chart, axis) {
     const data = chart.querySelector('svg').dataset;
-    return Number(axis === 'secondary' ? data.secondaryValueBase : data.valueBase);
+    return axis === 'secondary'
+        ? { base: Number(data.secondaryValueBase), scale: Number(data.secondaryValueScale ?? 1) }
+        : { base: Number(data.valueBase), scale: Number(data.valueScale ?? 1) };
 }
 
 function plotOf(chart, group) {
@@ -163,26 +165,26 @@ function matrixOf(item, matrix) {
 
 export function readSeries(chart) {
     return [...chart.querySelectorAll('.mussel-series')].map(group => {
-        const base = valueBase(chart, group.dataset.axis);
+        const { base, scale } = valueBase(chart, group.dataset.axis);
         const step = group.dataset.step !== undefined;
         const values = new Map();
         for (const line of group.querySelectorAll('.mussel-stroke path')) {
             const originals = line.dataset.values?.split(' ');
             pathPoints(line.getAttribute('d') ?? '').forEach(([x, y], index) => {
                 if (!(step && (index % 2 === 1))) {
-                    values.set(x, { y, value: originals ? Number(originals[index]) : y + base });
+                    values.set(x, { y, value: originals ? Number(originals[index]) : (y / scale) + base });
                 }
             });
         }
 
         const range = group.dataset.kind === 'RangeBar';
         for (const rect of group.querySelectorAll('.mussel-bars rect')) {
-            values.set(Number(rect.getAttribute('x')), barEntry(rect, range, base));
+            values.set(Number(rect.getAttribute('x')), barEntry(rect, range, base, scale));
         }
 
         for (const marker of group.querySelectorAll('.mussel-markers > *')) {
             if (marker.dataset.outside !== 'true') {
-                values.set(Number(marker.dataset.x), markerEntry(marker, base));
+                values.set(Number(marker.dataset.x), markerEntry(marker, base, scale));
             }
         }
 
@@ -194,6 +196,7 @@ export function readSeries(chart) {
             group,
             plot: plotOf(chart, group),
             base,
+            scale,
             values
         };
     });
@@ -378,7 +381,7 @@ function showPoint(chart, series, ctm, event) {
         return;
     }
 
-    fillTooltip(tooltip, formatPosition(chart, best.x), [[best.item.color, best.item.title, formatEntry(best.item, markerEntry(best.marker, best.item.base), chart.dataset.culture)]]);
+    fillTooltip(tooltip, formatPosition(chart, best.x), [[best.item.color, best.item.title, formatEntry(best.item, markerEntry(best.marker, best.item.base, best.item.scale), chart.dataset.culture)]]);
     const svg = chart.querySelector('svg');
     const scale = svg.getBoundingClientRect().width / Number(svg.getAttribute('width') || 1);
     placeTooltip(chart, tooltip, px * scale, py * scale);
@@ -678,18 +681,18 @@ export function horizontalTooltipLeft(plotLeft, scale, width, tooltipWidth) {
     return Math.max(Math.min((plotLeft * scale) + 8, width - tooltipWidth), 0);
 }
 
-function markerEntry(marker, base) {
+function markerEntry(marker, base, scale) {
     const y = Number(marker.dataset.y);
-    return { y, value: marker.dataset.v === undefined ? y + base : Number(marker.dataset.v), size: marker.dataset.size };
+    return { y, value: marker.dataset.v === undefined ? (y / scale) + base : Number(marker.dataset.v), size: marker.dataset.size };
 }
 
-export function barEntry(rect, range, base) {
+export function barEntry(rect, range, base, scale) {
     const value = Number(rect.dataset.v);
     const center = Number(rect.getAttribute('x')) + Number(rect.parentNode.dataset.offset);
     const low = Number(rect.getAttribute('y'));
     if (range) {
         return rect.dataset.low === undefined
-            ? { y: value - base, value, low: low + base, high: value, center }
+            ? { y: (value - base) * scale, value, low: (low / scale) + base, high: value, center }
             : { y: Number(rect.dataset.y), value, low: Number(rect.dataset.low), high: value, center };
     }
 

@@ -2,6 +2,8 @@ namespace MusselChart;
 
 using AngleSharp.Dom;
 
+using Microsoft.AspNetCore.Components;
+
 public sealed class MusselChartSecondaryAxisTests : BunitContext
 {
     private static readonly DateTime Start = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -191,6 +193,56 @@ public sealed class MusselChartSecondaryAxisTests : BunitContext
             Assert.Equal("632", cut.Find(".mussel-grid line").GetAttribute("x2"));
             Assert.Single(cut.FindAll(".mussel-plot"));
         }
+    }
+
+    [Fact]
+    public void ThePlotTakesBackTheRoomOfTheSecondAxisWhenTheAxisGoes()
+    {
+        var cut = Render<MusselChartView>(parameters => parameters.Add(static p => p.TimeZone, TimeZoneInfo.Utc).Add(static p => p.ChildContent, Children(ChartAxisTarget.Secondary, false)));
+        var narrowed = PlotRight(cut);
+        Assert.True(narrowed < 632, $"{narrowed}");
+
+        cut.Render(parameters => parameters.Add(static p => p.ChildContent, Children(ChartAxisTarget.Primary, false)));
+        Assert.Equal(632, PlotRight(cut));
+
+        cut.Render(parameters => parameters.Add(static p => p.ChildContent, Children(ChartAxisTarget.Secondary, false)));
+        Assert.Equal(narrowed, PlotRight(cut));
+
+        cut.Render(parameters => parameters.Add(static p => p.ChildContent, Children(null, false)));
+        Assert.Equal(632, PlotRight(cut));
+
+        cut.Render(parameters => parameters.Add(static p => p.ChildContent, Children(ChartAxisTarget.Secondary, true)));
+        Assert.Equal(narrowed, PlotRight(cut));
+
+        cut.Render(parameters => parameters.Add(static p => p.ChildContent, Children(null, false)));
+        Assert.Equal(632, PlotRight(cut));
+        Assert.Empty(cut.FindAll(".mussel-axis[data-axis]"));
+
+        static RenderFragment Children(ChartAxisTarget? second, bool axis) => builder =>
+        {
+            if (axis)
+            {
+                builder.OpenComponent<SecondaryNumericAxis>(0);
+                builder.CloseComponent();
+            }
+
+            builder.OpenComponent<LineSeries<Sample>>(1);
+            builder.AddAttribute(2, nameof(LineSeries<>.Items), Falling);
+            builder.AddAttribute(3, nameof(LineSeries<>.X), (Func<Sample, DateTime>)(static x => x.Time));
+            builder.AddAttribute(4, nameof(LineSeries<>.Y), (Func<Sample, double>)(static x => x.Value));
+            builder.CloseComponent();
+            if (second is { } target)
+            {
+                builder.OpenComponent<LineSeries<Sample>>(5);
+                builder.AddAttribute(6, nameof(LineSeries<>.Items), Falling);
+                builder.AddAttribute(7, nameof(LineSeries<>.X), (Func<Sample, DateTime>)(static x => x.Time));
+                builder.AddAttribute(8, nameof(LineSeries<>.Y), (Func<Sample, double>)(static x => x.Other));
+                builder.AddAttribute(9, nameof(LineSeries<>.YAxis), target);
+                builder.CloseComponent();
+            }
+        };
+
+        static double PlotRight(IRenderedComponent<MusselChartView> chart) => Number(chart.Find(".mussel-grid line"), "x2");
     }
 
     [Fact]

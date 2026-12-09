@@ -58,6 +58,10 @@ public sealed partial class MusselChartView
 
     private const double TickLength = 4;
 
+    private const double MaxPlotScale = 1000;
+
+    private const double MinPlotScale = 1;
+
     private const string SecondaryName = "secondary";
 
     private static readonly bool[] NoLegendSections = [];
@@ -131,6 +135,10 @@ public sealed partial class MusselChartView
     private string valueBaseText = "0";
 
     private string secondaryValueBaseText = "0";
+
+    private string? valueScaleText;
+
+    private string? secondaryValueScaleText;
 
     private string clipX = string.Empty;
 
@@ -294,10 +302,10 @@ public sealed partial class MusselChartView
         var valueLength = horizontal ? plotWidth : plotHeight;
         var scaleP = positionLength / (position.End - position.Start);
         var offsetP = (horizontal ? plotTop : plotLeft) - (position.Start * scaleP);
-        MapValueAxis(primary, horizontal, scaleP, offsetP, valueLength, horizontal ? plotLeft : plotBottom, valueBase);
+        MapValueAxis(primary, horizontal, scaleP, offsetP, valueLength, horizontal ? plotLeft : plotBottom, valueBase, valueScale);
         if (hasSecondaryAxis)
         {
-            MapValueAxis(secondary, horizontal, scaleP, offsetP, valueLength, horizontal ? plotLeft : plotBottom, secondaryValueBase);
+            MapValueAxis(secondary, horizontal, scaleP, offsetP, valueLength, horizontal ? plotLeft : plotBottom, secondaryValueBase, secondaryValueScale);
         }
 
         foreach (var state in visible)
@@ -349,6 +357,7 @@ public sealed partial class MusselChartView
                 stacked ? stacks.GetValueOrDefault((kind, series.StackKey!, series.YAxis)) : null,
                 IsMarkerKind(kind) ? CreateMarkers(state, options, axis, position) : null,
                 map.ValueBase,
+                map.ValueScale,
                 scale.Minimum - reach,
                 scale.Maximum + reach,
                 axis.Name,
@@ -376,16 +385,46 @@ public sealed partial class MusselChartView
 
     private ValueAxisState AxisOf(ChartSeries series) => series.YAxis == ChartAxisTarget.Secondary ? secondary : primary;
 
-    private void MapValueAxis(ValueAxisState axis, bool horizontal, double scaleP, double offsetP, double valueLength, double valueStart, double origin)
+    private void MapValueAxis(ValueAxisState axis, bool horizontal, double scaleP, double offsetP, double valueLength, double valueStart, double origin, double valueFactor)
     {
         var scale = axis.Scale;
         var scaleV = valueLength / (scale.Maximum - scale.Minimum);
         axis.Map = horizontal
-            ? new PlotMap(true, scaleP, offsetP, scaleV, valueStart - (scale.Minimum * scaleV), numberBase, origin)
-            : new PlotMap(false, scaleP, offsetP, scaleV, valueStart + (scale.Minimum * scaleV), numberBase, origin);
+            ? new PlotMap(true, scaleP, offsetP, scaleV, valueStart - (scale.Minimum * scaleV), numberBase, origin, valueFactor)
+            : new PlotMap(false, scaleP, offsetP, scaleV, valueStart + (scale.Minimum * scaleV), numberBase, origin, valueFactor);
         axis.Transform = axis.Map.Matrix;
         axis.MarkerTransform = axis.Map.Translation;
     }
+
+    private bool Rescale()
+    {
+        var primaryScale = FitValueScale(valueScale, primary.Map.ScaleV);
+        var secondaryScale = hasSecondaryAxis ? FitValueScale(secondaryValueScale, secondary.Map.ScaleV) : secondaryValueScale;
+        if (primaryScale.Equals(valueScale) && secondaryScale.Equals(secondaryValueScale))
+        {
+            return false;
+        }
+
+        valueScale = primaryScale;
+        secondaryValueScale = secondaryScale;
+        valueScaleText = ScaleText(primaryScale);
+        secondaryValueScaleText = ScaleText(secondaryScale);
+        rebuildRequired = true;
+        return true;
+    }
+
+    private static double FitValueScale(double current, double scaleV)
+    {
+        var drawn = scaleV / current;
+        if (!Double.IsFinite(scaleV) || ((drawn <= MaxPlotScale) && ((current <= 1) || (drawn >= MinPlotScale))))
+        {
+            return current;
+        }
+
+        return scaleV > MaxPlotScale ? Math.Pow(10, Math.Ceiling(Math.Log10(scaleV / MaxPlotScale))) : 1;
+    }
+
+    private static string? ScaleText(double scale) => scale > 1 ? scale.ToString(CultureInfo.InvariantCulture) : null;
 
     private void GroupPlots()
     {
@@ -648,6 +687,7 @@ public sealed partial class MusselChartView
         FormatValueTicks(primary, null, length, spacing);
         if (!hasSecondaryAxis)
         {
+            secondary.Texts.Clear();
             return;
         }
 
@@ -1452,15 +1492,17 @@ public sealed partial class MusselChartView
 
     private readonly record struct PositionRange(double Start, double End, AxisScale Scale);
 
-    private readonly record struct PlotMap(bool Horizontal, double ScaleP, double OffsetP, double ScaleV, double OffsetV, double PositionBase, double ValueBase)
+    private readonly record struct PlotMap(bool Horizontal, double ScaleP, double OffsetP, double ScaleV, double OffsetV, double PositionBase, double ValueBase, double ValueScale)
     {
         public string Matrix => Horizontal
-            ? String.Create(CultureInfo.InvariantCulture, $"matrix(0 {ScaleP:G9} {ScaleV:G9} 0 {OriginX:0.###} {OriginY:0.###})")
-            : String.Create(CultureInfo.InvariantCulture, $"matrix({ScaleP:G9} 0 0 {-ScaleV:G9} {OriginX:0.###} {OriginY:0.###})");
+            ? String.Create(CultureInfo.InvariantCulture, $"matrix(0 {ScaleP:G9} {DrawnScale:G9} 0 {OriginX:0.###} {OriginY:0.###})")
+            : String.Create(CultureInfo.InvariantCulture, $"matrix({ScaleP:G9} 0 0 {-DrawnScale:G9} {OriginX:0.###} {OriginY:0.###})");
 
         public string Translation => String.Create(CultureInfo.InvariantCulture, $"translate({OriginX:0.###} {OriginY:0.###})");
 
-        public string InverseScale => String.Create(CultureInfo.InvariantCulture, $"--mussel-inverse-x:{1 / ScaleP:G9};--mussel-inverse-y:{1 / ScaleV:G9}");
+        public string InverseScale => String.Create(CultureInfo.InvariantCulture, $"--mussel-inverse-x:{1 / ScaleP:G9};--mussel-inverse-y:{1 / DrawnScale:G9}");
+
+        public double DrawnScale => ScaleV / ValueScale;
 
         public double OriginX => Horizontal ? OffsetV + (ValueBase * ScaleV) : OffsetP + (PositionBase * ScaleP);
 

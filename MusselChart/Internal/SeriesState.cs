@@ -471,7 +471,7 @@ internal sealed class SeriesState
     }
 }
 
-internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ClipLow, double ClipHigh, string? Axis, string MarkerTransform, bool Log)
+internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ValueScale, double ClipLow, double ClipHigh, string? Axis, string MarkerTransform, bool Log)
 {
     public string? Step => State.Series.Options.Interpolation switch
     {
@@ -487,7 +487,7 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
             return (bar.BottomText, bar.HeightText);
         }
 
-        return TryGetBarRange(bar, out var bottom, out var top) ? (ChartFormat.Position(bottom - ValueBase), ChartFormat.Position(top - bottom)) : (null, null);
+        return TryGetBarRange(bar, out var bottom, out var top) ? (ChartFormat.Position((bottom - ValueBase) * ValueScale), ChartFormat.Position((top - bottom) * ValueScale)) : (null, null);
     }
 
     public bool TryGetBarRange(in SeriesBar bar, out double bottom, out double top)
