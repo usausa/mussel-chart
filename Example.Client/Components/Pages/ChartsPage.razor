@@ -36,6 +36,22 @@
             <LineSeries Items="Setpoints" X="static x => x.Time" Y="static x => x.Value" Title="Setpoint" Interpolation="ChartLineInterpolation.StepAfter" ValueFormat="{0:N0} °C" />
         </MusselChartView>
     </SampleCard>
+    <SampleCard Title="Smooth lines and point markers">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight">
+            <DateTimeAxis />
+            <LineSeries Items="Sensors" X="static x => x.Time" Y="static x => x.First" Title="Circle" Interpolation="ChartLineInterpolation.Smooth" />
+            <LineSeries Items="Sensors" X="static x => x.Time" Y="static x => x.Second" Title="Square" Interpolation="ChartLineInterpolation.Smooth" MarkerShape="ChartMarkerShape.Square" />
+            <LineSeries Items="Sensors" X="static x => x.Time" Y="static x => x.Third" Title="Diamond" Interpolation="ChartLineInterpolation.Smooth" MarkerShape="ChartMarkerShape.Diamond" />
+        </MusselChartView>
+    </SampleCard>
+    <SampleCard Title="Response time (s, log scale)">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight">
+            <DateTimeAxis />
+            <NumericAxis ScaleDistribution="ChartScaleDistribution.Log" />
+            <LineSeries Items="Latency" X="static x => x.Time" Y="static x => x.Median" Title="p50" />
+            <LineSeries Items="Latency" X="static x => x.Time" Y="static x => x.Tail" Title="p99" />
+        </MusselChartView>
+    </SampleCard>
     <SampleCard Title="Daily profit">
         <MusselChartView Height="240" LegendMode="ChartLegendMode.Table" LegendValues="ChartLegendValues.Min | ChartLegendValues.Max | ChartLegendValues.Mean" LegendVisible="true" DataLabelsMode="ChartDataLabelsMode.MinMax">
             <DateTimeAxis />

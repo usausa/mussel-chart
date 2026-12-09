@@ -140,9 +140,18 @@ public class LineSeries<TItem> : XySeries<TItem>
     [Parameter]
     public ChartLineInterpolation Interpolation { get; set; }
 
+    [Parameter]
+    public ChartVisibilityMode ShowMarkers { get; set; }
+
+    [Parameter]
+    public double MarkerSize { get; set; } = 8;
+
+    [Parameter]
+    public ChartMarkerShape MarkerShape { get; set; }
+
     internal override ChartSeriesKind Kind => ChartSeriesKind.Line;
 
-    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = Thickness, Live = LiveIndicatorVisible, Interpolation = Interpolation };
+    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = Thickness, Live = LiveIndicatorVisible, Interpolation = Interpolation, ShowMarkers = ShowMarkers, MarkerSize = MarkerSize, Shape = MarkerShape };
 }
 
 public sealed class AreaSeries<TItem> : LineSeries<TItem>

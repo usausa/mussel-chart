@@ -38,7 +38,7 @@ public sealed class MusselChartKindsTests : BunitContext
         Assert.Equal("category", root.GetAttribute("data-x-kind"));
         Assert.Equal("[\"A\",\"B\",\"C\",\"D\"]", root.GetAttribute("data-categories"));
         Assert.Equal(["0", "1", "2"], cut.FindAll(".mussel-bars rect").Select(static x => x.GetAttribute("x")));
-        Assert.Equal("1,0 3,1", cut.Find("polyline").GetAttribute("points"));
+        Assert.Equal("M1,0 3,1", cut.Find(".mussel-stroke path").GetAttribute("d"));
         Assert.Contains("D", cut.FindAll(".mussel-axis text").Select(static x => x.TextContent));
     }
 
@@ -178,10 +178,10 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.Y, static x => x.Other)
                 .Add(static p => p.StackGroup, "total")));
 
-        var lines = cut.FindAll("polyline");
-        Assert.Equal("0,25 1,50 2,75", lines[0].GetAttribute("points"));
+        var lines = cut.FindAll(".mussel-stroke path");
+        Assert.Equal("M0,25 1,50 2,75", lines[0].GetAttribute("d"));
         Assert.Equal("10 20 30", lines[0].GetAttribute("data-values"));
-        Assert.Equal("0,100 1,100 2,100", lines[1].GetAttribute("points"));
+        Assert.Equal("M0,100 1,100 2,100", lines[1].GetAttribute("d"));
     }
 
     [Fact]

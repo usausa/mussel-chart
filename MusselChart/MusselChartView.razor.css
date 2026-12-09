@@ -32,12 +32,16 @@
     shape-rendering: crispEdges;
 }
 
+.mussel-grid .mussel-minor {
+    stroke-opacity: 0.45;
+}
+
 .mussel-axis text, .mussel-axis-title text {
     fill: var(--mussel-secondary-text, #52514E);
     font-size: 11px;
 }
 
-.mussel-stroke polyline {
+.mussel-stroke path {
     fill: none;
     stroke-linecap: round;
     stroke-linejoin: round;
@@ -46,6 +50,15 @@
 
 .mussel-bars rect {
     shape-rendering: crispEdges;
+}
+
+.mussel-point-caps path {
+    fill: none;
+    vector-effect: non-scaling-stroke;
+}
+
+.mussel-point-shapes path {
+    scale: var(--mussel-inverse-x) var(--mussel-inverse-y);
 }
 
 .mussel-markers > * {
@@ -70,6 +83,35 @@
 
 .mussel-band {
     fill-opacity: 0.15;
+}
+
+.mussel-annotation-band {
+    fill-opacity: 0.15;
+}
+
+.mussel-annotation-band:not([fill]) {
+    fill: var(--mussel-muted-text, #898781);
+}
+
+.mussel-annotation-line {
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+}
+
+.mussel-annotation-line:not([stroke]) {
+    stroke: var(--mussel-secondary-text, #52514E);
+}
+
+.mussel-annotation-label {
+    font-size: 11px;
+}
+
+.mussel-annotation-label:not([fill]) {
+    fill: var(--mussel-secondary-text, #52514E);
+}
+
+.mussel-annotations .mussel-annotation-label {
+    scale: var(--mussel-inverse-x, 1) var(--mussel-inverse-y, 1);
 }
 
 .mussel-neutral .mussel-threshold {

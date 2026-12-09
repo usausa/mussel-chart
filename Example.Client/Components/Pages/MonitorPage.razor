@@ -16,7 +16,7 @@
 
         <section class="panel span-8">
             <h2>CPU Load (%)</h2>
-            <MusselChartView Height="260" Palette="ChartPalettes.BlueShadesDark" LegendMode="ChartLegendMode.Table" LegendValues="ChartLegendValues.Last | ChartLegendValues.Max" LegendToggleEnabled="true" LegendSortEnabled="true" TrackingGroup="monitor" TrackingGroupMode="ChartTrackingGroupMode.Tooltip">
+            <MusselChartView Height="260" Palette="ChartPalettes.BlueShadesDark" LegendMode="ChartLegendMode.Table" LegendValues="ChartLegendValues.Last | ChartLegendValues.Max" LegendToggleEnabled="true" LegendSortEnabled="true" TrackingGroup="monitor" TrackingGroupMode="ChartTrackingGroupMode.Tooltip" Annotations="Feed.Annotations">
                 <DateTimeAxis WindowSize="Window" />
                 <NumericAxis Minimum="0" Maximum="100" />
                 <LineSeries Items="Feed.Samples" X="static x => x.Time" Y="static x => x.Core1" Title="Core #1" ValueFormat="{0:N1}%" />

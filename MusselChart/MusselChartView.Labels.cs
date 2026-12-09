@@ -107,7 +107,7 @@ public sealed partial class MusselChartView
             var range = view.Kind == ChartSeriesKind.RangeBar;
             foreach (var bar in state.Bars)
             {
-                if ((bar.X >= position.Start) && (bar.X <= position.End) && view.TryGetBarRange(bar, out var low, out var high))
+                if ((bar.X >= position.Start) && (bar.X <= position.End) && (!view.Log || (bar.Top > 0)) && view.TryGetBarRange(bar, out var low, out var high))
                 {
                     var value = share ? Math.Sign(bar.Value) * (bar.Top - bar.Bottom) : bar.Value;
                     labelItems.Add(new LabelItem(bar.Key, bar.X + state.BarOffset, low, high, value, range ? bar.Bottom : value));
@@ -118,10 +118,11 @@ public sealed partial class MusselChartView
         {
             foreach (var point in state.Points)
             {
-                if (Double.IsFinite(point.Value) && (point.X >= position.Start) && (point.X <= position.End))
+                if (Double.IsFinite(point.Value) && (point.X >= position.Start) && (point.X <= position.End) && (!view.Log || (point.Top > 0)))
                 {
                     var value = share ? point.Top - point.Bottom : point.Value;
-                    labelItems.Add(new LabelItem(point.Sequence, point.X, point.Top, point.Top, value, value));
+                    var top = view.Log ? Math.Log10(point.Top) : point.Top;
+                    labelItems.Add(new LabelItem(point.Sequence, point.X, top, top, value, value));
                 }
             }
         }
@@ -165,7 +166,7 @@ public sealed partial class MusselChartView
         }
 
         PlaceBarLabel(series, item, true, axis, frame);
-        if (view.Kind == ChartSeriesKind.RangeBar)
+        if ((view.Kind == ChartSeriesKind.RangeBar) && (!view.Log || (item.LowValue > 0)))
         {
             PlaceBarLabel(series, item, false, axis, frame);
         }
@@ -275,7 +276,8 @@ public sealed partial class MusselChartView
         }
 
         var height = ChartText.LineHeight(DataLabelFontSize);
-        var offset = Math.Max(live ? LiveDotRadius : 0, view.State.Series.Options.Thickness / 2) + DataLabelOffset;
+        var marker = view.State.MarksAll || HasPointMark(view.State.PointMarkViews, item.Key) ? view.State.MarkerExtent : 0;
+        var offset = Math.Max(Math.Max(live ? LiveDotRadius : 0, view.State.Series.Options.Thickness / 2), marker) + DataLabelOffset;
         if (map.Horizontal)
         {
             var top = Shift(y - (height / 2), height, plot.Top, plot.Bottom);
@@ -300,6 +302,32 @@ public sealed partial class MusselChartView
         }
 
         return IsInside(plot, box) && IsFree(box, map);
+    }
+
+    private static bool HasPointMark(List<PointMark> marks, long key)
+    {
+        var low = 0;
+        var high = marks.Count - 1;
+        while (low <= high)
+        {
+            var middle = low + ((high - low) / 2);
+            var found = marks[middle].Key;
+            if (found == key)
+            {
+                return true;
+            }
+
+            if (found < key)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+
+        return false;
     }
 
     private bool IsFree(in LabelBox box, in PlotMap map)

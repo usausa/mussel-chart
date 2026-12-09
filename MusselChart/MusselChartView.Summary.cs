@@ -75,7 +75,7 @@ public sealed partial class MusselChartView
     private string FormatSummaryPosition(in SeriesPoint point) => xKind switch
     {
         ChartXKind.Time => new DateTime(Math.Clamp(ChartTime.ToZoneTicks(point.Ticks, zone), 0, DateTime.MaxValue.Ticks)).ToString(timeFormat, CultureInfo.InvariantCulture),
-        ChartXKind.Number => ChartFormat.Value(point.X, xAxis?.LabelFormat, (xAxis as NumericAxis)?.LabelFormatter, culture),
+        ChartXKind.Number => ChartFormat.Value(point.X, xAxis?.LabelFormat, (xAxis as NumericAxisBase)?.LabelFormatter, culture),
         _ => categories[(int)point.X]
     };
 }

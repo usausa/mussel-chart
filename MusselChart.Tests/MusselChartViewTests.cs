@@ -26,10 +26,10 @@ public sealed class MusselChartViewTests : BunitContext
 
         var cut = RenderLine(buffer);
 
-        var lines = cut.FindAll("polyline");
+        var lines = cut.FindAll(".mussel-stroke path");
         Assert.Equal(3, lines.Count);
-        Assert.Equal(32, lines[0].GetAttribute("points")!.Split(' ').Length);
-        Assert.Equal(8, lines[2].GetAttribute("points")!.Split(' ').Length);
+        Assert.Equal(32, lines[0].GetAttribute("d")![1..].Split(' ').Length);
+        Assert.Equal(8, lines[2].GetAttribute("d")![1..].Split(' ').Length);
     }
 
     [Fact]
@@ -37,15 +37,15 @@ public sealed class MusselChartViewTests : BunitContext
     {
         var buffer = CreateBuffer(100, 40);
         var cut = RenderLine(buffer);
-        var first = cut.FindAll("polyline")[0].GetAttribute("points");
+        var first = cut.FindAll(".mussel-stroke path")[0].GetAttribute("d");
         var transform = cut.Find(".mussel-plot").GetAttribute("transform");
 
         buffer.Push(new Sample(Start.AddSeconds(40), 5));
         cut.Render();
 
-        var lines = cut.FindAll("polyline");
-        Assert.Equal(first, lines[0].GetAttribute("points"));
-        Assert.EndsWith("40,5", lines[^1].GetAttribute("points"), StringComparison.Ordinal);
+        var lines = cut.FindAll(".mussel-stroke path");
+        Assert.Equal(first, lines[0].GetAttribute("d"));
+        Assert.EndsWith("40,5", lines[^1].GetAttribute("d"), StringComparison.Ordinal);
         Assert.NotEqual(transform, cut.Find(".mussel-plot").GetAttribute("transform"));
     }
 
@@ -54,7 +54,7 @@ public sealed class MusselChartViewTests : BunitContext
     {
         var buffer = CreateBuffer(40, 40);
         var cut = RenderLine(buffer);
-        Assert.Equal(2, cut.FindAll("polyline").Count);
+        Assert.Equal(2, cut.FindAll(".mussel-stroke path").Count);
 
         for (var i = 40; i < 80; i++)
         {
@@ -63,7 +63,7 @@ public sealed class MusselChartViewTests : BunitContext
 
         cut.Render();
 
-        var points = cut.FindAll("polyline").SelectMany(static x => x.GetAttribute("points")!.Split(' ')).Select(static x => Double.Parse(x.Split(',')[0], CultureInfo.InvariantCulture)).ToList();
+        var points = cut.FindAll(".mussel-stroke path").SelectMany(static x => x.GetAttribute("d")![1..].Split(' ')).Select(static x => Double.Parse(x.Split(',')[0], CultureInfo.InvariantCulture)).ToList();
         Assert.True(points.Min() >= 30);
         Assert.Equal(79, points.Max());
     }
@@ -88,10 +88,10 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.StackGroup, "total")
                 .Add(static p => p.Title, "B")));
 
-        var lines = cut.FindAll("polyline");
-        Assert.Equal("0,0 1,0", lines[0].GetAttribute("points"));
-        Assert.Equal("0,2 1,2", lines[1].GetAttribute("points"));
-        Assert.Equal("0,2 1,2 1,0 0,0", cut.FindAll("polygon")[1].GetAttribute("points"));
+        var lines = cut.FindAll(".mussel-stroke path");
+        Assert.Equal("M0,0 1,0", lines[0].GetAttribute("d"));
+        Assert.Equal("M0,2 1,2", lines[1].GetAttribute("d"));
+        Assert.Equal("M0,2 1,2 L1,0 0,0Z", cut.FindAll(".mussel-fill path")[1].GetAttribute("d"));
     }
 
     [Fact]
@@ -124,9 +124,9 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.StackGroup, "total")));
         cut.Render();
 
-        var lines = cut.FindAll("polyline");
-        Assert.Equal("0,0 1,0", lines[0].GetAttribute("points"));
-        Assert.Equal("0,2 1,2", lines[1].GetAttribute("points"));
+        var lines = cut.FindAll(".mussel-stroke path");
+        Assert.Equal("M0,0 1,0", lines[0].GetAttribute("d"));
+        Assert.Equal("M0,2 1,2", lines[1].GetAttribute("d"));
     }
 
     [Fact]
@@ -151,17 +151,17 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.X, static x => x.Time)
                 .Add(static p => p.Y, static x => x.Value)));
 
-        var lines = cut.FindAll("polyline");
+        var lines = cut.FindAll(".mussel-stroke path");
         Assert.Equal(["after", "before", null], cut.FindAll("g.mussel-series").Select(static x => x.GetAttribute("data-step")));
-        Assert.Equal("0,0 1,0 1,2 2,2 2,1", lines[0].GetAttribute("points"));
-        Assert.Equal("0,0 0,2 1,2 1,1 2,1", lines[1].GetAttribute("points"));
-        Assert.Equal("0,0 1,2 2,1", lines[2].GetAttribute("points"));
-        Assert.Equal("0,0 0,2 1,2 1,1 2,1 2,0 1,0 1,0 0,0 0,0", cut.FindAll("polygon")[0].GetAttribute("points"));
+        Assert.Equal("M0,0 1,0 1,2 2,2 2,1", lines[0].GetAttribute("d"));
+        Assert.Equal("M0,0 0,2 1,2 1,1 2,1", lines[1].GetAttribute("d"));
+        Assert.Equal("M0,0 1,2 2,1", lines[2].GetAttribute("d"));
+        Assert.Equal("M0,0 0,2 1,2 1,1 2,1 L2,0 0,0Z", cut.FindAll(".mussel-fill path")[0].GetAttribute("d"));
     }
 
     [Theory]
-    [InlineData(ChartLineInterpolation.StepAfter, "0,2 1,2 1,3", "2 2 1", "0,2 1,2 1,3 1,2 1,0 0,0")]
-    [InlineData(ChartLineInterpolation.StepBefore, "0,2 0,3 1,3", "2 1 1", "0,2 0,3 1,3 1,2 0,2 0,0")]
+    [InlineData(ChartLineInterpolation.StepAfter, "M0,2 1,2 1,3", "2 2 1", "M0,2 1,2 1,3 L1,2 1,0 0,0Z")]
+    [InlineData(ChartLineInterpolation.StepBefore, "M0,2 0,3 1,3", "2 1 1", "M0,2 0,3 1,3 L1,2 0,2 0,0Z")]
     public void StackedStepAreasKeepAValueForEachCorner(ChartLineInterpolation interpolation, string points, string values, string polygon)
     {
         Sample[] items = [new(Start, 1, 2), new(Start.AddSeconds(1), 3, 1)];
@@ -181,10 +181,10 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.StackGroup, "total")
                 .Add(static p => p.Interpolation, interpolation)));
 
-        var upper = cut.FindAll("polyline")[1];
-        Assert.Equal(points, upper.GetAttribute("points"));
+        var upper = cut.FindAll(".mussel-stroke path")[1];
+        Assert.Equal(points, upper.GetAttribute("d"));
         Assert.Equal(values, upper.GetAttribute("data-values"));
-        Assert.Equal(polygon, cut.FindAll("polygon")[1].GetAttribute("points"));
+        Assert.Equal(polygon, cut.FindAll(".mussel-fill path")[1].GetAttribute("d"));
     }
 
     [Fact]
@@ -200,9 +200,9 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.Y, static x => x.Value)
                 .Add(static p => p.Interpolation, ChartLineInterpolation.StepAfter)));
 
-        var lines = cut.FindAll("polyline");
-        var first = lines[0].GetAttribute("points")!.Split(' ');
-        var second = lines[1].GetAttribute("points")!.Split(' ');
+        var lines = cut.FindAll(".mussel-stroke path");
+        var first = lines[0].GetAttribute("d")![1..].Split(' ');
+        var second = lines[1].GetAttribute("d")![1..].Split(' ');
         Assert.Equal(63, first.Length);
         Assert.Equal(first[^1], second[0]);
         Assert.Equal(17, second.Length);
@@ -233,9 +233,9 @@ public sealed class MusselChartViewTests : BunitContext
         first.Push(new Sample(Start.AddSeconds(1), 10));
         cut.Render();
 
-        var lines = cut.FindAll("polyline");
-        Assert.Equal("0,0 1,9", lines[0].GetAttribute("points"));
-        Assert.Equal("0,2 1,29", lines[1].GetAttribute("points"));
+        var lines = cut.FindAll(".mussel-stroke path");
+        Assert.Equal("M0,0 1,9", lines[0].GetAttribute("d"));
+        Assert.Equal("M0,2 1,29", lines[1].GetAttribute("d"));
     }
 
     [Theory]
@@ -591,7 +591,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.Y, static x => x.Value)));
 
         Assert.Equal("No data", cut.Find(".mussel-empty text").TextContent);
-        Assert.Empty(cut.FindAll("polyline"));
+        Assert.Empty(cut.FindAll(".mussel-stroke path"));
     }
 
     [Fact]
@@ -829,7 +829,7 @@ public sealed class MusselChartViewTests : BunitContext
             .Add(static p => p.ChildContent, Content));
 
         Assert.Equal((1, 1), (evaluations, cut.RenderCount));
-        Assert.Single(cut.FindAll("polyline"));
+        Assert.Single(cut.FindAll(".mussel-stroke path"));
 
         cut.Render();
         await cut.InvokeAsync(() => cut.Instance.OnResize(500));
@@ -856,7 +856,7 @@ public sealed class MusselChartViewTests : BunitContext
         cut.Render();
 
         Assert.Equal(2, counter.Count);
-        Assert.Single(cut.FindAll("polyline"));
+        Assert.Single(cut.FindAll(".mussel-stroke path"));
     }
 
     [Fact]
@@ -881,7 +881,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.Y, static x => x.Value)));
 
         Assert.Equal("12345.67", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
-        Assert.Equal("0,1222221.33 1,7641975.33", cut.FindAll("polyline")[0].GetAttribute("points"));
+        Assert.Equal("M0,1222221.33 1,7641975.33", cut.FindAll(".mussel-stroke path")[0].GetAttribute("d"));
         Assert.Equal("12345.67 76543.21", cut.Find("[data-values]").GetAttribute("data-values"));
         Assert.Equal(["1234567", "7654321"], cut.FindAll(".mussel-bars rect").Select(static x => x.GetAttribute("data-v")));
         Assert.Equal(["1234567", "7654321"], cut.FindAll(".mussel-bars rect").Select(static x => x.GetAttribute("height")));
@@ -1002,7 +1002,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.StackGroup, "total")));
 
         Assert.Equal("1", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
-        Assert.EndsWith("1,7654320.2 0,1234566.8", cut.FindAll("polygon")[1].GetAttribute("points"), StringComparison.Ordinal);
+        Assert.EndsWith("1,7654320.2 0,1234566.8Z", cut.FindAll(".mussel-fill path")[1].GetAttribute("d"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1065,7 +1065,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.Y, static x => x.Value)));
 
         Assert.Equal("1234567890", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
-        Assert.Equal("0,0 1,1 2,65", cut.Find("polyline").GetAttribute("points"));
+        Assert.Equal("M0,0 1,1 2,65", cut.Find(".mussel-stroke path").GetAttribute("d"));
         var matrix = cut.Find(".mussel-plot").GetAttribute("transform")!.TrimEnd(')').Split(' ');
         Assert.InRange(Double.Parse(matrix[^1], CultureInfo.InvariantCulture), -1000, 1000);
     }
@@ -1138,7 +1138,7 @@ public sealed class MusselChartViewTests : BunitContext
 
         var svg = cut.Find("svg.mussel-chart-svg");
         Assert.Equal(("1000000", "1234567890"), (svg.GetAttribute("data-base"), svg.GetAttribute("data-value-base")));
-        Assert.Equal("0,0 1,1 2,65", cut.Find("polyline").GetAttribute("points"));
+        Assert.Equal("M0,0 1,1 2,65", cut.Find(".mussel-stroke path").GetAttribute("d"));
         var marker = cut.Find(".mussel-markers circle");
         Assert.Equal(("1", "10"), (marker.GetAttribute("data-x"), marker.GetAttribute("data-y")));
         var matrix = cut.Find(".mussel-plot").GetAttribute("transform")!.TrimEnd(')').Split(' ');
@@ -1181,7 +1181,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.Y, static x => x.Value)
                 .Add(static p => p.LiveIndicatorVisible, true)));
 
-        var last = cut.Find("polyline").GetAttribute("points")!.Split(' ')[^1].Split(',');
+        var last = cut.Find(".mussel-stroke path").GetAttribute("d")![1..].Split(' ')[^1].Split(',');
         var (x, y) = Transform(cut.Find(".mussel-plot").GetAttribute("transform")!, Double.Parse(last[0], CultureInfo.InvariantCulture), Double.Parse(last[1], CultureInfo.InvariantCulture));
         var live = cut.Find(".mussel-live circle");
         Assert.Equal(Number(live, "cx"), x, 0.06);
@@ -1232,7 +1232,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.IsVisible, false)));
 
         Assert.Equal("1234567890", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
-        Assert.Equal("0,0 1,65", cut.Find("polyline").GetAttribute("points"));
+        Assert.Equal("M0,0 1,65", cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
 
     [Fact]
@@ -1267,7 +1267,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.IsVisible, false)));
 
         Assert.Equal("1700000000", numbers.Find("svg.mussel-chart-svg").GetAttribute("data-base"));
-        Assert.Equal("0,0 1,1", numbers.Find("polyline").GetAttribute("points"));
+        Assert.Equal("M0,0 1,1", numbers.Find(".mussel-stroke path").GetAttribute("d"));
         Assert.Equal(((Start - DateTime.UnixEpoch).Ticks / TimeSpan.TicksPerSecond).ToString(CultureInfo.InvariantCulture), times.Find("svg.mussel-chart-svg").GetAttribute("data-base"));
     }
 
@@ -1284,7 +1284,7 @@ public sealed class MusselChartViewTests : BunitContext
         cut.Render();
 
         Assert.Equal("1234567955", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
-        Assert.Equal("1,0 2,-65", cut.Find("polyline").GetAttribute("points"));
+        Assert.Equal("M1,0 2,-65", cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
 
     [Fact]
@@ -1316,11 +1316,11 @@ public sealed class MusselChartViewTests : BunitContext
     public void ChangedThicknessReachesTheLines()
     {
         var cut = RenderLine(CreateBuffer(10, 3));
-        Assert.Equal("2", cut.Find("polyline").GetAttribute("stroke-width"));
+        Assert.Equal("2", cut.Find(".mussel-stroke path").GetAttribute("stroke-width"));
 
         cut.FindComponent<LineSeries<Sample>>().Render(static parameters => parameters.Add(static p => p.Thickness, 5d));
 
-        Assert.Equal("5", cut.Find("polyline").GetAttribute("stroke-width"));
+        Assert.Equal("5", cut.Find(".mussel-stroke path").GetAttribute("stroke-width"));
     }
 
     [Fact]
@@ -1361,7 +1361,7 @@ public sealed class MusselChartViewTests : BunitContext
         cut.Render();
 
         Assert.Same(instance, cut.FindComponent<LineSeries<Sample>>().Instance);
-        Assert.Equal("0,0 1,10 2,20 3,30", cut.Find("polyline").GetAttribute("points"));
+        Assert.Equal("M0,0 1,10 2,20 3,30", cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
 
     [Fact]
@@ -1410,7 +1410,7 @@ public sealed class MusselChartViewTests : BunitContext
 
         var utc = new DateTime(2025, 12, 31, 15, 0, 0, DateTimeKind.Utc);
         Assert.Equal(((utc.Ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerSecond).ToString(CultureInfo.InvariantCulture), cut.Find("svg.mussel-chart-svg").GetAttribute("data-base"));
-        Assert.Equal("0,0 1,1 2,2 3,3", cut.Find("polyline").GetAttribute("points"));
+        Assert.Equal("M0,0 1,1 2,2 3,3", cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
 
     [Fact]
@@ -1551,7 +1551,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.X, static x => x.Time)
                 .Add(static p => p.Y, static x => x.Value)));
 
-        Assert.Equal("0,0 3600,1 3600,2", cut.Find("polyline").GetAttribute("points"));
+        Assert.Equal("M0,0 3600,1 3600,2", cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
 
     [Fact]

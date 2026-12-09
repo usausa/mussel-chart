@@ -90,7 +90,7 @@ public sealed class CategoryAxis : ChartAxis
         (IsVisible, LabelsVisible, LabelFormat, MaxLabelCount, GridLinesVisible, LabelPlacement, LabelMaxLength, LabelFormatter);
 }
 
-public class NumericAxis : ChartAxis
+public abstract class NumericAxisBase : ChartAxis
 {
     [Parameter]
     public double? Minimum { get; set; }
@@ -105,19 +105,30 @@ public class NumericAxis : ChartAxis
     public double? SoftMaximum { get; set; }
 
     [Parameter]
-    public bool? IncludeZero { get; set; }
-
-    [Parameter]
     public bool NiceRange { get; set; } = true;
 
     [Parameter]
     public Func<double, string>? LabelFormatter { get; set; }
 
     internal override object CreateOptions() =>
-        (IsVisible, LabelsVisible, LabelFormat, MaxLabelCount, GridLinesVisible, Minimum, Maximum, SoftMinimum, SoftMaximum, IncludeZero, NiceRange, LabelFormatter);
+        (IsVisible, LabelsVisible, LabelFormat, MaxLabelCount, GridLinesVisible, Minimum, Maximum, SoftMinimum, SoftMaximum, NiceRange, LabelFormatter);
 }
 
-public sealed class NumericXAxis : NumericAxis;
+public class NumericAxis : NumericAxisBase
+{
+    [Parameter]
+    public bool? IncludeZero { get; set; }
+
+    [Parameter]
+    public ChartScaleDistribution ScaleDistribution { get; set; }
+
+    [Parameter]
+    public int LogBase { get; set; } = 10;
+
+    internal override object CreateOptions() => (base.CreateOptions(), IncludeZero, ScaleDistribution, LogBase);
+}
+
+public sealed class NumericXAxis : NumericAxisBase;
 
 public sealed class SecondaryNumericAxis : NumericAxis
 {

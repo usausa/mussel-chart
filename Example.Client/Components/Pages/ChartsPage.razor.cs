@@ -30,6 +30,10 @@ public sealed partial class ChartsPage
 
     private static readonly ValuePoint[] Profits = CreateProfits();
 
+    private static readonly SensorPoint[] Sensors = CreateSensors();
+
+    private static readonly LatencyPoint[] Latency = CreateLatency();
+
     private static readonly ValuePoint[] Empty = [];
 
     private static WeatherPoint[] CreateWeather() =>
@@ -61,7 +65,28 @@ public sealed partial class ChartsPage
             .Select(static i => new ValuePoint(new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Unspecified).AddDays(i), Math.Round((Math.Sin(i * 0.9) * 120) + (i * 8) - 30)))
             .ToArray();
 
+    private static SensorPoint[] CreateSensors() =>
+        Enumerable.Range(0, 13)
+            .Select(static i => new SensorPoint(
+                new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Unspecified).AddHours(i * 2),
+                Math.Round(62 + (16 * Math.Sin(i * 0.7)), 1),
+                Math.Round(40 + (12 * Math.Cos(i * 0.55)), 1),
+                Math.Round(18 + ((i % 4) * 5) + (3 * Math.Sin(i)), 1)))
+            .ToArray();
+
+    private static LatencyPoint[] CreateLatency() =>
+        Enumerable.Range(0, 48)
+            .Select(static i => new LatencyPoint(
+                new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Unspecified).AddHours(i),
+                i % 11 == 7 ? 0 : Math.Round(0.002 * Math.Pow(10, 1.4 * (0.5 + (0.5 * Math.Sin(i * 0.45)))), 5),
+                Math.Round(0.05 * Math.Pow(10, 2.2 * (0.5 + (0.5 * Math.Sin((i * 0.3) + 1)))), 4)))
+            .ToArray();
+
     private sealed record WeatherPoint(DateTime Time, double Tokyo, double Osaka, double Humidity);
+
+    private sealed record SensorPoint(DateTime Time, double First, double Second, double Third);
+
+    private sealed record LatencyPoint(DateTime Time, double Median, double Tail);
 
     private sealed record ValuePoint(DateTime Time, double Value);
 }

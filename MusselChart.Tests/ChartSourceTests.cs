@@ -26,7 +26,7 @@ public sealed class ChartSourceTests : BunitContext
 
         buffer.Push(new Sample(Start.AddSeconds(1), 2));
 
-        return cut.WaitForAssertionAsync(() => Assert.Equal("0,1 1,2", cut.Find("polyline").GetAttribute("points")));
+        return cut.WaitForAssertionAsync(() => Assert.Equal("M0,1 1,2", cut.Find(".mussel-stroke path").GetAttribute("d")));
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class ChartSourceTests : BunitContext
 
         items.Add(new Sample(Start.AddSeconds(1), 2));
 
-        return cut.WaitForAssertionAsync(() => Assert.Equal("0,1 1,2", cut.Find("polyline").GetAttribute("points")));
+        return cut.WaitForAssertionAsync(() => Assert.Equal("M0,1 1,2", cut.Find(".mussel-stroke path").GetAttribute("d")));
     }
 
     [Fact]
@@ -220,7 +220,7 @@ public sealed class ChartSourceTests : BunitContext
         await cut.InvokeAsync(static () => { });
 
         Assert.Equal(single, cut.RenderCount - renders);
-        Assert.Contains(cut.FindAll("polyline"), static x => x.GetAttribute("points")!.EndsWith(" 51,51", StringComparison.Ordinal));
+        Assert.Contains(cut.FindAll(".mussel-stroke path"), static x => x.GetAttribute("d")!.EndsWith(" 51,51", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -239,7 +239,7 @@ public sealed class ChartSourceTests : BunitContext
         await cut.InvokeAsync(static () => { });
 
         Assert.Equal(before, cut.Find("svg.mussel-chart-svg").GetAttribute("data-base"));
-        Assert.Contains(cut.FindAll("polyline"), static x => x.GetAttribute("points")!.EndsWith(" 120000,2000", StringComparison.Ordinal));
+        Assert.Contains(cut.FindAll(".mussel-stroke path"), static x => x.GetAttribute("d")!.EndsWith(" 120000,2000", StringComparison.Ordinal));
     }
 
     [Fact]

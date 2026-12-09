@@ -27,12 +27,16 @@ internal static class ChartStringBuilder
     public static string ToStringAndReturn(StringBuilder builder)
     {
         var text = builder.ToString();
+        Return(builder);
+        return text;
+    }
+
+    public static void Return(StringBuilder builder)
+    {
         if (builder.Capacity <= MaxCachedCapacity)
         {
             cached = builder;
         }
-
-        return text;
     }
 
     public static StringBuilder AppendNumber(this StringBuilder builder, double value)

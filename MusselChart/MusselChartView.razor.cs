@@ -87,6 +87,9 @@ public sealed partial class MusselChartView
     public ChartThresholdsMode ThresholdsMode { get; set; }
 
     [Parameter]
+    public IReadOnlyList<ChartAnnotation>? Annotations { get; set; }
+
+    [Parameter]
     public TimeZoneInfo? TimeZone { get; set; }
 
     private string GroupModeText => TrackingGroupMode == ChartTrackingGroupMode.Tooltip ? "tooltip" : "crosshair";
@@ -147,7 +150,7 @@ public sealed partial class MusselChartView
             case SecondaryNumericAxis secondaryNumericAxis:
                 secondaryAxis = secondaryNumericAxis;
                 break;
-            case NumericAxis numericAxis and not NumericXAxis:
+            case NumericAxis numericAxis:
                 yAxis = numericAxis;
                 break;
             default:

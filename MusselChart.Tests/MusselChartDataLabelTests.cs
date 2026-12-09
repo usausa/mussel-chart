@@ -152,7 +152,8 @@ public sealed class MusselChartDataLabelTests : BunitContext
             .AddChildContent<LineSeries<CategoryItem>>(series => series
                 .Add(static p => p.Items, Items)
                 .Add(static p => p.Category, static x => x.Name)
-                .Add(static p => p.Y, static x => x.Value)));
+                .Add(static p => p.Y, static x => x.Value)
+                .Add(static p => p.ShowMarkers, ChartVisibilityMode.Never)));
         var points = LinePoints(cut);
         var labels = Labels(cut);
 
@@ -161,6 +162,29 @@ public sealed class MusselChartDataLabelTests : BunitContext
         Assert.Equal(points[1].Y - LineLabelShift, labels[1].Y, 0.02);
         Assert.Equal(points[2].Y + LineLabelShift, labels[2].Y, 0.02);
         Assert.All(labels, static x => Assert.Null(x.Fill));
+    }
+
+    [Theory]
+    [InlineData(ChartMarkerShape.Circle, 5)]
+    [InlineData(ChartMarkerShape.Diamond, 7.07)]
+    public void LineLabelsKeepClearOfTheMarkers(ChartMarkerShape shape, double extent)
+    {
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.Culture, CultureInfo.InvariantCulture)
+            .Add(static p => p.DataLabelsMode, ChartDataLabelsMode.All)
+            .AddChildContent<NumericAxis>(axis => axis.Add(static p => p.Maximum, 30d))
+            .AddChildContent<LineSeries<CategoryItem>>(series => series
+                .Add(static p => p.Items, Items)
+                .Add(static p => p.Category, static x => x.Name)
+                .Add(static p => p.Y, static x => x.Value)
+                .Add(static p => p.MarkerSize, 10d)
+                .Add(static p => p.MarkerShape, shape)));
+        var points = LinePoints(cut);
+        var labels = Labels(cut);
+
+        Assert.Single(cut.FindAll(".mussel-point-markers"));
+        Assert.Equal(points[0].Y - (LineLabelShift - 1 + extent), labels[0].Y, 0.02);
+        Assert.Equal(points[2].Y + (LineLabelShift - 1 + extent), labels[2].Y, 0.02);
     }
 
     [Theory]
@@ -350,7 +374,7 @@ public sealed class MusselChartDataLabelTests : BunitContext
     private static List<(double X, double Y)> LinePoints(IRenderedComponent<MusselChartView> cut)
     {
         var matrix = Matrix(cut);
-        var points = cut.FindAll("polyline").SelectMany(static x => x.GetAttribute("points")!.Split(' '))
+        var points = cut.FindAll(".mussel-stroke path").SelectMany(static x => x.GetAttribute("d")![1..].Split(' '))
             .Select(static x => x.Split(','))
             .Select(x => Apply(matrix, Double.Parse(x[0], CultureInfo.InvariantCulture), Double.Parse(x[1], CultureInfo.InvariantCulture)));
         return [.. points];

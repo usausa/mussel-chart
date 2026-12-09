@@ -16,12 +16,41 @@
                     <clipPath id="@clipId">
                         <rect x="@clipX" y="@clipY" width="@clipWidth" height="@clipHeight" />
                     </clipPath>
+                    @if (HasXAnnotations)
+                    {
+                        <clipPath id="@annotationClipId">
+                            <rect x="@plotLeftText" y="@plotTopText" width="@xAnnotationClipWidth" height="@xAnnotationClipHeight" />
+                        </clipPath>
+                    }
                 </defs>
                 @foreach (var band in thresholdBands)
                 {
                     <rect class="@band.Class" x="@band.X" y="@band.Y" width="@band.Width" height="@band.Height" fill="@band.Color" />
                 }
+                @foreach (var band in yAnnotationBands)
+                {
+                    <path @key="band.Key" class="mussel-annotation-band" d="@band.Path" fill="@band.Color" />
+                }
+                @if (xAnnotationBands.Count > 0)
+                {
+                    <g clip-path="url(#@annotationClipId)">
+                        <g class="mussel-annotations" transform="@xAnnotationTransform">
+                            @foreach (var band in xAnnotationBands)
+                            {
+                                <path @key="band.Key" class="mussel-annotation-band" d="@band.Path" fill="@band.Color" />
+                            }
+                        </g>
+                    </g>
+                }
                 <g class="mussel-grid">
+                    @foreach (var y in yMinorGridLines)
+                    {
+                        <line class="mussel-minor" x1="@plotLeftText" x2="@plotRightText" y1="@y" y2="@y" />
+                    }
+                    @foreach (var x in xMinorGridLines)
+                    {
+                        <line class="mussel-minor" x1="@x" x2="@x" y1="@plotTopText" y2="@plotBottomText" />
+                    }
                     @foreach (var y in yGridLines)
                     {
                         <line x1="@plotLeftText" x2="@plotRightText" y1="@y" y2="@y" />
@@ -38,7 +67,7 @@
                 <g clip-path="url(#@clipId)">
                     @foreach (var plot in plotGroups)
                     {
-                        <g class="mussel-plot" transform="@plot.Transform" data-axis="@plot.Axis">
+                        <g class="mussel-plot" transform="@plot.Transform" style="@plot.Style" data-axis="@plot.Axis">
                             @for (var i = plot.Start; i < plot.End; i++)
                             {
                                 var view = seriesViews[i];
@@ -53,7 +82,7 @@
                                         <g class="mussel-fill">
                                             @foreach (var chunk in view.State.Chunks)
                                             {
-                                                <polygon @key="chunk.Key" points="@chunk.AreaPoints" fill="@view.State.Color" fill-opacity="@view.State.OpacityText" />
+                                                <path @key="chunk.Key" d="@chunk.AreaPath" fill="@view.State.Color" fill-opacity="@view.State.OpacityText" />
                                             }
                                         </g>
                                     }
@@ -68,7 +97,7 @@
                                                     continue;
                                                 }
 
-                                                <rect @key="bar.Key" x="@bar.XText" y="@extent.Y" width="@view.State.BarWidthText" height="@extent.Height" data-v="@bar.ValueText" />
+                                                <rect @key="bar.Key" x="@bar.XText" y="@extent.Y" width="@view.State.BarWidthText" height="@extent.Height" data-v="@bar.ValueText" data-y="@bar.AnchorText" data-low="@bar.LowValueText" />
                                             }
                                         </g>
                                     }
@@ -77,9 +106,33 @@
                                         <g class="mussel-stroke">
                                             @foreach (var chunk in view.State.Chunks)
                                             {
-                                                <polyline @key="chunk.Key" points="@chunk.LinePoints" stroke="@view.State.Color" stroke-width="@view.State.ThicknessText" data-values="@chunk.Values" />
+                                                <path @key="chunk.Key" d="@chunk.LinePath" stroke="@view.State.Color" stroke-width="@view.State.ThicknessText" data-values="@chunk.Values" />
                                             }
                                         </g>
+                                        @if (view.State.MarksAll)
+                                        {
+                                            <g class="mussel-point-markers mussel-point-caps" stroke="@view.State.Color" stroke-width="@view.State.MarkerWidthText" stroke-linecap="@view.State.MarkerCap">
+                                                @foreach (var chunk in view.State.Chunks)
+                                                {
+                                                    <path @key="chunk.Key" d="@chunk.MarkerPath" />
+                                                }
+                                            </g>
+                                        }
+                                        else if (view.State.ScalesMarkers)
+                                        {
+                                            <g class="mussel-point-markers mussel-point-shapes" fill="@view.State.Color">
+                                                @foreach (var mark in view.State.PointMarkViews)
+                                                {
+                                                    <path @key="mark.Key" d="@view.State.MarkerPath" style="@mark.Style" />
+                                                }
+                                            </g>
+                                        }
+                                        else if (view.State.PointMarkViews.Count > 0)
+                                        {
+                                            <g class="mussel-point-markers mussel-point-caps" stroke="@view.State.Color" stroke-width="@view.State.MarkerWidthText" stroke-linecap="@view.State.MarkerCap">
+                                                <path d="@view.State.IsolatedMarkerPath" />
+                                            </g>
+                                        }
                                     }
                                 </g>
                             }
@@ -98,11 +151,11 @@
                                 {
                                     if (marker.Path is null)
                                     {
-                                        <circle @key="marker.Key" cx="@marker.Cx" cy="@marker.Cy" r="@marker.R" data-x="@marker.XText" data-y="@marker.YText" data-size="@marker.SizeText" data-outside="@marker.OutsideText" />
+                                        <circle @key="marker.Key" cx="@marker.Cx" cy="@marker.Cy" r="@marker.R" data-x="@marker.XText" data-y="@marker.YText" data-v="@marker.ValueText" data-size="@marker.SizeText" data-outside="@marker.OutsideText" />
                                     }
                                     else
                                     {
-                                        <path @key="marker.Key" d="@marker.Path" data-x="@marker.XText" data-y="@marker.YText" data-size="@marker.SizeText" data-outside="@marker.OutsideText" />
+                                        <path @key="marker.Key" d="@marker.Path" data-x="@marker.XText" data-y="@marker.YText" data-v="@marker.ValueText" data-size="@marker.SizeText" data-outside="@marker.OutsideText" />
                                     }
                                 }
                             </g>
@@ -114,6 +167,36 @@
                     <g class="@line.Class">
                         <line class="mussel-threshold" x1="@line.X1" x2="@line.X2" y1="@line.Y1" y2="@line.Y2" stroke="@line.Color" />
                         <text class="mussel-threshold-label" x="@line.LabelX" y="@line.LabelY" dy="-4" text-anchor="end" fill="@line.Color">@line.Label</text>
+                    </g>
+                }
+                @foreach (var line in yAnnotationLines)
+                {
+                    <line @key="line.Key" class="mussel-annotation-line" x1="@line.X1" x2="@line.X2" y1="@line.Y1" y2="@line.Y2" stroke-dasharray="@line.Dash" stroke="@line.Color" />
+                }
+                @if (xAnnotationLines.Count > 0)
+                {
+                    <g clip-path="url(#@annotationClipId)">
+                        <g class="mussel-annotations" transform="@xAnnotationTransform">
+                            @foreach (var line in xAnnotationLines)
+                            {
+                                <line @key="line.Key" class="mussel-annotation-line" x1="@line.X1" x2="@line.X2" y1="@line.Y1" y2="@line.Y2" stroke-dasharray="@line.Dash" stroke="@line.Color" />
+                            }
+                        </g>
+                    </g>
+                }
+                @foreach (var label in yAnnotationLabels)
+                {
+                    <g @key="label.Key"><text class="mussel-annotation-label" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" fill="@label.Color">@label.Text</text></g>
+                }
+                @if (xAnnotationLabels.Count > 0)
+                {
+                    <g clip-path="url(#@annotationClipId)">
+                        <g class="mussel-annotations" transform="@xAnnotationTransform" style="@xAnnotationStyle">
+                            @foreach (var label in xAnnotationLabels)
+                            {
+                                <g @key="label.Key"><text class="mussel-annotation-label" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" fill="@label.Color" style="@label.Style">@label.Text</text></g>
+                            }
+                        </g>
                     </g>
                 }
                 @if (dataLabels.Count > 0)

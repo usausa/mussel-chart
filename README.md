@@ -101,8 +101,8 @@ The `Example` project shows a monitoring dashboard and a page for each kind of c
 
 | Category | Detail |
 |---|---|
-| **Charts** | Line and area series with straight or stepped lines, bar, range bar, scatter and bubble series mixed in one chart, grouped, stacked and 100% stacked bars, horizontal bars, stacked areas, pie, donut and half donut, radar with polygon or circle grids, matrix and calendar heatmaps, state timelines, KPI tiles, line, area, bar and win-loss sparklines, horizontal and vertical bar gauges and radial bars |
-| **Axes** | A date and time axis with a sliding window, category and numeric X axes, a value axis with fixed and soft ranges, a second value axis with ticks aligned to the first or of its own, label thinning, and titles, straight or turned |
+| **Charts** | Line and area series with straight, smooth or stepped lines and point markers, reference lines and bands on both axes, bar, range bar, scatter and bubble series mixed in one chart, grouped, stacked and 100% stacked bars, horizontal bars, stacked areas, pie, donut and half donut, radar with polygon or circle grids, matrix and calendar heatmaps, state timelines, KPI tiles, line, area, bar and win-loss sparklines, horizontal and vertical bar gauges and radial bars |
+| **Axes** | A date and time axis with a sliding window, category and numeric X axes, a value axis with fixed and soft ranges, linear or logarithmic of base 10 or 2, a second value axis with ticks aligned to the first or of its own, label thinning, and titles, straight or turned |
 | **Data** | Typed delegates, `ChartEntry` items, `ChartRingBuffer<T>` read incrementally on a time axis, gaps for missing values |
 | **Interaction** | A crosshair and a tooltip on hover or touch, shared by `TrackingGroup`, tooltips of slices, rings, cells, radar axes and state bands, and legend toggles of series and slices |
 | **Legend** | A list with the series of the second value axis on the right, or a table with last, minimum, maximum and mean that sorts by a header, and values and sides of the legend of other views |

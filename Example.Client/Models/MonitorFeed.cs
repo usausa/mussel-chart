@@ -6,6 +6,14 @@ public sealed class MonitorFeed : IDisposable
 
     private const int TrendCount = 30;
 
+    private const int AnnotationCycle = 90;
+
+    private const int DeployAt = 30;
+
+    private const int BackupAt = 60;
+
+    private const int BackupLength = 20;
+
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
 
     private readonly Lock sync = new();
@@ -17,6 +25,8 @@ public sealed class MonitorFeed : IDisposable
     private EventHandler? updated;
 
     private ITimer? timer;
+
+    private int count;
 
     public event EventHandler? Updated
     {
@@ -59,6 +69,8 @@ public sealed class MonitorFeed : IDisposable
 
     public IReadOnlyList<ChartEntry> Disks { get; } = SystemMonitor.LoadDisks();
 
+    public IReadOnlyList<ChartAnnotation> Annotations { get; private set; } = [];
+
     public double Cpu { get; private set; }
 
     public double Memory { get; private set; }
@@ -88,6 +100,8 @@ public sealed class MonitorFeed : IDisposable
         MemoryTrend.Clear();
         TemperatureTrend.Clear();
         NetworkTrend.Clear();
+        Annotations = [];
+        count = 0;
 
         var time = timeProvider.GetUtcNow().UtcDateTime - (Interval * (HistoryCount - 1));
         for (var i = 0; i < HistoryCount; i++)
@@ -125,5 +139,38 @@ public sealed class MonitorFeed : IDisposable
         MemoryTrend.Push(Memory);
         TemperatureTrend.Push(Temperature);
         NetworkTrend.Push(Network);
+        Annotate(sample.Time);
     }
+
+    private void Annotate(DateTime time)
+    {
+        count++;
+        var phase = count % AnnotationCycle;
+        ChartAnnotation? added = null;
+        if (phase == DeployAt)
+        {
+            added = new ChartReferenceLine { Axis = ChartAnnotationAxis.X, Time = time, Label = "Deploy", Color = "#FF9830" };
+        }
+        else if (phase == BackupAt)
+        {
+            added = new ChartReferenceBand { Axis = ChartAnnotationAxis.X, StartTime = time, EndTime = time + (Interval * BackupLength), Label = "Backup" };
+        }
+
+        var oldest = time - (Interval * HistoryCount);
+        var expired = Annotations.Any(x => EndOf(x) < oldest);
+        if ((added is null) && !expired)
+        {
+            return;
+        }
+
+        var kept = Annotations.Where(x => EndOf(x) >= oldest);
+        Annotations = added is null ? [.. kept] : [.. kept, added];
+    }
+
+    private static DateTime EndOf(ChartAnnotation annotation) => annotation switch
+    {
+        ChartReferenceBand band => band.EndTime ?? DateTime.MinValue,
+        ChartReferenceLine line => line.Time ?? DateTime.MinValue,
+        _ => DateTime.MinValue
+    };
 }

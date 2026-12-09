@@ -6,126 +6,298 @@ using System.Text;
 
 internal readonly record struct SeriesPoint(long Sequence, long Ticks, double X, double Value, double Top, double Bottom);
 
-internal readonly record struct SeriesBar(long Key, string XText, string ValueText, string? BottomText, string? HeightText, double Bottom, double Top, double Value, long StackSlot, double X);
+internal readonly record struct SeriesBar(long Key, string XText, string ValueText, string? BottomText, string? HeightText, double Bottom, double Top, double Value, long StackSlot, double X)
+{
+    public string? AnchorText { get; init; }
 
-internal readonly record struct SeriesMarker(long Key, string XText, string YText, string? SizeText, double X, double Y, double Size);
+    public string? LowValueText { get; init; }
+}
 
-internal readonly record struct StackTop(double Positive, double Negative);
+internal readonly record struct SeriesMarker(long Key, string XText, string YText, string? SizeText, double X, double Y, double Size)
+{
+    public string? ValueText { get; init; }
+}
+
+internal readonly record struct PointMark(long Key, string XText, double Y)
+{
+    public string? Style { get; init; }
+}
+
+internal readonly record struct StackTop(double Positive, double Negative)
+{
+    public SeriesState? PositiveOwner { get; init; }
+
+    public long PositiveSequence { get; init; }
+
+    public SeriesState? NegativeOwner { get; init; }
+
+    public long NegativeSequence { get; init; }
+}
+
+internal readonly record struct ChunkPoint(long Sequence, string XText, double X, double Top, double Bottom, double Value)
+{
+    public SeriesState? Owner { get; init; }
+
+    public long OwnerSequence { get; init; }
+
+    public double OwnerTangent { get; init; }
+}
 
 internal sealed class SeriesChunk
 {
-    private readonly StringBuilder line = new();
-
-    private readonly List<(string X, double Bottom)> bottoms = [];
+    private readonly List<ChunkPoint> points = [];
 
     private readonly ChartLineInterpolation interpolation;
 
-    private StringBuilder? values;
+    private readonly bool area;
 
-    public SeriesChunk(long key, ChartLineInterpolation interpolation)
+    private readonly bool stacked;
+
+    private readonly bool keepsValues;
+
+    private readonly bool timeX;
+
+    private ChunkPoint? before;
+
+    private ChunkPoint? after;
+
+    private bool continued;
+
+    public SeriesChunk(long key, ChartLineInterpolation interpolation, bool area, bool stacked, bool keepsValues, bool timeX)
     {
         Key = key;
         this.interpolation = interpolation;
+        this.area = area;
+        this.stacked = stacked;
+        this.keepsValues = keepsValues;
+        this.timeX = timeX;
     }
 
     public long Key { get; }
 
-    public int Count { get; private set; }
+    public int Count => points.Count;
 
-    public long LastSequence { get; private set; }
+    public ChunkPoint Last => points[^1];
 
-    public string LastX { get; private set; } = string.Empty;
-
-    public double LastTop { get; private set; }
-
-    public double LastBottom { get; private set; }
-
-    public double LastValue { get; private set; }
+    public long LastSequence => points[^1].Sequence;
 
     [AllowNull]
-    public string LinePoints
+    public string LinePath
     {
-        get => field ??= line.ToString();
+        get => field ??= CreateLinePath();
         private set;
     }
 
     [AllowNull]
-    public string AreaPoints
+    public string AreaPath
     {
-        get => field ??= CreateAreaPoints();
+        get => field ??= area ? CreateAreaPath() : string.Empty;
         private set;
     }
 
     public string? Values
     {
-        get => field ??= values?.ToString();
+        get => field ??= keepsValues ? CreateValues() : null;
         private set;
     }
 
-    public void Add(long sequence, string x, double top, double bottom, double value, bool area, bool stacked)
+    [AllowNull]
+    public string MarkerPath
     {
-        if (Count > 0)
-        {
-            switch (interpolation)
-            {
-                case ChartLineInterpolation.StepBefore:
-                    AddPoint(LastX, top, bottom, value, area, stacked);
-                    break;
-                case ChartLineInterpolation.StepAfter:
-                    AddPoint(x, LastTop, LastBottom, LastValue, area, stacked);
-                    break;
-            }
-        }
-
-        AddPoint(x, top, bottom, value, area, stacked);
-        Count++;
-        LastSequence = sequence;
-        LastX = x;
-        LastTop = top;
-        LastBottom = bottom;
-        LastValue = value;
+        get => field ??= CreateMarkerPath();
+        private set;
     }
 
-    private void AddPoint(string x, double top, double bottom, double value, bool area, bool stacked)
+    public void Continue(SeriesChunk previous)
     {
-        if (line.Length > 0)
+        before = previous.points.Count > 1 ? previous.points[^2] : previous.before;
+        points.Add(previous.points[^1]);
+        continued = true;
+    }
+
+    public void Close(in ChunkPoint next)
+    {
+        after = next;
+        if (interpolation == ChartLineInterpolation.Smooth)
         {
-            line.Append(' ');
-        }
-
-        line.Append(x).Append(',').Append(CultureInfo.InvariantCulture, $"{top:G9}");
-        LinePoints = null;
-
-        if (stacked)
-        {
-            values ??= new StringBuilder();
-            if (values.Length > 0)
-            {
-                values.Append(' ');
-            }
-
-            values.Append(CultureInfo.InvariantCulture, $"{value}");
-            Values = null;
-        }
-
-        if (area)
-        {
-            bottoms.Add((x, bottom));
-            AreaPoints = null;
+            LinePath = null;
+            AreaPath = null;
         }
     }
 
-    private string CreateAreaPoints()
+    public void Add(in ChunkPoint point)
+    {
+        points.Add(point);
+        Invalidate();
+    }
+
+    public void RefreshOwnerTangent(double tangent)
+    {
+        var last = points[^1];
+        if (!last.OwnerTangent.Equals(tangent))
+        {
+            points[^1] = last with { OwnerTangent = tangent };
+            AreaPath = null;
+        }
+    }
+
+    private void Invalidate()
+    {
+        LinePath = null;
+        AreaPath = null;
+        Values = null;
+        MarkerPath = null;
+    }
+
+    private double Tangent(int index, bool bottom)
+    {
+        var point = points[index];
+        var previous = index > 0 ? points[index - 1] : before;
+        var next = index < points.Count - 1 ? points[index + 1] : after;
+        return bottom
+            ? MonotoneCurve.Tangent(point.X, point.Bottom, previous?.X ?? Double.NaN, previous?.Bottom ?? 0, next?.X ?? Double.NaN, next?.Bottom ?? 0)
+            : MonotoneCurve.Tangent(point.X, point.Top, previous?.X ?? Double.NaN, previous?.Top ?? 0, next?.X ?? Double.NaN, next?.Top ?? 0);
+    }
+
+    private string CreateLinePath()
     {
         var builder = ChartStringBuilder.Rent();
-        builder.Append(line);
-        for (var i = bottoms.Count - 1; i >= 0; i--)
+        builder.Append('M');
+        for (var i = 0; i < points.Count; i++)
         {
-            builder.Append(' ').Append(bottoms[i].X).Append(',').Append(CultureInfo.InvariantCulture, $"{bottoms[i].Bottom:G9}");
+            var point = points[i];
+            if (i > 0)
+            {
+                var previous = points[i - 1];
+                switch (interpolation)
+                {
+                    case ChartLineInterpolation.Smooth when point.X > previous.X:
+                        var (x1, y1, x2, y2) = MonotoneCurve.Controls(previous.X, previous.Top, Tangent(i - 1, false), point.X, point.Top, Tangent(i, false));
+                        builder.Append(" C");
+                        AppendPoint(builder, x1, y1).Append(' ');
+                        AppendPoint(builder, x2, y2).Append(' ');
+                        break;
+                    case ChartLineInterpolation.Smooth:
+                        builder.Append(" L");
+                        break;
+                    case ChartLineInterpolation.StepAfter:
+                        builder.Append(' ');
+                        AppendPoint(builder, point.XText, previous.Top).Append(' ');
+                        break;
+                    case ChartLineInterpolation.StepBefore:
+                        builder.Append(' ');
+                        AppendPoint(builder, previous.XText, point.Top).Append(' ');
+                        break;
+                    default:
+                        builder.Append(' ');
+                        break;
+                }
+            }
+
+            AppendPoint(builder, point.XText, point.Top);
         }
 
         return ChartStringBuilder.ToStringAndReturn(builder);
     }
+
+    private string CreateAreaPath()
+    {
+        var line = LinePath;
+        var builder = ChartStringBuilder.Rent();
+        var first = points[0];
+        var last = points[^1];
+        builder.Append(line).Append(" L");
+        if (!stacked)
+        {
+            AppendPoint(builder, last.XText, first.Bottom).Append(' ');
+            AppendPoint(builder, first.XText, first.Bottom).Append('Z');
+            return ChartStringBuilder.ToStringAndReturn(builder);
+        }
+
+        AppendPoint(builder, last.XText, last.Bottom);
+        var straight = true;
+        for (var i = points.Count - 1; i > 0; i--)
+        {
+            var point = points[i];
+            var previous = points[i - 1];
+            var owned = (previous.Owner is not null) && ReferenceEquals(previous.Owner, point.Owner) && (point.OwnerSequence == previous.OwnerSequence + 1);
+            var shape = owned ? previous.Owner!.Series.Options.Interpolation : interpolation;
+            if ((shape == ChartLineInterpolation.Smooth) && (point.X > previous.X))
+            {
+                var m0 = owned ? previous.OwnerTangent : Tangent(i - 1, true);
+                var m1 = owned ? point.OwnerTangent : Tangent(i, true);
+                var (x1, y1, x2, y2) = MonotoneCurve.Controls(previous.X, previous.Bottom, m0, point.X, point.Bottom, m1);
+                builder.Append(" C");
+                AppendPoint(builder, x2, y2).Append(' ');
+                AppendPoint(builder, x1, y1).Append(' ');
+                AppendPoint(builder, previous.XText, previous.Bottom);
+                straight = false;
+                continue;
+            }
+
+            builder.Append(straight ? " " : " L");
+            straight = true;
+            if (shape == ChartLineInterpolation.StepAfter)
+            {
+                AppendPoint(builder, point.XText, previous.Bottom).Append(' ');
+            }
+            else if (shape == ChartLineInterpolation.StepBefore)
+            {
+                AppendPoint(builder, previous.XText, point.Bottom).Append(' ');
+            }
+
+            AppendPoint(builder, previous.XText, previous.Bottom);
+        }
+
+        builder.Append('Z');
+        return ChartStringBuilder.ToStringAndReturn(builder);
+    }
+
+    private string CreateMarkerPath()
+    {
+        var builder = ChartStringBuilder.Rent();
+        for (var i = continued ? 1 : 0; i < points.Count; i++)
+        {
+            AppendMarker(builder, points[i].XText, points[i].Top);
+        }
+
+        return ChartStringBuilder.ToStringAndReturn(builder);
+    }
+
+    private string CreateValues()
+    {
+        var builder = ChartStringBuilder.Rent();
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(' ');
+                if (interpolation == ChartLineInterpolation.StepAfter)
+                {
+                    builder.Append(CultureInfo.InvariantCulture, $"{points[i - 1].Value}").Append(' ');
+                }
+                else if (interpolation == ChartLineInterpolation.StepBefore)
+                {
+                    builder.Append(CultureInfo.InvariantCulture, $"{points[i].Value}").Append(' ');
+                }
+            }
+
+            builder.Append(CultureInfo.InvariantCulture, $"{points[i].Value}");
+        }
+
+        return ChartStringBuilder.ToStringAndReturn(builder);
+    }
+
+    private StringBuilder AppendPoint(StringBuilder builder, double x, double y) =>
+        timeX
+            ? builder.Append(ChartFormat.Coordinate(x)).Append(',').Append(CultureInfo.InvariantCulture, $"{y:G9}")
+            : builder.Append(CultureInfo.InvariantCulture, $"{x:G9},{y:G9}");
+
+    private static StringBuilder AppendPoint(StringBuilder builder, string x, double y) =>
+        builder.Append(x).Append(',').Append(CultureInfo.InvariantCulture, $"{y:G9}");
+
+    internal static StringBuilder AppendMarker(StringBuilder builder, string x, double y) =>
+        AppendPoint(builder.Append('M'), x, y).Append("h0");
 }
 
 internal sealed class SeriesState
@@ -179,6 +351,24 @@ internal sealed class SeriesState
 
     public List<MarkerView> MarkerViews { get; } = [];
 
+    public List<PointMark> PointMarks { get; } = [];
+
+    public List<PointMark> PointMarkViews { get; } = [];
+
+    public string MarkerPath { get; private set; } = string.Empty;
+
+    public string? MarkerCap { get; private set; }
+
+    public string MarkerWidthText { get; private set; } = string.Empty;
+
+    public double MarkerExtent { get; private set; }
+
+    public bool MarksAll { get; set; }
+
+    public string IsolatedMarkerPath { get; private set; } = string.Empty;
+
+    public bool ScalesMarkers => (MarkerCap is null) && (PointMarkViews.Count > 0);
+
     public void ApplyOptions(SeriesOptions value)
     {
         if (!ReferenceEquals(options, value))
@@ -186,7 +376,27 @@ internal sealed class SeriesState
             options = value;
             ThicknessText = ChartFormat.Pixel(value.Thickness);
             OpacityText = value.Opacity.ToString("0.###", CultureInfo.InvariantCulture);
+            var radius = value.MarkerSize > 0 ? value.MarkerSize / 2 : 0;
+            MarkerExtent = MarkerGeometry.Extent(radius, value.Shape);
+            MarkerCap = value.Shape switch
+            {
+                ChartMarkerShape.Circle => "round",
+                ChartMarkerShape.Square => "square",
+                _ => null
+            };
+            MarkerWidthText = ChartFormat.Pixel(value.MarkerSize);
+            MarkerPath = (radius > 0) && (MarkerCap is null) ? MarkerGeometry.Path(0, 0, radius, value.Shape)! : string.Empty;
         }
+    }
+
+    public void SetIsolatedMarkerPath(StringBuilder builder)
+    {
+        if (!builder.Equals(IsolatedMarkerPath.AsSpan()))
+        {
+            IsolatedMarkerPath = builder.ToString();
+        }
+
+        ChartStringBuilder.Return(builder);
     }
 
     public void PlaceBars(double offset, double width, bool position)
@@ -209,6 +419,7 @@ internal sealed class SeriesState
         Chunks.Clear();
         Bars.Clear();
         Markers.Clear();
+        PointMarks.Clear();
         Gap = true;
         Sequence = -1;
     }
@@ -239,6 +450,14 @@ internal sealed class SeriesState
 
         Bars.RemoveRange(0, bars);
 
+        var marks = 0;
+        while ((marks < PointMarks.Count) && (PointMarks[marks].Key < minimumSequence))
+        {
+            marks++;
+        }
+
+        PointMarks.RemoveRange(0, marks);
+
         var kept = 0;
         for (var i = 0; i < Markers.Count; i++)
         {
@@ -252,7 +471,7 @@ internal sealed class SeriesState
     }
 }
 
-internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ClipLow, double ClipHigh, string? Axis, string MarkerTransform)
+internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ClipLow, double ClipHigh, string? Axis, string MarkerTransform, bool Log)
 {
     public string? Step => State.Series.Options.Interpolation switch
     {
@@ -273,22 +492,22 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
 
     public bool TryGetBarRange(in SeriesBar bar, out double bottom, out double top)
     {
-        bottom = bar.Bottom;
-        top = bar.Top;
+        bottom = Coordinate(bar.Bottom);
+        top = Coordinate(bar.Top);
         var clipped = IsClipped(bar);
         if (StackGap > 0)
         {
             var half = StackGap / 2;
             if (bar.Value >= 0)
             {
-                var outer = (StackTops is null) || (StackTops.TryGetValue(bar.StackSlot, out var stack) && top.Equals(stack.Positive));
-                bottom += bottom.Equals(0d) ? 0 : half;
+                var outer = (StackTops is null) || (StackTops.TryGetValue(bar.StackSlot, out var stack) && bar.Top.Equals(stack.Positive));
+                bottom += bar.Bottom.Equals(0d) ? 0 : half;
                 top -= outer ? 0 : half;
             }
             else
             {
-                var outer = (StackTops is null) || (StackTops.TryGetValue(bar.StackSlot, out var stack) && bottom.Equals(stack.Negative));
-                top -= top.Equals(0d) ? 0 : half;
+                var outer = (StackTops is null) || (StackTops.TryGetValue(bar.StackSlot, out var stack) && bar.Bottom.Equals(stack.Negative));
+                top -= bar.Top.Equals(0d) ? 0 : half;
                 bottom += outer ? 0 : half;
             }
 
@@ -312,12 +531,14 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
 
     private bool IsClipped(in SeriesBar bar)
     {
-        var far = bar.Value >= 0 ? bar.Bottom : bar.Top;
+        var far = Coordinate(bar.Value >= 0 ? bar.Bottom : bar.Top);
         return (Kind == ChartSeriesKind.Bar) && ((far < ClipLow) || (far > ClipHigh));
     }
+
+    private double Coordinate(double value) => Log ? LogScale.Coordinate(value) : value;
 }
 
-internal readonly record struct MarkerView(long Key, string XText, string YText, string? SizeText, string Cx, string Cy, string R, string? Path, string? OutsideText);
+internal readonly record struct MarkerView(long Key, string XText, string YText, string? ValueText, string? SizeText, string Cx, string Cy, string R, string? Path, string? OutsideText);
 
 internal readonly record struct DataLabelKey(SeriesState State, long Sequence, bool Low);
 

@@ -6,6 +6,10 @@ internal static class ChartRange
 {
     private const int MaxIterations = 64;
 
+    private const double LogMinimum = 0;
+
+    private const double LogMaximum = 2;
+
     public static AxisScale Resolve(double minimum, double maximum, in ChartRangeOptions options, int divisions)
     {
         var (low, high, fixedMinimum, fixedMaximum) = GetBounds(minimum, maximum, options);
@@ -53,6 +57,47 @@ internal static class ChartRange
         }
 
         return new AxisScale(low, high, (high - low) / steps);
+    }
+
+    public static AxisScale ResolveLog(double minimum, double maximum, in ChartRangeOptions options, double step)
+    {
+        if (!Double.IsFinite(minimum) || !Double.IsFinite(maximum))
+        {
+            minimum = LogMinimum;
+            maximum = LogMaximum;
+        }
+
+        if (Positive(options.SoftMinimum) is { } softMinimum)
+        {
+            minimum = Math.Min(minimum, Math.Log10(softMinimum));
+        }
+
+        if (Positive(options.SoftMaximum) is { } softMaximum)
+        {
+            maximum = Math.Max(maximum, Math.Log10(softMaximum));
+        }
+
+        var (fixedMinimum, fixedMaximum) = FixedEnds(Positive(options.Minimum), Positive(options.Maximum));
+        var low = fixedMinimum is { } start ? Math.Log10(start) : options.Nice ? NiceScale.Floor(minimum, step) : minimum;
+        var high = fixedMaximum is { } end ? Math.Log10(end) : options.Nice ? NiceScale.Ceiling(maximum, step) : maximum;
+        if (high <= low)
+        {
+            if (fixedMaximum is not null)
+            {
+                low = high - step;
+            }
+            else if (fixedMinimum is not null)
+            {
+                high = low + step;
+            }
+            else
+            {
+                low -= step;
+                high += step;
+            }
+        }
+
+        return new AxisScale(low, high, step);
     }
 
     public static (double? Minimum, double? Maximum) FixedEnds(double? minimum, double? maximum)
@@ -127,6 +172,8 @@ internal static class ChartRange
     }
 
     private static double? Finite(double? value) => (value is { } number) && Double.IsFinite(number) ? number : null;
+
+    private static double? Positive(double? value) => (value is { } number) && Double.IsFinite(number) && (number > 0) ? number : null;
 
     private static double SnapIndex(double value)
     {

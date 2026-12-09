@@ -3,6 +3,7 @@ namespace MusselChart;
 public enum ChartLineInterpolation
 {
     Linear,
-    StepBefore,
-    StepAfter
+    Smooth,
+    StepAfter,
+    StepBefore
 }

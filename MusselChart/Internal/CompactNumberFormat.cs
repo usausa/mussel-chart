@@ -6,9 +6,15 @@ internal static class CompactNumberFormat
 {
     private const double CompactThreshold = 10000;
 
-    private const double ZeroThreshold = 0.005;
+    private const double ExponentThreshold = 1e-6;
+
+    private const int SmallSignificantDigits = 3;
+
+    private const int ExponentDigits = 2;
 
     private const string ZeroFormat = "0";
+
+    private const string MantissaFormat = "0.##";
 
     private const string PlainFormat = "#,0.##";
 
@@ -29,6 +35,12 @@ internal static class CompactNumberFormat
         if (!Double.IsFinite(value))
         {
             return value.ToString(provider);
+        }
+
+        var magnitude = Math.Abs(value);
+        if ((magnitude > 0) && (magnitude < ExponentThreshold))
+        {
+            return FormatExponent(value, provider);
         }
 
         var (number, format, suffix) = Resolve(value);
@@ -111,12 +123,36 @@ internal static class CompactNumberFormat
         return formats;
     }
 
+    private static string FormatExponent(double value, IFormatProvider provider)
+    {
+        var text = Math.Abs(value).ToString("R", CultureInfo.InvariantCulture);
+        var mark = text.IndexOf('E', StringComparison.Ordinal);
+        var mantissa = Decimal.Parse(text.AsSpan(0, mark), NumberStyles.Float, CultureInfo.InvariantCulture);
+        var exponent = Int32.Parse(text.AsSpan(mark + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        mantissa = Math.Round(mantissa, ExponentDigits, MidpointRounding.AwayFromZero);
+        if (mantissa >= 10)
+        {
+            mantissa /= 10;
+            exponent++;
+        }
+
+        var number = (value < 0 ? -mantissa : mantissa).ToString(MantissaFormat, provider);
+        return String.Concat(number, "e", exponent.ToString(CultureInfo.InvariantCulture));
+    }
+
     private static (double Number, string Format, string? Suffix) Resolve(double value)
     {
         var magnitude = Math.Abs(value);
-        if (magnitude < ZeroThreshold)
+        if (!(magnitude > 0))
         {
             return (0, ZeroFormat, null);
+        }
+
+        if (magnitude < 1)
+        {
+            var digits = SmallSignificantDigits - 1 - (int)Math.Floor(Math.Log10(magnitude));
+            var small = Round(magnitude, digits);
+            return (value < 0 ? -small : small, StepFormats[digits], null);
         }
 
         if (magnitude < CompactThreshold)

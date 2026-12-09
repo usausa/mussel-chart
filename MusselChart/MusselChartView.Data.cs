@@ -46,6 +46,10 @@ public sealed partial class MusselChartView
 
     private ChartStackMode stackMode;
 
+    private bool primaryLog;
+
+    private bool secondaryLog;
+
     private TimeZoneInfo? readZone;
 
     private void SyncData()
@@ -92,6 +96,15 @@ public sealed partial class MusselChartView
             rebuildRequired = true;
         }
 
+        var log = IsLogAxis(yAxis, false, ordered);
+        var secondaryLogged = IsLogAxis(secondaryAxis, true, ordered);
+        if ((log != primaryLog) || (secondaryLogged != secondaryLog))
+        {
+            primaryLog = log;
+            secondaryLog = secondaryLogged;
+            rebuildRequired = true;
+        }
+
         var appendable = (xKind == ChartXKind.Time) && (stackMode == ChartStackMode.Normal) && StacksShareSources(ordered);
         var rebuild = rebuildRequired || !appendable || !Read(ordered, false);
         if (!rebuild && (OldestVisibleTicks() is { } oldest) && (oldest - baseTicks > RebaseTicks))
@@ -134,8 +147,8 @@ public sealed partial class MusselChartView
             valueBaseText = "0";
             secondaryValueBase = 0;
             secondaryValueBaseText = "0";
-            hasValueBase = stackMode == ChartStackMode.Percent;
-            hasSecondaryValueBase = hasValueBase;
+            hasValueBase = (stackMode == ChartStackMode.Percent) || primaryLog;
+            hasSecondaryValueBase = (stackMode == ChartStackMode.Percent) || secondaryLog;
             if (stackMode == ChartStackMode.Percent)
             {
                 CollectTotals();
@@ -177,6 +190,32 @@ public sealed partial class MusselChartView
 
         rebuildRequired = false;
     }
+
+    private bool IsLogAxis(NumericAxis? axis, bool secondaryTarget, List<SeriesState> ordered)
+    {
+        if ((axis?.ScaleDistribution != ChartScaleDistribution.Log) || (stackMode != ChartStackMode.Percent))
+        {
+            return axis?.ScaleDistribution == ChartScaleDistribution.Log;
+        }
+
+        var stacked = false;
+        foreach (var state in ordered)
+        {
+            if (state.Visible && ((state.Series.YAxis == ChartAxisTarget.Secondary) == secondaryTarget))
+            {
+                if (state.Series.StackKey is null)
+                {
+                    return true;
+                }
+
+                stacked = true;
+            }
+        }
+
+        return !stacked;
+    }
+
+    private static double CoordinateOf(double value, bool log) => log ? LogScale.Coordinate(value) : value;
 
     private static bool StacksShareSources(List<SeriesState> ordered)
     {
@@ -344,6 +383,8 @@ public sealed partial class MusselChartView
 
     private double ValueBaseOf(SeriesState state) => state.Series.YAxis == ChartAxisTarget.Secondary ? secondaryValueBase : valueBase;
 
+    private bool IsLogOf(SeriesState state) => state.Series.YAxis == ChartAxisTarget.Secondary ? secondaryLog : primaryLog;
+
     private double? FindLowestValue(ChartAxisTarget axis)
     {
         var lowest = Double.PositiveInfinity;
@@ -401,6 +442,7 @@ public sealed partial class MusselChartView
     private void Append(SeriesState state, in ChartPointData point, long sequence, int position)
     {
         var kind = state.Series.Kind;
+        var log = IsLogOf(state);
         var x = GetX(state, point, position);
         var value = kind switch
         {
@@ -419,10 +461,17 @@ public sealed partial class MusselChartView
         var top = value;
         var stackKey = state.Visible ? state.Series.StackKey : null;
         var slot = 0L;
+        SeriesState? owner = null;
+        var ownerSequence = 0L;
+        if ((kind == ChartSeriesKind.Area) && (stackKey is not null) && (state.Chunks.Count > 0) && (state.Chunks[^1].Last.Owner is { } previousOwner))
+        {
+            state.Chunks[^1].RefreshOwnerTangent(GetOwnerTangent(previousOwner, state.Chunks[^1].Last.OwnerSequence, log));
+        }
+
         if ((stackKey is not null) && Double.IsFinite(value))
         {
             slot = GetStackSlot(x, point);
-            (top, bottom) = Stack((kind, stackKey, state.Series.YAxis), slot, value);
+            (top, bottom, owner, ownerSequence) = Stack((kind, stackKey, state.Series.YAxis), slot, value, state, sequence);
         }
 
         state.Points.Add(new SeriesPoint(sequence, point.Ticks, x, value, top, bottom));
@@ -438,44 +487,100 @@ public sealed partial class MusselChartView
         {
             case ChartSeriesKind.Bar:
             case ChartSeriesKind.RangeBar:
-                AppendBar(state, text, sequence, x, bottom, top, value, slot, stackKey is not null, origin);
+                AppendBar(state, text, sequence, x, bottom, top, value, slot, stackKey is not null, origin, log);
                 return;
             case ChartSeriesKind.Scatter:
             case ChartSeriesKind.Bubble:
-                state.Markers.Add(new SeriesMarker(sequence, text, ChartFormat.Position(value - origin), kind == ChartSeriesKind.Bubble ? ChartFormat.Position(point.Size) : null, x, value, point.Size));
+                state.Markers.Add(new SeriesMarker(sequence, text, ChartFormat.Position(CoordinateOf(value, log) - origin), kind == ChartSeriesKind.Bubble ? ChartFormat.Position(point.Size) : null, x, value, point.Size)
+                {
+                    ValueText = log ? value.ToString(CultureInfo.InvariantCulture) : null
+                });
                 state.MarkersSorted = false;
                 return;
         }
 
-        var area = kind == ChartSeriesKind.Area;
         var stacked = stackKey is not null;
+        var entry = new ChunkPoint(sequence, text, xKind == ChartXKind.Number ? x - numberBase : x, CoordinateOf(top, log) - origin, CoordinateOf(bottom, log) - origin, value)
+        {
+            Owner = owner,
+            OwnerSequence = ownerSequence,
+            OwnerTangent = GetOwnerTangent(owner, ownerSequence, log)
+        };
         var chunk = state.Chunks.Count > 0 ? state.Chunks[^1] : null;
         if ((chunk is null) || state.Gap || (chunk.Count >= ChunkSize))
         {
-            var next = new SeriesChunk(sequence, state.Series.Options.Interpolation);
+            var next = new SeriesChunk(sequence, state.Series.Options.Interpolation, kind == ChartSeriesKind.Area, stacked, stacked || log, xKind == ChartXKind.Time);
             if ((chunk is not null) && !state.Gap)
             {
-                next.Add(chunk.LastSequence, chunk.LastX, chunk.LastTop, chunk.LastBottom, chunk.LastValue, area, stacked);
+                next.Continue(chunk);
+                chunk.Close(entry);
             }
 
             state.Chunks.Add(next);
             chunk = next;
         }
 
-        chunk.Add(sequence, text, top - origin, bottom - origin, value, area, stacked);
+        chunk.Add(entry);
+        if (!log || (top > 0))
+        {
+            state.PointMarks.Add(new PointMark(sequence, text, CoordinateOf(top, log) - origin));
+        }
+
         state.Gap = false;
     }
 
-    private static void AppendBar(SeriesState state, string text, long sequence, double x, double bottom, double top, double value, long slot, bool stacked, double origin)
+    private static void AppendBar(SeriesState state, string text, long sequence, double x, double bottom, double top, double value, long slot, bool stacked, double origin, bool log)
     {
         var low = Math.Min(bottom, top);
         var high = Math.Max(bottom, top);
-        var lowText = stacked ? null : ChartFormat.Position(low - origin);
-        var heightText = stacked ? null : ChartFormat.Position(high - low);
-        state.Bars.Add(new SeriesBar(sequence, text, value.ToString(CultureInfo.InvariantCulture), lowText, heightText, low, high, value, slot, x));
+        var lowText = stacked ? null : ChartFormat.Position(CoordinateOf(low, log) - origin);
+        var heightText = stacked ? null : ChartFormat.Position(CoordinateOf(high, log) - CoordinateOf(low, log));
+        var range = log && (state.Series.Kind == ChartSeriesKind.RangeBar);
+        state.Bars.Add(new SeriesBar(sequence, text, value.ToString(CultureInfo.InvariantCulture), lowText, heightText, low, high, value, slot, x)
+        {
+            AnchorText = range ? ChartFormat.Position(CoordinateOf(value, log) - origin) : null,
+            LowValueText = range ? low.ToString(CultureInfo.InvariantCulture) : null
+        });
     }
 
-    private (double Top, double Bottom) Stack((ChartSeriesKind Kind, string Group, ChartAxisTarget Axis) key, long slot, double value)
+    private static double GetOwnerTangent(SeriesState? owner, long sequence, bool log)
+    {
+        if ((owner is null) || (owner.Series.Options.Interpolation != ChartLineInterpolation.Smooth))
+        {
+            return 0;
+        }
+
+        var points = owner.Points;
+        var low = 0;
+        var high = points.Count - 1;
+        while (low <= high)
+        {
+            var middle = low + ((high - low) / 2);
+            var found = points[middle].Sequence;
+            if (found == sequence)
+            {
+                var point = points[middle];
+                var previous = middle > 0 ? points[middle - 1] : point;
+                var next = middle < points.Count - 1 ? points[middle + 1] : point;
+                var hasPrevious = (previous.Sequence == sequence - 1) && Double.IsFinite(previous.Value);
+                var hasNext = (next.Sequence == sequence + 1) && Double.IsFinite(next.Value);
+                return MonotoneCurve.Tangent(point.X, CoordinateOf(point.Top, log), hasPrevious ? previous.X : Double.NaN, CoordinateOf(previous.Top, log), hasNext ? next.X : Double.NaN, CoordinateOf(next.Top, log));
+            }
+
+            if (found < sequence)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+
+        return 0;
+    }
+
+    private (double Top, double Bottom, SeriesState? Owner, long OwnerSequence) Stack((ChartSeriesKind Kind, string Group, ChartAxisTarget Axis) key, long slot, double value, SeriesState state, long sequence)
     {
         if (!stacks.TryGetValue(key, out var tops))
         {
@@ -494,13 +599,13 @@ public sealed partial class MusselChartView
         if (value >= 0)
         {
             var top = current.Positive + scaled;
-            tops[slot] = current with { Positive = top };
-            return (top, current.Positive);
+            tops[slot] = current with { Positive = top, PositiveOwner = state, PositiveSequence = sequence };
+            return (top, current.Positive, current.PositiveOwner, current.PositiveSequence);
         }
 
         var low = current.Negative + scaled;
-        tops[slot] = current with { Negative = low };
-        return (low, current.Negative);
+        tops[slot] = current with { Negative = low, NegativeOwner = state, NegativeSequence = sequence };
+        return (low, current.Negative, current.NegativeOwner, current.NegativeSequence);
     }
 
     private void PruneStacks(List<SeriesState> ordered)

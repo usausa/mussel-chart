@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attach, barEntry, clipBounds, compact, fillTooltip, formatPosition, formatTime, fromPosition, horizontalTooltipLeft, hoverEntries, isSafeColor, nearestMarker, offsetAt, plotMatrix, readSeries, toPosition } from '../../MusselChart/wwwroot/MusselChart.js';
+import { attach, barEntry, clipBounds, compact, fillTooltip, formatPosition, formatTime, fromPosition, horizontalTooltipLeft, hoverEntries, isSafeColor, nearestMarker, offsetAt, pathPoints, plotMatrix, readSeries, toPosition } from '../../MusselChart/wwwroot/MusselChart.js';
 
 const parentNode = { dataset: { offset: '0.5' } };
 const rect = (attributes, dataset) => ({ getAttribute: (name) => attributes[name], dataset, parentNode });
 
 test('compact notation moves to the next unit after rounding', () => {
     const cases = [
-        [0.004, '0'],
+        [0, '0'],
+        [0.004, '0.004'],
         [1234.567, '1,234.57'],
         [2.675, '2.68'],
         [1.005, '1.01'],
@@ -29,6 +30,31 @@ test('compact notation moves to the next unit after rounding', () => {
     for (const [value, expected] of cases) {
         assert.equal(compact(value, 'en-US'), expected, String(value));
     }
+});
+
+test('compact notation keeps three significant digits below one and an exponent below a millionth', () => {
+    const cases = [
+        [0.003, '0.003'],
+        [0.0123, '0.0123'],
+        [0.456, '0.456'],
+        [0.12345, '0.123'],
+        [-0.0123, '-0.0123'],
+        [0.0004565, '0.000457'],
+        [0.9996, '1'],
+        [0.000001, '0.000001'],
+        [0.0000012345, '0.00000123'],
+        [1.23e-7, '1.23e-7'],
+        [-1.235e-7, '-1.24e-7'],
+        [1e-7, '1e-7'],
+        [9.996e-7, '1e-6'],
+        [5e-324, '5e-324'],
+    ];
+    for (const [value, expected] of cases) {
+        assert.equal(compact(value, 'en-US'), expected, String(value));
+    }
+
+    assert.equal(compact(0.0123, 'de-DE'), '0,0123');
+    assert.equal(compact(1.23e-7, 'de-DE'), '1,23e-7');
 });
 
 test('compact notation groups the thousands of four digits in every culture', () => {
@@ -160,6 +186,21 @@ test('a range bar shows its ends with the value base, and every bar keeps its do
     assert.deepEqual(barEntry(rect({ x: '1', y: '-210', height: '275' }, { v: '1234567955' }), false, 1234567890), { y: 65, value: 1234567955, center: 1.5 });
 });
 
+test('a log axis passes the original values of range bars and markers', () => {
+    assert.deepEqual(barEntry(rect({ x: '1', y: '-400', height: '402' }, { v: '100', y: '2', low: '0' }), true, 0), { y: 2, value: 100, low: 0, high: 100, center: 1.5 });
+    const element = (dataset) => ({ getAttribute: () => null, dataset });
+    const markers = [element({ x: '1', y: '2', v: '100' }), element({ x: '2', y: '-0.301029996', v: '0.5' })];
+    const group = {
+        dataset: { title: 's', color: '#fff', format: '', kind: 'Scatter' },
+        querySelectorAll: (selector) => (selector === '.mussel-markers > *' ? markers : []),
+    };
+    const chart = { querySelectorAll: () => [group], querySelector: () => ({ dataset: { valueBase: '0' } }) };
+
+    const [series] = readSeries(chart);
+
+    assert.deepEqual([...series.values], [[1, { y: 2, value: 100, size: undefined }], [2, { y: -0.301029996, value: 0.5, size: undefined }]]);
+});
+
 test('a numeric position adds the base of its chart', () => {
     const chart = (base) => ({ dataset: { xKind: 'number' }, querySelector: () => ({ dataset: { base } }) });
     const position = toPosition(chart('1000000'), 2);
@@ -169,11 +210,11 @@ test('a numeric position adds the base of its chart', () => {
 
 test('series values add the value base unless the line keeps its own values', () => {
     const element = (attributes, dataset = {}) => ({ getAttribute: (name) => attributes[name] ?? null, dataset });
-    const lines = [element({ points: '0,0 1,65' }), element({ points: '2,3' }, { values: '7' })];
+    const lines = [element({ d: 'M0,0 1,65' }), element({ d: 'M2,3' }, { values: '7' })];
     const markers = [element({}, { x: '3', y: '10', size: '2' })];
     const group = {
         dataset: { title: 'a', color: '#fff', format: '', kind: 'Line' },
-        querySelectorAll: (selector) => (selector === 'polyline' ? lines : (selector === '.mussel-markers > *' ? markers : [])),
+        querySelectorAll: (selector) => (selector === '.mussel-stroke path' ? lines : (selector === '.mussel-markers > *' ? markers : [])),
     };
     const chart = { querySelectorAll: () => [group], querySelector: () => ({ dataset: { valueBase: '1234567890' } }) };
 
@@ -184,18 +225,18 @@ test('series values add the value base unless the line keeps its own values', ()
 
 test('a step line reads its points and leaves out the corners between them', () => {
     const read = (step, points) => {
-        const line = { getAttribute: (name) => (name === 'points' ? points : null), dataset: {} };
+        const line = { getAttribute: (name) => (name === 'd' ? points : null), dataset: {} };
         const group = {
             dataset: { title: 's', color: '#fff', format: '', kind: 'Line', step },
-            querySelectorAll: (selector) => (selector === 'polyline' ? [line] : []),
+            querySelectorAll: (selector) => (selector === '.mussel-stroke path' ? [line] : []),
         };
         const chart = { querySelectorAll: () => [group], querySelector: () => ({ dataset: { valueBase: '0' } }) };
         return [...readSeries(chart)[0].values].map(([x, entry]) => [x, entry.y]);
     };
 
-    assert.deepEqual(read('after', '0,0 1,0 1,2 2,2 2,1'), [[0, 0], [1, 2], [2, 1]]);
-    assert.deepEqual(read('before', '0,0 0,2 1,2 1,1 2,1'), [[0, 0], [1, 2], [2, 1]]);
-    assert.deepEqual(read(undefined, '0,0 0,2 1,2'), [[0, 2], [1, 2]]);
+    assert.deepEqual(read('after', 'M0,0 1,0 1,2 2,2 2,1'), [[0, 0], [1, 2], [2, 1]]);
+    assert.deepEqual(read('before', 'M0,0 0,2 1,2 1,1 2,1'), [[0, 0], [1, 2], [2, 1]]);
+    assert.deepEqual(read(undefined, 'M0,0 0,2 1,2'), [[0, 2], [1, 2]]);
 });
 
 test('a series of range bars reads its bars as ranges', () => {
@@ -245,15 +286,21 @@ test('the plot matrix is read without rewriting the transform', () => {
     assert.equal(plotMatrix(null), null);
 });
 
+test('a smooth line reads the end points of its curves and leaves out the control points', () => {
+    assert.deepEqual(pathPoints('M0,1 C0.333,1.5 0.667,2 1,2 L1,3 C1.5,3 2.5,0 3,0'), [[0, 1], [1, 2], [1, 3], [3, 0]]);
+    assert.deepEqual(pathPoints('M0,1E-07 1,-2.5E+08'), [[0, 1e-7], [1, -2.5e8]]);
+    assert.deepEqual(pathPoints(''), []);
+});
+
 test('a series of the second axis reads its values with the value base and the plot of its axis', () => {
     const element = (attributes) => ({ getAttribute: (name) => attributes[name] ?? null, dataset: {} });
-    const lines = [element({ points: '0,0 1,5' })];
+    const lines = [element({ d: 'M0,0 1,5' })];
     const primaryPlot = { name: 'primary' };
     const secondaryPlot = { name: 'secondary' };
     const group = (axis, plot) => ({
         dataset: { title: 't', color: '#fff', format: '', kind: 'Line', axis },
         closest: () => plot,
-        querySelectorAll: (selector) => (selector === 'polyline' ? lines : []),
+        querySelectorAll: (selector) => (selector === '.mussel-stroke path' ? lines : []),
     });
     const chart = {
         querySelectorAll: () => [group(undefined, primaryPlot), group('secondary', secondaryPlot)],

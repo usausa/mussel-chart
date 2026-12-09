@@ -166,14 +166,11 @@ export function readSeries(chart) {
         const base = valueBase(chart, group.dataset.axis);
         const step = group.dataset.step !== undefined;
         const values = new Map();
-        for (const line of group.querySelectorAll('polyline')) {
+        for (const line of group.querySelectorAll('.mussel-stroke path')) {
             const originals = line.dataset.values?.split(' ');
-            const pairs = (line.getAttribute('points') ?? '').split(' ');
-            pairs.forEach((pair, index) => {
-                const comma = pair.indexOf(',');
-                if ((comma > 0) && !(step && (index % 2 === 1))) {
-                    const y = Number(pair.substring(comma + 1));
-                    values.set(Number(pair.substring(0, comma)), { y, value: originals ? Number(originals[index]) : y + base });
+            pathPoints(line.getAttribute('d') ?? '').forEach(([x, y], index) => {
+                if (!(step && (index % 2 === 1))) {
+                    values.set(x, { y, value: originals ? Number(originals[index]) : y + base });
                 }
             });
         }
@@ -200,6 +197,27 @@ export function readSeries(chart) {
             values
         };
     });
+}
+
+export function pathPoints(d) {
+    const points = [];
+    let curve = false;
+    let count = 0;
+    for (const token of d.match(/[MLCZ]|[^MLCZ\s]+/g) ?? []) {
+        if (token.length === 1 && 'MLCZ'.includes(token)) {
+            curve = token === 'C';
+            count = 0;
+            continue;
+        }
+
+        count++;
+        const comma = token.indexOf(',');
+        if ((comma > 0) && !(curve && (count % 3 !== 0))) {
+            points.push([Number(token.substring(0, comma)), Number(token.substring(comma + 1))]);
+        }
+    }
+
+    return points;
 }
 
 function nearest(series, x) {
@@ -588,8 +606,26 @@ function formatValue(value, format, culture) {
 
 export function compact(value, culture) {
     const magnitude = Math.abs(value);
-    if (magnitude < 0.005) {
+    if (!(magnitude > 0)) {
         return '0';
+    }
+
+    if (magnitude < 1e-6) {
+        const [digits, power] = String(magnitude).split('e');
+        let mantissa = roundDecimal(Number(digits), 2);
+        let exponent = Number(power);
+        if (mantissa >= 10) {
+            mantissa = roundDecimal(mantissa / 10, 2);
+            exponent++;
+        }
+
+        return `${numberFormat(culture, 'C', 2).format(value < 0 ? -mantissa : mantissa)}e${exponent}`;
+    }
+
+    if (magnitude < 1) {
+        const places = 2 - Math.floor(Math.log10(magnitude));
+        const small = roundDecimal(magnitude, places);
+        return numberFormat(culture, 'C', places).format(value < 0 ? -small : small);
     }
 
     if (magnitude < 10000) {
@@ -644,7 +680,7 @@ export function horizontalTooltipLeft(plotLeft, scale, width, tooltipWidth) {
 
 function markerEntry(marker, base) {
     const y = Number(marker.dataset.y);
-    return { y, value: y + base, size: marker.dataset.size };
+    return { y, value: marker.dataset.v === undefined ? y + base : Number(marker.dataset.v), size: marker.dataset.size };
 }
 
 export function barEntry(rect, range, base) {
@@ -652,7 +688,9 @@ export function barEntry(rect, range, base) {
     const center = Number(rect.getAttribute('x')) + Number(rect.parentNode.dataset.offset);
     const low = Number(rect.getAttribute('y'));
     if (range) {
-        return { y: value - base, value, low: low + base, high: value, center };
+        return rect.dataset.low === undefined
+            ? { y: value - base, value, low: low + base, high: value, center }
+            : { y: Number(rect.dataset.y), value, low: Number(rect.dataset.low), high: value, center };
     }
 
     const high = low + Number(rect.getAttribute('height'));
