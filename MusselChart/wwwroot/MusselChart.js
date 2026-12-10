@@ -697,7 +697,7 @@ export function barEntry(rect, range, base, scale) {
     }
 
     const high = low + Number(rect.getAttribute('height'));
-    return { y: value < 0 ? low : high, value, center };
+    return { y: rect.dataset.y === undefined ? (value < 0 ? low : high) : Number(rect.dataset.y), value, center };
 }
 
 export function plotMatrix(plot) {

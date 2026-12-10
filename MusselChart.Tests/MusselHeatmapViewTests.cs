@@ -414,6 +414,52 @@ public sealed class MusselHeatmapViewTests : BunitContext
     }
 
     [Fact]
+    public void ScaleLabelsOfUnevenEndsBelowOneKeepThreeSignificantDigits()
+    {
+        var layout = new HeatmapLayout();
+
+        layout.Update(600, 200, new HeatmapLayoutOptions { Culture = CultureInfo.InvariantCulture }, [new HeatmapEntry(null, "1", null, 0.0012345), new HeatmapEntry(null, "2", null, 0.0045678)]);
+
+        var texts = layout.ScaleLabels.Select(static x => x.Text).ToList();
+        Assert.True(texts.Count > 2);
+        Assert.Equal(texts.Count, texts.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(("0.00123", "0.00457"), (texts[0], texts[^1]));
+    }
+
+    [Fact]
+    public void AScaleLabelBetweenANegativeAndAPositiveEndIsZeroWithoutTheErrorOfTheDivision()
+    {
+        var layout = new HeatmapLayout();
+
+        layout.Update(380, 300, new HeatmapLayoutOptions { Culture = CultureInfo.InvariantCulture }, [new HeatmapEntry(null, "1", null, -0.25), new HeatmapEntry(null, "2", null, 0.5)]);
+
+        Assert.Equal(["-0.25", "0", "0.25", "0.5"], layout.ScaleLabels.Select(static x => x.Text));
+    }
+
+    [Fact]
+    public void TheEndsOfTheScaleKeepTheirValuesNearZero()
+    {
+        var layout = new HeatmapLayout();
+
+        layout.Update(600, 200, new HeatmapLayoutOptions { Culture = CultureInfo.InvariantCulture }, [new HeatmapEntry(null, "1", null, 1e-12), new HeatmapEntry(null, "2", null, 1)]);
+
+        Assert.Equal("1e-12", layout.ScaleLabels[0].Text);
+    }
+
+    [Fact]
+    public void ScaleLabelsOfARangeWithAValueBelowAMillionthAllTakeAnExponent()
+    {
+        var layout = new HeatmapLayout();
+
+        layout.Update(600, 200, new HeatmapLayoutOptions { Culture = CultureInfo.InvariantCulture }, [new HeatmapEntry(null, "1", null, 0), new HeatmapEntry(null, "2", null, 1e-6)]);
+
+        var texts = layout.ScaleLabels.Select(static x => x.Text).ToList();
+        Assert.True(texts.Count > 2);
+        Assert.Equal(("0", "1e-6"), (texts[0], texts[^1]));
+        Assert.All(texts[1..], static x => Assert.Contains("e-", x, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ScaleLabelsOfANarrowRangeFitBesideTheScale()
     {
         var layout = new HeatmapLayout();

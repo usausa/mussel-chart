@@ -296,6 +296,7 @@ public sealed partial class MusselChartView
             CollectPositionTicks(position, plotRight - plotLeft, false);
         }
 
+        DropLeftPoints(visible, position.Start);
         var plotWidth = plotRight - plotLeft;
         var plotHeight = Math.Max(plotBottom - plotTop, 1);
         var positionLength = horizontal ? plotHeight : plotWidth;
@@ -347,7 +348,6 @@ public sealed partial class MusselChartView
             var axis = AxisOf(series);
             var map = axis.Map;
             var scale = axis.Scale;
-            var reach = (valueLength + Math.Max(clipMargin, LiveRadius)) / map.ScaleV;
             var stacked = IsBarKind(kind) && (series.StackKey is not null);
             seriesViews.Add(new SeriesView(
                 state,
@@ -360,8 +360,6 @@ public sealed partial class MusselChartView
                 map.ValueScale,
                 scale.Minimum,
                 scale.Maximum,
-                scale.Minimum - reach,
-                scale.Maximum + reach,
                 axis.Name,
                 axis.MarkerTransform,
                 axis.Log));
@@ -805,9 +803,10 @@ public sealed partial class MusselChartView
     {
         var axis = xAxis as NumericAxisBase;
         TickGenerator.Numeric(position.Scale, ticks);
+        var exponent = ticks.Exists(CompactNumberFormat.NeedsExponent);
         foreach (var tick in ticks)
         {
-            var text = ChartFormat.AxisValue(tick, position.Scale.Interval, axis?.LabelFormat, axis?.LabelFormatter, culture);
+            var text = ChartFormat.AxisValue(tick, position.Scale.Interval, exponent, axis?.LabelFormat, axis?.LabelFormatter, culture);
             positionTicks.Add(((tick - position.Start) / (position.End - position.Start), text));
         }
     }
@@ -866,9 +865,10 @@ public sealed partial class MusselChartView
             var interval = LogScale.Ticks(axis.Scale, axis.LogBase, length, spacing, axis.Axis?.MaxLabelCount, axis.Ticks, axis.TickValues, axis.MinorTicks);
             if (axis.LabelsVisible)
             {
+                var exponent = axis.TickValues.Exists(CompactNumberFormat.NeedsExponent);
                 foreach (var value in axis.TickValues)
                 {
-                    axis.Texts.Add(FormatAxisValue(axis, value, interval > 0 ? interval : LogScale.LabelStep(value, axis.LogBase)));
+                    axis.Texts.Add(FormatAxisValue(axis, value, interval > 0 ? interval : LogScale.LabelStep(value, axis.LogBase), exponent));
                 }
             }
 
@@ -887,9 +887,10 @@ public sealed partial class MusselChartView
 
         if (axis.LabelsVisible)
         {
+            var exponent = axis.Ticks.Exists(CompactNumberFormat.NeedsExponent);
             foreach (var tick in axis.Ticks)
             {
-                axis.Texts.Add(FormatAxisValue(axis, tick, axis.Scale.Interval));
+                axis.Texts.Add(FormatAxisValue(axis, tick, axis.Scale.Interval, exponent));
             }
         }
     }
@@ -1460,7 +1461,7 @@ public sealed partial class MusselChartView
         return ChartFormat.Pick(options.ValueFormat, options.ValueFormatter, axis.Percent ? null : axis.Axis?.LabelFormat, axis.Percent ? null : axis.Axis?.LabelFormatter);
     }
 
-    private string FormatAxisValue(ValueAxisState axis, double value, double step)
+    private string FormatAxisValue(ValueAxisState axis, double value, double step, bool exponent)
     {
         var settings = axis.Axis;
         if (axis.Percent && (settings?.LabelFormat is null) && (settings?.LabelFormatter is null))
@@ -1468,7 +1469,7 @@ public sealed partial class MusselChartView
             return (value / 100).ToString("P0", culture);
         }
 
-        return ChartFormat.AxisValue(value, step, settings?.LabelFormat, settings?.LabelFormatter, culture);
+        return ChartFormat.AxisValue(value, step, exponent, settings?.LabelFormat, settings?.LabelFormatter, culture);
     }
 
     private static double MeasureSpacing(SeriesState state)

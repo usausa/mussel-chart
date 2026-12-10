@@ -472,7 +472,7 @@ public sealed partial class MusselChartView
         var ownerSequence = 0L;
         if ((kind == ChartSeriesKind.Area) && (stackKey is not null) && (state.Chunks.Count > 0) && (state.Chunks[^1].Last.Owner is { } previousOwner))
         {
-            state.Chunks[^1].RefreshOwnerTangent(GetOwnerTangent(previousOwner, state.Chunks[^1].Last.OwnerSequence, log) * scale);
+            state.Chunks[^1].RefreshOwnerTangent(^1, GetOwnerTangent(previousOwner, state.Chunks[^1].Last.OwnerSequence, log) * scale);
         }
 
         if ((stackKey is not null) && Double.IsFinite(value))
@@ -534,6 +534,23 @@ public sealed partial class MusselChartView
         }
 
         state.Gap = false;
+    }
+
+    private void DropLeftPoints(List<SeriesState> visible, double start)
+    {
+        var limit = xKind == ChartXKind.Number ? start - numberBase : start;
+        foreach (var state in visible)
+        {
+            var dropped = state.DropBefore(limit);
+            for (var i = 0; i < dropped; i++)
+            {
+                var chunk = state.Chunks[i];
+                if (chunk.First.Owner is { } owner)
+                {
+                    chunk.RefreshOwnerTangent(0, GetOwnerTangent(owner, chunk.First.OwnerSequence, IsLogOf(state)) * ValueScaleOf(state));
+                }
+            }
+        }
     }
 
     private static void AppendBar(SeriesState state, string text, long sequence, double x, double bottom, double top, double value, long slot, bool stacked, double origin, double scale, bool log)

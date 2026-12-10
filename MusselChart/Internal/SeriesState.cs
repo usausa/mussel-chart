@@ -77,6 +77,8 @@ internal sealed class SeriesChunk
 
     public int Count => points.Count;
 
+    public ChunkPoint First => points[0];
+
     public ChunkPoint Last => points[^1];
 
     public long LastSequence => points[^1].Sequence;
@@ -131,7 +133,48 @@ internal sealed class SeriesChunk
         Invalidate();
     }
 
-    public bool DropBefore(long sequence)
+    public bool HasDropped(long sequence) =>
+        ((before is { } previous) && (previous.Sequence < sequence)) || (points[0].Sequence < sequence);
+
+    public bool Reaches(long sequence, double limit)
+    {
+        var count = CountBefore(sequence);
+        var shaped = (interpolation == ChartLineInterpolation.Smooth) || (stacked && (points[count].Owner is { } owner) && (owner.Series.Options.Interpolation == ChartLineInterpolation.Smooth));
+        var end = Math.Min(shaped ? count + 1 : count, points.Count - 1);
+        var reach = (before is { } previous) && (previous.Sequence < sequence) ? previous.X : Double.NegativeInfinity;
+        for (var i = 0; i <= end; i++)
+        {
+            if (points[i].X < reach)
+            {
+                return true;
+            }
+
+            reach = points[i].X;
+        }
+
+        return reach > limit;
+    }
+
+    public void DropBefore(long sequence)
+    {
+        var count = CountBefore(sequence);
+        points.RemoveRange(0, count);
+        before = null;
+        continued &= count == 0;
+        Invalidate();
+    }
+
+    public void RefreshOwnerTangent(Index index, double tangent)
+    {
+        var point = points[index];
+        if (!point.OwnerTangent.Equals(tangent))
+        {
+            points[index] = point with { OwnerTangent = tangent };
+            AreaPath = null;
+        }
+    }
+
+    private int CountBefore(long sequence)
     {
         var count = 0;
         while ((count < points.Count) && (points[count].Sequence < sequence))
@@ -139,26 +182,7 @@ internal sealed class SeriesChunk
             count++;
         }
 
-        if ((count == 0) && !((before is { } previous) && (previous.Sequence < sequence)))
-        {
-            return false;
-        }
-
-        points.RemoveRange(0, count);
-        before = null;
-        continued &= count == 0;
-        Invalidate();
-        return true;
-    }
-
-    public void RefreshOwnerTangent(double tangent)
-    {
-        var last = points[^1];
-        if (!last.OwnerTangent.Equals(tangent))
-        {
-            points[^1] = last with { OwnerTangent = tangent };
-            AreaPath = null;
-        }
+        return count;
     }
 
     private void Invalidate()
@@ -324,6 +348,8 @@ internal sealed class SeriesState
 {
     private SeriesOptions? options;
 
+    private long oldestSequence;
+
     public SeriesState(ChartSeries series)
     {
         Series = series;
@@ -461,11 +487,7 @@ internal sealed class SeriesState
         }
 
         Chunks.RemoveRange(0, chunks);
-        var dropped = 0;
-        while ((dropped < Chunks.Count) && Chunks[dropped].DropBefore(minimumSequence))
-        {
-            dropped++;
-        }
+        oldestSequence = minimumSequence;
 
         var bars = 0;
         while ((bars < Bars.Count) && (Bars[bars].Key < minimumSequence))
@@ -494,9 +516,32 @@ internal sealed class SeriesState
 
         Markers.RemoveRange(kept, Markers.Count - kept);
     }
+
+    public int DropBefore(double limit)
+    {
+        var count = 0;
+        var reached = false;
+        while ((count < Chunks.Count) && Chunks[count].HasDropped(oldestSequence))
+        {
+            reached = reached || Chunks[count].Reaches(oldestSequence, limit);
+            count++;
+        }
+
+        if (!reached)
+        {
+            return 0;
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            Chunks[i].DropBefore(oldestSequence);
+        }
+
+        return count;
+    }
 }
 
-internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ValueScale, double RangeLow, double RangeHigh, double ClipLow, double ClipHigh, string? Axis, string MarkerTransform, bool Log)
+internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ValueScale, double RangeLow, double RangeHigh, string? Axis, string MarkerTransform, bool Log)
 {
     public string? Step => State.Series.Options.Interpolation switch
     {
@@ -513,23 +558,53 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
             return (bar.BottomText, bar.HeightText, bar.AnchorText, bar.LowValueText);
         }
 
-        if (!TryGetBarRange(bar, out var bottom, out var top))
+        if (!TryGetStackedRange(bar, out var bottom, out var top))
         {
             return (null, null, null, null);
         }
 
+        var end = bar.Value >= 0 ? top : bottom;
+        if (clipped)
+        {
+            (bottom, top) = Clamp(bottom, top);
+        }
+
         var y = ChartFormat.Position((bottom - ValueBase) * ValueScale);
         var height = ChartFormat.Position((top - bottom) * ValueScale);
-        return clipped && (Kind == ChartSeriesKind.RangeBar) && (bar.LowValueText is null)
-            ? (y, height, ChartFormat.Position((bar.Value - ValueBase) * ValueScale), bar.Bottom.ToString(CultureInfo.InvariantCulture))
-            : (y, height, bar.AnchorText, bar.LowValueText);
+        if (!clipped)
+        {
+            return (y, height, bar.AnchorText, bar.LowValueText);
+        }
+
+        if (Kind == ChartSeriesKind.RangeBar)
+        {
+            return bar.LowValueText is null
+                ? (y, height, ChartFormat.Position((bar.Value - ValueBase) * ValueScale), bar.Bottom.ToString(CultureInfo.InvariantCulture))
+                : (y, height, bar.AnchorText, bar.LowValueText);
+        }
+
+        return (y, height, end.Equals(bar.Value >= 0 ? top : bottom) ? null : ChartFormat.Position((end - ValueBase) * ValueScale), null);
     }
 
     public bool TryGetBarRange(in SeriesBar bar, out double bottom, out double top)
     {
+        if (!TryGetStackedRange(bar, out bottom, out top))
+        {
+            return false;
+        }
+
+        if (IsClipped(bar))
+        {
+            (bottom, top) = Clamp(bottom, top);
+        }
+
+        return true;
+    }
+
+    private bool TryGetStackedRange(in SeriesBar bar, out double bottom, out double top)
+    {
         bottom = Coordinate(bar.Bottom);
         top = Coordinate(bar.Top);
-        var clipped = IsClipped(bar);
         if (StackGap > 0)
         {
             var half = StackGap / 2;
@@ -552,34 +627,17 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
             }
         }
 
-        if (clipped && (bar.Value >= 0))
-        {
-            bottom = Math.Min(Math.Clamp(bottom, RangeLow, ClipHigh), top);
-        }
-        else if (clipped)
-        {
-            top = Math.Max(Math.Clamp(top, ClipLow, RangeHigh), bottom);
-        }
-
         return true;
     }
 
-    private bool IsClipped(in SeriesBar bar)
+    private (double Bottom, double Top) Clamp(double bottom, double top)
     {
-        if (Kind is not (ChartSeriesKind.Bar or ChartSeriesKind.RangeBar))
-        {
-            return false;
-        }
-
-        if (bar.Value >= 0)
-        {
-            var low = Coordinate(bar.Bottom);
-            return (low < RangeLow) || (low > ClipHigh);
-        }
-
-        var high = Coordinate(bar.Top);
-        return (high < ClipLow) || (high > RangeHigh);
+        var low = Math.Min(Math.Max(bottom, RangeLow), top);
+        return (low, Math.Max(Math.Min(top, RangeHigh), low));
     }
+
+    private bool IsClipped(in SeriesBar bar) =>
+        (Kind is ChartSeriesKind.Bar or ChartSeriesKind.RangeBar) && ((Coordinate(bar.Bottom) < RangeLow) || (Coordinate(bar.Top) > RangeHigh));
 
     private double Coordinate(double value) => Log ? LogScale.Coordinate(value) : value;
 }

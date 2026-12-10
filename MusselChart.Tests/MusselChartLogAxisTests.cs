@@ -57,8 +57,28 @@ public sealed class MusselChartLogAxisTests : BunitContext
     [Fact]
     public void LabelsBelowAMillionthTakeAnExponent()
     {
-        Assert.Equal(["1e-16", "1e-12", "1e-8", "0.0001", "1"], AxisTexts(RenderLine([1e-18, 1])));
+        Assert.Equal(["1e-16", "1e-12", "1e-8", "1e-4", "1e0"], AxisTexts(RenderLine([1e-18, 1])));
         Assert.Equal(["0", "1e-16", "2e-16", "3e-16", "4e-16", "5e-16"], AxisTexts(RenderLine([0, 5e-16], scale: ChartScaleDistribution.Linear)));
+    }
+
+    [Fact]
+    public void AllTicksOfAnAxisWithATickBelowAMillionthTakeAnExponent()
+    {
+        Assert.Equal(["0", "2e-7", "4e-7", "6e-7", "8e-7", "1e-6"], AxisTexts(RenderLine([0, 1e-6], scale: ChartScaleDistribution.Linear)));
+        Assert.Equal(["-1e-6", "-5e-7", "0", "5e-7", "1e-6"], AxisTexts(RenderLine([-1e-6, 1e-6], scale: ChartScaleDistribution.Linear)));
+    }
+
+    [Fact]
+    public void TicksOfAnAxisFromAMillionthUpKeepTheirDecimals()
+    {
+        Assert.Equal(["1", "1.0000001", "1.0000002", "1.0000003", "1.0000004", "1.0000005"], AxisTexts(RenderLine([1, 1.0000005], scale: ChartScaleDistribution.Linear)));
+        Assert.Equal(["0.000001", "0.0000015", "0.000002"], AxisTexts(RenderLine([1e-6, 2e-6], axis: static x => x.Add(static p => p.NiceRange, false).Add(static p => p.MaxLabelCount, 3), scale: ChartScaleDistribution.Linear)));
+    }
+
+    [Fact]
+    public void AnAxisWithAFormatKeepsItAcrossAMillionth()
+    {
+        Assert.Equal(["0.0E+000", "2.0E-007", "4.0E-007", "6.0E-007", "8.0E-007", "1.0E-006"], AxisTexts(RenderLine([0, 1e-6], axis: static x => x.Add(static p => p.LabelFormat, "0.0E+000"), scale: ChartScaleDistribution.Linear)));
     }
 
     [Fact]
@@ -91,6 +111,15 @@ public sealed class MusselChartLogAxisTests : BunitContext
         Assert.Equal(["10"], AxisTexts(RenderLine([3.2, 31], axis: static axis => axis.Add(static p => p.NiceRange, false).Add(static p => p.MaxLabelCount, 1))));
         Assert.Equal(["10"], AxisTexts(RenderLine([3.2, 31], axis: static axis => axis.Add(static p => p.NiceRange, false).Add(static p => p.MaxLabelCount, 2))));
         Assert.Equal(["10"], AxisTexts(RenderLine([3.2, 31], axis: static axis => axis.Add(static p => p.NiceRange, false), height: 120)));
+    }
+
+    [Fact]
+    public void ALinearAxisWithOneDivisionHalvesItsStepUntilATickIsInTheRange()
+    {
+        Assert.Equal(["25"], AxisTexts(RenderLine([3.2, 31], axis: static axis => axis.Add(static p => p.NiceRange, false), height: 100, scale: ChartScaleDistribution.Linear)));
+        Assert.Equal(["25"], AxisTexts(RenderLine([3.2, 31], axis: static axis => axis.Add(static p => p.NiceRange, false).Add(static p => p.MaxLabelCount, 2), scale: ChartScaleDistribution.Linear)));
+        Assert.Equal(["25"], AxisTexts(RenderLine([3.2, 31], axis: static axis => axis.Add(static p => p.Minimum, 3.2).Add(static p => p.Maximum, 31).Add(static p => p.MaxLabelCount, 2), scale: ChartScaleDistribution.Linear)));
+        Assert.Equal(["10", "20", "30"], AxisTexts(RenderLine([3.2, 31], axis: static axis => axis.Add(static p => p.NiceRange, false), scale: ChartScaleDistribution.Linear)));
     }
 
     [Fact]

@@ -66,7 +66,7 @@ public sealed class CompactNumberFormatTests
     [InlineData(20.003666666666667, 0.0026666666666666666, "20.004")]
     [InlineData(0.36666666666666664, 0.26666666666666666, "0.37")]
     public void AxisNumbersKeepTheDecimalsOfTheirInterval(double value, double step, string expected) =>
-        Assert.Equal(expected, CompactNumberFormat.Format(value, step, CultureInfo.GetCultureInfo("en-US")));
+        Assert.Equal(expected, CompactNumberFormat.Format(value, step, false, CultureInfo.GetCultureInfo("en-US")));
 
     [Theory]
     [InlineData(1e-18, 1e-18, "1e-18")]
@@ -77,9 +77,47 @@ public sealed class CompactNumberFormatTests
     [InlineData(1.002e-7, 2e-10, "1.002e-7")]
     [InlineData(9.9996e-7, 1e-10, "1e-6")]
     [InlineData(0, 1e-16, "0")]
-    [InlineData(0.000001, 5e-7, "0.000001")]
     public void AxisNumbersBelowAMillionthTakeAnExponentWithTheDecimalsOfTheirInterval(double value, double step, string expected) =>
-        Assert.Equal(expected, CompactNumberFormat.Format(value, step, CultureInfo.GetCultureInfo("en-US")));
+        Assert.Equal(expected, CompactNumberFormat.Format(value, step, false, CultureInfo.GetCultureInfo("en-US")));
+
+    [Theory]
+    [InlineData(0.000001, 5e-7, "1e-6")]
+    [InlineData(0.0000015, 5e-7, "1.5e-6")]
+    [InlineData(-0.000003, 1e-6, "-3e-6")]
+    [InlineData(0.000012, 2e-7, "1.2e-5")]
+    [InlineData(0.001, 0.001, "1e-3")]
+    [InlineData(1, 0.1, "1e0")]
+    [InlineData(0, 2e-7, "0")]
+    public void AxisNumbersOfAnAxisWithATickBelowAMillionthAllTakeAnExponent(double value, double step, string expected) =>
+        Assert.Equal(expected, CompactNumberFormat.Format(value, step, true, CultureInfo.GetCultureInfo("en-US")));
+
+    [Theory]
+    [InlineData(0.000001, 5e-7, "0.000001")]
+    [InlineData(0.0000015, 5e-7, "0.0000015")]
+    [InlineData(1.0000005, 5e-7, "1.0000005")]
+    public void AxisNumbersOfAnAxisWithoutATickBelowAMillionthKeepTheirDecimals(double value, double step, string expected) =>
+        Assert.Equal(expected, CompactNumberFormat.Format(value, step, false, CultureInfo.GetCultureInfo("en-US")));
+
+    [Theory]
+    [InlineData(0.0012345, 0.0011111, "0.00123")]
+    [InlineData(-0.0045678, 0.0011111, "-0.00457")]
+    [InlineData(0.33333333333333331, 0.33333333333333331, "0.333")]
+    [InlineData(0.49875, 0.00125, "0.49875")]
+    [InlineData(20.003666666666667, 0.0026666666666666666, "20.004")]
+    [InlineData(0, 0.0011111, "0")]
+    public void ScaleNumbersBelowOneKeepThreeSignificantDigitsAndTheDecimalsOfTheirStep(double value, double step, string expected) =>
+        Assert.Equal(expected, CompactNumberFormat.FormatScale(value, step, false, CultureInfo.GetCultureInfo("en-US")));
+
+    [Theory]
+    [InlineData(5e-7, true)]
+    [InlineData(-5e-7, true)]
+    [InlineData(1e-18, true)]
+    [InlineData(0.000001, false)]
+    [InlineData(-0.000001, false)]
+    [InlineData(0, false)]
+    [InlineData(Double.NaN, false)]
+    public void ATickBelowAMillionthNeedsAnExponent(double value, bool expected) =>
+        Assert.Equal(expected, CompactNumberFormat.NeedsExponent(value));
 
     [Theory]
     [InlineData(0, 20)]
@@ -99,6 +137,6 @@ public sealed class CompactNumberFormatTests
     {
         var culture = CultureInfo.GetCultureInfo("en-US");
 
-        Assert.Equal(CompactNumberFormat.Format(value, culture), CompactNumberFormat.Format(value, step, culture));
+        Assert.Equal(CompactNumberFormat.Format(value, culture), CompactNumberFormat.Format(value, step, false, culture));
     }
 }

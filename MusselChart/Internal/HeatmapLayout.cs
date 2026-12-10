@@ -677,27 +677,47 @@ internal sealed class HeatmapLayout
     {
         var share = (double)index / (count - 1);
         var value = (Minimum * (1 - share)) + (Maximum * share);
-        return Double.IsInteger(Minimum) && Double.IsInteger(Maximum) ? Math.Floor(value + 0.5) : value;
+        if (Double.IsInteger(Minimum) && Double.IsInteger(Maximum))
+        {
+            return Math.Floor(value + 0.5);
+        }
+
+        return (index > 0) && (index < count - 1) && (Math.Abs(value) <= ((Maximum / 2) - (Minimum / 2)) * NiceScale.Tolerance) ? 0 : value;
     }
 
     private void CreateScaleTexts(int count)
     {
         scaleTexts.Clear();
         var step = GetScaleStep(count);
+        var exponent = NeedsScaleExponent(count);
         for (var i = 0; i < count; i++)
         {
-            scaleTexts.Add(FormatScaleValue(GetScaleValue(i, count), step));
+            scaleTexts.Add(FormatScaleValue(GetScaleValue(i, count), step, exponent));
         }
+    }
+
+    private bool NeedsScaleExponent(int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            if (CompactNumberFormat.NeedsExponent(GetScaleValue(i, count)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private double GetScaleStep(int count) => (Maximum - Minimum) / (count - 1);
 
-    private string FormatScaleValue(double value, double step) => ChartFormat.AxisValue(value, step, options.ValueFormat, options.ValueFormatter, options.Culture);
+    private string FormatScaleValue(double value, double step, bool exponent) => ChartFormat.ScaleValue(value, step, exponent, options.ValueFormat, options.ValueFormatter, options.Culture);
 
     private double MeasureScaleEnds(int count)
     {
         var step = GetScaleStep(count);
-        return Math.Max(ChartText.Measure(FormatScaleValue(Minimum, step), LabelFontSize), ChartText.Measure(FormatScaleValue(Maximum, step), LabelFontSize));
+        var exponent = NeedsScaleExponent(count);
+        return Math.Max(ChartText.Measure(FormatScaleValue(Minimum, step, exponent), LabelFontSize), ChartText.Measure(FormatScaleValue(Maximum, step, exponent), LabelFontSize));
     }
 
     private double MeasureScaleTexts()

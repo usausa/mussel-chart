@@ -436,6 +436,7 @@ internal sealed class RadarLayout
         var half = (LabelHeight / 2) + LevelLabelPadding;
         levelCandidates.Clear();
         levelExtents.Clear();
+        var exponent = ticks.Exists(CompactNumberFormat.NeedsExponent);
         foreach (var value in ticks)
         {
             if ((value <= Scale.Minimum) || (value > Scale.Maximum))
@@ -443,7 +444,7 @@ internal sealed class RadarLayout
                 continue;
             }
 
-            var text = ChartFormat.AxisValue(value, Scale.Interval, options.ValueFormat, options.ValueFormatter, options.Culture);
+            var text = ChartFormat.AxisValue(value, Scale.Interval, exponent, options.ValueFormat, options.ValueFormatter, options.Culture);
             var radius = Radius * GetRatio(value);
             levelCandidates.Add(new RadarLevel(value, text, ChartText.Measure(text, LabelFontSize)));
             levelExtents.Add(new LabelExtent(radius - half, radius + half));

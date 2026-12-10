@@ -186,6 +186,11 @@ test('a range bar shows its ends with the value base, and every bar keeps its do
     assert.deepEqual(barEntry(rect({ x: '1', y: '-210', height: '275' }, { v: '1234567955' }), false, 1234567890, 1), { y: 65, value: 1234567955, center: 1.5 });
 });
 
+test('a bar cut at the end of the value axis puts the dot on its value', () => {
+    assert.deepEqual(barEntry(rect({ x: '1', y: '0', height: '600' }, { v: '700', y: '700' }), false, 0, 1), { y: 700, value: 700, center: 1.5 });
+    assert.deepEqual(barEntry(rect({ x: '1', y: '-600', height: '580' }, { v: '-700', y: '-700' }), false, 0, 1), { y: -700, value: -700, center: 1.5 });
+});
+
 test('a log axis passes the original values of range bars and markers', () => {
     assert.deepEqual(barEntry(rect({ x: '1', y: '-400', height: '402' }, { v: '100', y: '2', low: '0' }), true, 0, 1), { y: 2, value: 100, low: 0, high: 100, center: 1.5 });
     const element = (dataset) => ({ getAttribute: () => null, dataset });

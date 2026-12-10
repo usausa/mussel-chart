@@ -160,11 +160,6 @@ internal static class LogScale
         var high = Math.Pow(10, scale.Maximum);
         var interval = NiceScale.Create(low, high, TickGenerator.GetMaxDivisions(length, spacing, maxLabelCount), false, false).Interval;
         TickGenerator.Numeric(new AxisScale(low, high, interval), values);
-        while ((values.Count == 0) && (high > low) && (interval > high - low))
-        {
-            interval = NiceScale.Step(interval / 2);
-            TickGenerator.Numeric(new AxisScale(low, high, interval), values);
-        }
 
         if ((found > 0) && (values.Count <= found))
         {

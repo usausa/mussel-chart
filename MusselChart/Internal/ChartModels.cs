@@ -151,8 +151,11 @@ internal static class ChartFormat
         return format.Contains('{', StringComparison.Ordinal) ? String.Format(culture, format, value) : value.ToString(format, culture);
     }
 
-    public static string AxisValue(double value, double step, string? format, Func<double, string>? formatter, CultureInfo culture) =>
-        (formatter is null) && String.IsNullOrEmpty(format) ? CompactNumberFormat.Format(value, step, culture) : Value(value, format, formatter, culture);
+    public static string AxisValue(double value, double step, bool exponent, string? format, Func<double, string>? formatter, CultureInfo culture) =>
+        (formatter is null) && String.IsNullOrEmpty(format) ? CompactNumberFormat.Format(value, step, exponent, culture) : Value(value, format, formatter, culture);
+
+    public static string ScaleValue(double value, double step, bool exponent, string? format, Func<double, string>? formatter, CultureInfo culture) =>
+        (formatter is null) && String.IsNullOrEmpty(format) ? CompactNumberFormat.FormatScale(value, step, exponent, culture) : Value(value, format, formatter, culture);
 
     public static (string? Format, Func<double, string>? Formatter) Pick(string? format, Func<double, string>? formatter, string? fallbackFormat, Func<double, string>? fallbackFormatter) =>
         (format is not null) || (formatter is not null) ? (format, formatter) : (fallbackFormat, fallbackFormatter);

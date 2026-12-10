@@ -229,6 +229,54 @@ public sealed class MusselChartKindsTests : BunitContext
     }
 
     [Fact]
+    public void RangeBarsBeyondEitherEndOfAFixedValueAxisStopAtTheEndsAndPassTheirValuesForTheTooltip()
+    {
+        CategoryItem[] items = [new("A", -500, -50), new("B", -80, 40)];
+
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.Culture, CultureInfo.InvariantCulture)
+            .AddChildContent<NumericAxis>(static axis => axis.Add(static p => p.Minimum, -100).Add(static p => p.Maximum, -20))
+            .AddChildContent<RangeBarSeries<CategoryItem>>(series => series
+                .Add(static p => p.Items, items)
+                .Add(static p => p.Category, static x => x.Name)
+                .Add(static p => p.Low, static x => x.Value)
+                .Add(static p => p.High, static x => x.Other)));
+
+        var (valueBase, valueScale) = ValueScale(cut);
+        var bars = cut.FindAll(".mussel-bars rect");
+        Assert.Equal((-100 - valueBase) * valueScale, Number(bars[0], "y"), 3);
+        Assert.Equal((-50 - valueBase) * valueScale, Number(bars[0], "y") + Number(bars[0], "height"), 3);
+        Assert.Equal("-500", bars[0].GetAttribute("data-low"));
+        Assert.Equal((-50 - valueBase) * valueScale, Number(bars[0], "data-y"), 3);
+        Assert.Equal((-80 - valueBase) * valueScale, Number(bars[1], "y"), 3);
+        Assert.Equal((-20 - valueBase) * valueScale, Number(bars[1], "y") + Number(bars[1], "height"), 3);
+        Assert.Equal("-80", bars[1].GetAttribute("data-low"));
+        Assert.Equal((40 - valueBase) * valueScale, Number(bars[1], "data-y"), 3);
+    }
+
+    [Fact]
+    public void BarsBeyondTheValueEndOfAFixedRangeStopAtItAndPassTheirValueEndForTheTooltip()
+    {
+        CategoryItem[] items = [new("A", 700, -700), new("B", 300, -300)];
+
+        var positive = RenderBars(items, static x => x.Value, 20, 600);
+        var (positiveBase, positiveScale) = ValueScale(positive);
+        var up = positive.FindAll(".mussel-bars rect");
+        Assert.Equal((600 - positiveBase) * positiveScale, Number(up[0], "y") + Number(up[0], "height"), 3);
+        Assert.Equal((700 - positiveBase) * positiveScale, Number(up[0], "data-y"), 3);
+        Assert.Equal((300 - positiveBase) * positiveScale, Number(up[1], "y") + Number(up[1], "height"), 3);
+        Assert.Null(up[1].GetAttribute("data-y"));
+
+        var negative = RenderBars(items, static x => x.Other, -600, -20);
+        var (negativeBase, negativeScale) = ValueScale(negative);
+        var down = negative.FindAll(".mussel-bars rect");
+        Assert.Equal((-600 - negativeBase) * negativeScale, Number(down[0], "y"), 3);
+        Assert.Equal((-700 - negativeBase) * negativeScale, Number(down[0], "data-y"), 3);
+        Assert.Equal((-300 - negativeBase) * negativeScale, Number(down[1], "y"), 3);
+        Assert.Null(down[1].GetAttribute("data-y"));
+    }
+
+    [Fact]
     public void BarsCutByAFixedRangeStartAtItsEnd()
     {
         CategoryItem[] items = [new("A", 50, -50), new("B", 500, -500)];

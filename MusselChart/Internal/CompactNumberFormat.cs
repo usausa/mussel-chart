@@ -28,6 +28,12 @@ internal static class CompactNumberFormat
 
     private static readonly string[] StepFormats = CreateStepFormats();
 
+    public static bool NeedsExponent(double value)
+    {
+        var magnitude = Math.Abs(value);
+        return (magnitude > 0) && (magnitude < ExponentThreshold);
+    }
+
     public static string Format(double value, IFormatProvider provider)
     {
         if (!Double.IsFinite(value))
@@ -35,8 +41,7 @@ internal static class CompactNumberFormat
             return value.ToString(provider);
         }
 
-        var magnitude = Math.Abs(value);
-        if ((magnitude > 0) && (magnitude < ExponentThreshold))
+        if (NeedsExponent(value))
         {
             return FormatExponent(value, Double.NaN, provider);
         }
@@ -46,7 +51,15 @@ internal static class CompactNumberFormat
         return suffix is null ? text : String.Concat(text, suffix);
     }
 
-    public static string Format(double value, double step, IFormatProvider provider)
+    public static string Format(double value, double step, bool exponent, IFormatProvider provider) => Format(value, step, exponent, 0, provider);
+
+    public static string FormatScale(double value, double step, bool exponent, IFormatProvider provider)
+    {
+        var magnitude = Math.Abs(value);
+        return Format(value, step, exponent, (magnitude > 0) && (magnitude < 1) ? GetSmallDigits(magnitude) : 0, provider);
+    }
+
+    private static string Format(double value, double step, bool exponent, int minimumDigits, IFormatProvider provider)
     {
         if (!Double.IsFinite(value) || !Double.IsFinite(step) || !(step > 0))
         {
@@ -54,22 +67,22 @@ internal static class CompactNumberFormat
         }
 
         var magnitude = Math.Abs(value);
-        if ((magnitude > 0) && (magnitude < ExponentThreshold))
+        if ((magnitude > 0) && (exponent || (magnitude < ExponentThreshold)))
         {
             return FormatExponent(value, step, provider);
         }
 
-        var (number, format, suffix) = Resolve(value, step);
+        var (number, format, suffix) = Resolve(value, step, minimumDigits);
         var text = number.ToString(format, provider);
         return suffix is null ? text : String.Concat(text, suffix);
     }
 
-    private static (double Number, string Format, string? Suffix) Resolve(double value, double step)
+    private static (double Number, string Format, string? Suffix) Resolve(double value, double step, int minimumDigits)
     {
         var magnitude = Math.Abs(value);
         if (magnitude < CompactThreshold)
         {
-            var digits = Math.Max(PlainDigits, GetDigits(step));
+            var digits = Math.Max(Math.Max(PlainDigits, minimumDigits), GetDigits(step));
             var plain = Round(magnitude, digits);
             return ((value < 0) && (plain > 0) ? -plain : plain, StepFormats[digits], null);
         }
@@ -116,6 +129,8 @@ internal static class CompactNumberFormat
         return Math.Clamp(lead, 0, MaxStepDigits);
     }
 
+    private static int GetSmallDigits(double magnitude) => SmallSignificantDigits - 1 - (int)Math.Floor(Math.Log10(magnitude));
+
     private static string[] CreateStepFormats()
     {
         var formats = new string[MaxStepDigits + 1];
@@ -131,8 +146,20 @@ internal static class CompactNumberFormat
     {
         var text = Math.Abs(value).ToString("R", CultureInfo.InvariantCulture);
         var mark = text.IndexOf('E', StringComparison.Ordinal);
-        var mantissa = Decimal.Parse(text.AsSpan(0, mark), NumberStyles.Float, CultureInfo.InvariantCulture);
-        var exponent = Int32.Parse(text.AsSpan(mark + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        var mantissa = Decimal.Parse(mark < 0 ? text : text.AsSpan(0, mark), NumberStyles.Float, CultureInfo.InvariantCulture);
+        var exponent = mark < 0 ? 0 : Int32.Parse(text.AsSpan(mark + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        while (mantissa >= 10)
+        {
+            mantissa /= 10;
+            exponent++;
+        }
+
+        while (mantissa < 1)
+        {
+            mantissa *= 10;
+            exponent--;
+        }
+
         var digits = step > 0 ? Math.Max(ExponentDigits, GetDigits(step / Math.Pow(10, exponent))) : ExponentDigits;
         mantissa = Math.Round(mantissa, digits, MidpointRounding.AwayFromZero);
         if (mantissa >= 10)
@@ -155,7 +182,7 @@ internal static class CompactNumberFormat
 
         if (magnitude < 1)
         {
-            var digits = SmallSignificantDigits - 1 - (int)Math.Floor(Math.Log10(magnitude));
+            var digits = GetSmallDigits(magnitude);
             var small = Round(magnitude, digits);
             return (value < 0 ? -small : small, StepFormats[digits], null);
         }

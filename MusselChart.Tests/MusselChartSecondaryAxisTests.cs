@@ -46,6 +46,23 @@ public sealed class MusselChartSecondaryAxisTests : BunitContext
     }
 
     [Fact]
+    public void FixedEndsOfTheSecondAxisAcrossZeroOnAThirdStepKeepPlainLabels()
+    {
+        Sample[] items = [new(Start, 0, -1), new(Start.AddSeconds(1), 90, 2)];
+
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .Add(static p => p.Culture, CultureInfo.GetCultureInfo("en-US"))
+            .AddChildContent<NumericAxis>(static axis => axis.Add(static p => p.Minimum, 0).Add(static p => p.Maximum, 90).Add(static p => p.MaxLabelCount, 10))
+            .AddChildContent<SecondaryNumericAxis>(static axis => axis.Add(static p => p.Minimum, -1).Add(static p => p.Maximum, 2))
+            .AddChildContent<LineSeries<Sample>>(series => Line(series, items, static x => x.Value, ChartAxisTarget.Primary))
+            .AddChildContent<LineSeries<Sample>>(series => Line(series, items, static x => x.Other, ChartAxisTarget.Secondary)));
+
+        Assert.Equal(["0", "10", "20", "30", "40", "50", "60", "70", "80", "90"], PrimaryLabels(cut).Select(static x => x.TextContent));
+        Assert.Equal(["-1", "-0.67", "-0.33", "0", "0.33", "0.67", "1", "1.33", "1.67", "2"], SecondaryLabels(cut).Select(static x => x.TextContent));
+    }
+
+    [Fact]
     public void EachAxisIncludesZeroOnlyForItsOwnBarsAndAreas()
     {
         Sample[] items = [new(Start, 50, 5), new(Start.AddSeconds(1), 60, 10)];

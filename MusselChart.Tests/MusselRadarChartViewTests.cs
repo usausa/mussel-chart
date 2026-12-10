@@ -300,6 +300,17 @@ public sealed class MusselRadarChartViewTests : BunitContext
     }
 
     [Fact]
+    public void LevelsOfARangeWithALevelBelowAMillionthAllTakeAnExponent()
+    {
+        var layout = new RadarLayout();
+        List<List<RadarPoint>> series = [[new RadarPoint("A", 1e-6), new RadarPoint("B", 5e-7), new RadarPoint("C", 2e-7)]];
+
+        layout.Update(400, 400, new RadarLayoutOptions { Minimum = 0, Maximum = 1e-6, LevelCount = 5, Culture = CultureInfo.InvariantCulture }, series, [true], 5);
+
+        Assert.Equal(["2e-7", "4e-7", "6e-7", "8e-7", "1e-6"], layout.Levels.Select(static x => x.Text));
+    }
+
+    [Fact]
     public void LevelsAreLabeledExceptAtTheCenter()
     {
         var cut = Render<MusselRadarChartView>(parameters => parameters

@@ -109,6 +109,79 @@ public sealed class MusselChartViewTests : BunitContext
         Assert.Equal(CurveHeights(fresh), CurveHeights(cut));
     }
 
+    [Theory]
+    [InlineData(ChartLineInterpolation.Linear)]
+    [InlineData(ChartLineInterpolation.Smooth)]
+    public void AFullBufferKeepsTheFirstChunkWhileThePointsItDroppedAreBeforeTheWindow(ChartLineInterpolation interpolation)
+    {
+        var buffer = new ChartRingBuffer<Sample>(100);
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .AddChildContent<DateTimeAxis>(static axis => axis.Add(static p => p.WindowSize, TimeSpan.FromSeconds(30)))
+            .AddChildContent<LineSeries<Sample>>(series => series
+                .Add(static p => p.Items, buffer)
+                .Add(static p => p.X, static x => x.Time)
+                .Add(static p => p.Y, static x => x.Value)
+                .Add(static p => p.Interpolation, interpolation)
+                .Add(static p => p.ShowMarkers, ChartVisibilityMode.Always)));
+        for (var i = 0; i < 150; i++)
+        {
+            buffer.Push(new Sample(Start.AddSeconds(i), i % 7));
+            cut.Render();
+        }
+
+        var line = cut.FindAll(".mussel-stroke path")[0].GetAttribute("d");
+        var last = cut.FindAll(".mussel-stroke path")[^1].GetAttribute("d");
+        var markers = cut.FindAll(".mussel-point-markers path")[0].GetAttribute("d");
+
+        buffer.Push(new Sample(Start.AddSeconds(150), 3));
+        cut.Render();
+
+        var lines = cut.FindAll(".mussel-stroke path");
+        Assert.Equal(4, lines.Count);
+        Assert.Equal(line, lines[0].GetAttribute("d"));
+        Assert.Equal(markers, cut.FindAll(".mussel-point-markers path")[0].GetAttribute("d"));
+        Assert.NotEqual(last, lines[^1].GetAttribute("d"));
+    }
+
+    [Fact]
+    public void MarkersOfAStreamedLineStayOnePerPointAfterTheCopyThatStartsAChunkLeaves()
+    {
+        var buffer = new ChartRingBuffer<Sample>(40);
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .AddChildContent<DateTimeAxis>(static axis => axis.Add(static p => p.WindowSize, TimeSpan.FromSeconds(120)))
+            .AddChildContent<LineSeries<Sample>>(series => series
+                .Add(static p => p.Items, buffer)
+                .Add(static p => p.X, static x => x.Time)
+                .Add(static p => p.Y, static x => x.Value)
+                .Add(static p => p.ShowMarkers, ChartVisibilityMode.Always)));
+        for (var i = 0; i < 80; i++)
+        {
+            buffer.Push(new Sample(Start.AddSeconds(i), i % 7));
+            cut.Render();
+        }
+
+        var markers = cut.FindAll(".mussel-point-markers path").SelectMany(static x => x.GetAttribute("d")!.Split('M', StringSplitOptions.RemoveEmptyEntries)).Select(static x => Double.Parse(x.Split(',')[0], CultureInfo.InvariantCulture)).ToList();
+        Assert.Equal(Enumerable.Range(40, 40).Select(static x => (double)x), markers);
+    }
+
+    [Fact]
+    public void SmoothStackedAreasStreamedThroughTheBufferMeetAsInAFreshChart()
+    {
+        var buffer = new ChartRingBuffer<Sample>(40);
+        var cut = RenderSmoothStack(buffer);
+        for (var i = 0; i < 75; i++)
+        {
+            buffer.Push(new Sample(Start.AddSeconds(i), (i * 3) % 7, (i % 5) + 1));
+            cut.Render();
+        }
+
+        var fresh = RenderSmoothStack(buffer);
+
+        Assert.Equal(LowerEdge(fresh), LowerEdge(cut));
+    }
+
     [Fact]
     public void StacksAreasOfSameGroup()
     {
@@ -1094,6 +1167,21 @@ public sealed class MusselChartViewTests : BunitContext
     }
 
     [Fact]
+    public void LabelsOfANumericXAxisWithATickBelowAMillionthAllTakeAnExponent()
+    {
+        PointItem[] points = [new(0, 1), new(1e-6, 2)];
+
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.Culture, CultureInfo.GetCultureInfo("en-US"))
+            .AddChildContent<ScatterSeries<PointItem>>(series => series
+                .Add(static p => p.Items, points)
+                .Add(static p => p.XValue, static x => x.X)
+                .Add(static p => p.Y, static x => x.Y)));
+
+        Assert.Equal(["0", "2e-7", "4e-7", "6e-7", "8e-7", "1e-6"], cut.FindAll(".mussel-axis text[text-anchor='middle']").Select(static x => x.TextContent));
+    }
+
+    [Fact]
     public void LargeValuesAreWrittenFromTheirBase()
     {
         Sample[] items = [new(Start, 1234567890), new(Start.AddSeconds(1), 1234567891), new(Start.AddSeconds(2), 1234567955)];
@@ -1704,6 +1792,39 @@ public sealed class MusselChartViewTests : BunitContext
 
     private static List<string> CurveHeights(IRenderedComponent<MusselChartView> cut) =>
         [.. cut.FindAll(".mussel-stroke path").SelectMany(static x => x.GetAttribute("d")!.Split(" C").Skip(1)).SelectMany(static x => x.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Select(static x => x.Split(',')[1])];
+
+    private static List<string> LowerEdge(IRenderedComponent<MusselChartView> cut)
+    {
+        var curves = new SortedDictionary<double, string>();
+        foreach (var path in cut.FindAll(".mussel-series")[1].QuerySelectorAll(".mussel-fill path"))
+        {
+            foreach (var curve in path.GetAttribute("d")!.Split(" L")[1].Split(" C").Skip(1))
+            {
+                var points = curve.TrimEnd('Z').Split(' ');
+                curves[Double.Parse(points[2].Split(',')[0], CultureInfo.InvariantCulture)] = String.Join(' ', points.Select(static x => x.Split(',')[1]));
+            }
+        }
+
+        var first = curves.Keys.First();
+        return [.. curves.Select(x => String.Create(CultureInfo.InvariantCulture, $"{x.Key - first} {x.Value}"))];
+    }
+
+    private IRenderedComponent<MusselChartView> RenderSmoothStack(ChartRingBuffer<Sample> buffer) =>
+        Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .AddChildContent<DateTimeAxis>(static axis => axis.Add(static p => p.WindowSize, TimeSpan.FromSeconds(120)))
+            .AddChildContent<AreaSeries<Sample>>(series => series
+                .Add(static p => p.Items, buffer)
+                .Add(static p => p.X, static x => x.Time)
+                .Add(static p => p.Y, static x => x.Value)
+                .Add(static p => p.StackGroup, "total")
+                .Add(static p => p.Interpolation, ChartLineInterpolation.Smooth))
+            .AddChildContent<AreaSeries<Sample>>(series => series
+                .Add(static p => p.Items, buffer)
+                .Add(static p => p.X, static x => x.Time)
+                .Add(static p => p.Y, static x => x.Other)
+                .Add(static p => p.StackGroup, "total")
+                .Add(static p => p.Interpolation, ChartLineInterpolation.Smooth)));
 
     private IRenderedComponent<MusselChartView> RenderSmooth(ChartRingBuffer<Sample> buffer) =>
         Render<MusselChartView>(parameters => parameters
