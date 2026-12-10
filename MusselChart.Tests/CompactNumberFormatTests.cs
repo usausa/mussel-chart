@@ -69,6 +69,19 @@ public sealed class CompactNumberFormatTests
         Assert.Equal(expected, CompactNumberFormat.Format(value, step, CultureInfo.GetCultureInfo("en-US")));
 
     [Theory]
+    [InlineData(1e-18, 1e-18, "1e-18")]
+    [InlineData(1e-16, 1e-16, "1e-16")]
+    [InlineData(-5e-16, 1e-16, "-5e-16")]
+    [InlineData(2e-7, 2e-7, "2e-7")]
+    [InlineData(1.23456e-7, 1.23456e-7, "1.23e-7")]
+    [InlineData(1.002e-7, 2e-10, "1.002e-7")]
+    [InlineData(9.9996e-7, 1e-10, "1e-6")]
+    [InlineData(0, 1e-16, "0")]
+    [InlineData(0.000001, 5e-7, "0.000001")]
+    public void AxisNumbersBelowAMillionthTakeAnExponentWithTheDecimalsOfTheirInterval(double value, double step, string expected) =>
+        Assert.Equal(expected, CompactNumberFormat.Format(value, step, CultureInfo.GetCultureInfo("en-US")));
+
+    [Theory]
     [InlineData(0, 20)]
     [InlineData(20, 20)]
     [InlineData(-25, 25)]

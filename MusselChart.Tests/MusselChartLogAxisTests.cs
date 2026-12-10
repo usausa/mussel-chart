@@ -55,6 +55,13 @@ public sealed class MusselChartLogAxisTests : BunitContext
     }
 
     [Fact]
+    public void LabelsBelowAMillionthTakeAnExponent()
+    {
+        Assert.Equal(["1e-16", "1e-12", "1e-8", "0.0001", "1"], AxisTexts(RenderLine([1e-18, 1])));
+        Assert.Equal(["0", "1e-16", "2e-16", "3e-16", "4e-16", "5e-16"], AxisTexts(RenderLine([0, 5e-16], scale: ChartScaleDistribution.Linear)));
+    }
+
+    [Fact]
     public void FaintGridLinesFillTheOtherMultiplesOfEachDecade()
     {
         var cut = RenderLine([0.002, 8], height: 600);
@@ -78,6 +85,15 @@ public sealed class MusselChartLogAxisTests : BunitContext
     }
 
     [Fact]
+    public void ANarrowRangeWithOnePowerKeepsItWhenTheLinearTicksAreNoMore()
+    {
+        Assert.Equal(["10"], AxisTexts(RenderLine([3.2, 31], axis: static axis => axis.Add(static p => p.NiceRange, false), height: 100)));
+        Assert.Equal(["10"], AxisTexts(RenderLine([3.2, 31], axis: static axis => axis.Add(static p => p.NiceRange, false).Add(static p => p.MaxLabelCount, 1))));
+        Assert.Equal(["10"], AxisTexts(RenderLine([3.2, 31], axis: static axis => axis.Add(static p => p.NiceRange, false).Add(static p => p.MaxLabelCount, 2))));
+        Assert.Equal(["10"], AxisTexts(RenderLine([3.2, 31], axis: static axis => axis.Add(static p => p.NiceRange, false), height: 120)));
+    }
+
+    [Fact]
     public void TheMaximumLabelCountLimitsTheLabels()
     {
         var cut = RenderLine([0.001, 1000], axis: static axis => axis.Add(static p => p.MaxLabelCount, 4));
@@ -92,6 +108,14 @@ public sealed class MusselChartLogAxisTests : BunitContext
 
         Assert.Equal(["1", "2", "4", "8"], AxisTexts(cut));
         Assert.Empty(cut.FindAll(".mussel-grid line.mussel-minor"));
+    }
+
+    [Fact]
+    public void BinaryLabelsBelowOneKeepThreeSignificantDigits()
+    {
+        var cut = RenderLine([1d / 256, 1], axis: static axis => axis.Add(static p => p.LogBase, 2), height: 600);
+
+        Assert.Equal(["0.00391", "0.00781", "0.0156", "0.0313", "0.0625", "0.125", "0.25", "0.5", "1"], AxisTexts(cut));
     }
 
     [Fact]
@@ -154,20 +178,37 @@ public sealed class MusselChartLogAxisTests : BunitContext
     }
 
     [Fact]
-    public void BarsStartBelowTheBottomOfTheAxis()
+    public void BarsStartAtTheBottomOfTheAxis()
     {
         var cut = Render<MusselChartView>(parameters => parameters
             .AddChildContent<NumericAxis>(static axis => axis.Add(static p => p.ScaleDistribution, ChartScaleDistribution.Log))
-            .AddChildContent<BarSeries<CategoryItem>>(series => series.Add(static p => p.Items, [new("A", 10), new("B", 1000), new("C", 0)]).Add(static p => p.Category, static x => x.Name).Add(static p => p.Y, static x => x.Value)));
+            .AddChildContent<BarSeries<CategoryItem>>(series => series.Add(static p => p.Items, [new("A", 5), new("B", 500), new("C", 0)]).Add(static p => p.Category, static x => x.Name).Add(static p => p.Y, static x => x.Value))
+            .AddChildContent<LineSeries<CategoryItem>>(series => series.Add(static p => p.Items, [new("A", 50), new("B", 50), new("C", 50)]).Add(static p => p.Category, static x => x.Name).Add(static p => p.Y, static x => x.Value).Add(static p => p.ShowMarkers, ChartVisibilityMode.Always).Add(static p => p.MarkerShape, ChartMarkerShape.Diamond)));
 
         var bars = cut.FindAll(".mussel-bars rect").ToList();
         Assert.Equal(3, bars.Count);
-        Assert.All(bars, bar => Assert.True(Number(bar, "y") < 1));
-        Assert.All(bars[..2], bar => Assert.True(Number(bar, "y") > -5));
-        Assert.Equal(1, Number(bars[0], "y") + Number(bars[0], "height"), 6);
-        Assert.Equal(3, Number(bars[1], "y") + Number(bars[1], "height"), 6);
-        Assert.Equal("1000", bars[1].GetAttribute("data-v"));
+        Assert.Equal("0", bars[0].GetAttribute("y"));
+        Assert.Equal(Math.Log10(5), Number(bars[0], "height"), 6);
+        Assert.Equal("0", bars[1].GetAttribute("y"));
+        Assert.Equal(Math.Log10(500), Number(bars[1], "height"), 6);
+        Assert.Equal("0", bars[2].GetAttribute("height"));
+        Assert.Equal("500", bars[1].GetAttribute("data-v"));
         Assert.Null(bars[0].GetAttribute("data-low"));
+    }
+
+    [Fact]
+    public void RangeBarsWithALowAtOrBelowZeroStartAtTheBottomOfTheAxis()
+    {
+        var cut = Render<MusselChartView>(parameters => parameters
+            .AddChildContent<NumericAxis>(static axis => axis.Add(static p => p.ScaleDistribution, ChartScaleDistribution.Log))
+            .AddChildContent<RangeBarSeries<CategoryItem>>(series => series.Add(static p => p.Items, [new("A", 0, 100), new("B", 10, 1000), new("C", -5, 20)]).Add(static p => p.Category, static x => x.Name).Add(static p => p.Low, static x => x.Value).Add(static p => p.High, static x => x.Other)));
+
+        var bars = cut.FindAll(".mussel-bars rect").ToList();
+        Assert.Equal(["1", "1", "1"], bars.Select(static x => x.GetAttribute("y")));
+        Assert.Equal(1, Number(bars[0], "height"), 6);
+        Assert.Equal(2, Number(bars[1], "height"), 6);
+        Assert.Equal(Math.Log10(20) - 1, Number(bars[2], "height"), 6);
+        Assert.Equal(["0", "10", "-5"], bars.Select(static x => x.GetAttribute("data-low")));
     }
 
     [Fact]
@@ -280,6 +321,21 @@ public sealed class MusselChartLogAxisTests : BunitContext
 
         Assert.Equal(["100", "2"], cut.FindAll(".mussel-data-label").Select(static x => x.TextContent).Order(StringComparer.Ordinal));
         Assert.Equal(["translate:1px 0.301029996px", "translate:2px 2px"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("style")));
+    }
+
+    [Fact]
+    public void TheLastDataLabelIsLeftOutWhenTheLastValueIsAtOrBelowZero()
+    {
+        Assert.Empty(RenderLine([5, 10, 0], chart: static p => p.Add(static x => x.DataLabelsMode, ChartDataLabelsMode.Last), live: true).FindAll(".mussel-data-label"));
+        Assert.Equal(["20"], RenderLine([5, 10, 20], chart: static p => p.Add(static x => x.DataLabelsMode, ChartDataLabelsMode.Last)).FindAll(".mussel-data-label").Select(static x => x.TextContent));
+        Assert.Equal(["10", "5"], RenderLine([5, 10, 0], chart: static p => p.Add(static x => x.DataLabelsMode, ChartDataLabelsMode.All)).FindAll(".mussel-data-label").Select(static x => x.TextContent).Order(StringComparer.Ordinal));
+
+        var bars = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.Culture, CultureInfo.InvariantCulture)
+            .Add(static p => p.DataLabelsMode, ChartDataLabelsMode.Last)
+            .AddChildContent<NumericAxis>(static axis => axis.Add(static p => p.ScaleDistribution, ChartScaleDistribution.Log))
+            .AddChildContent<BarSeries<CategoryItem>>(series => series.Add(static p => p.Items, [new("A", 50), new("B", 20), new("C", 0)]).Add(static p => p.Category, static x => x.Name).Add(static p => p.Y, static x => x.Value)));
+        Assert.Empty(bars.FindAll(".mussel-data-label"));
     }
 
     [Fact]

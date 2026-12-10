@@ -122,10 +122,41 @@ public sealed class LogScaleTests
     }
 
     [Theory]
+    [InlineData(60, null, new[] { 10d }, 0)]
+    [InlineData(80, null, new[] { 10d }, 0)]
+    [InlineData(600, 1, new[] { 10d }, 0)]
+    [InlineData(600, 2, new[] { 10d }, 0)]
+    [InlineData(120, null, new[] { 10d, 20d, 30d }, 10)]
+    public void ANarrowRangeTakesLinearTicksOnlyWhenTheyAreMoreThanItsPowers(double length, int? count, double[] expected, double interval)
+    {
+        List<double> ticks = [];
+        List<double> values = [];
+        List<double> minor = [];
+
+        Assert.Equal(interval, LogScale.Ticks(new AxisScale(Math.Log10(3.2), Math.Log10(31), 1), 10, length, 40, count, ticks, values, minor), 12);
+        Assert.Equal(expected, values, static (x, y) => Math.Abs(x - y) < 1e-12);
+        Assert.Equal(values.Select(static x => Math.Log10(x)), ticks, static (x, y) => Math.Abs(x - y) < 1e-12);
+    }
+
+    [Fact]
+    public void LinearTicksThatMissTheRangeTakeAFinerInterval()
+    {
+        List<double> ticks = [];
+        List<double> values = [];
+        List<double> minor = [];
+
+        Assert.Equal(0.5, LogScale.Ticks(new AxisScale(Math.Log10(2.1), Math.Log10(2.9), 1), 10, 40, 40, null, ticks, values, minor), 12);
+        Assert.Equal([2.5], values, static (x, y) => Math.Abs(x - y) < 1e-12);
+        Assert.Equal(Math.Log10(2.5), Assert.Single(ticks), 12);
+    }
+
+    [Theory]
     [InlineData(0.02, 10, 0.01)]
     [InlineData(1000, 10, 1000)]
     [InlineData(50000, 10, 10000)]
-    [InlineData(0.125, 2, 0.125)]
+    [InlineData(0.125, 2, 0.001)]
+    [InlineData(0.015625, 2, 0.0001)]
+    [InlineData(1024, 2, 10)]
     public void ALabelIsWrittenWithTheDigitsOfItsOwnDecade(double value, int logBase, double expected) =>
         Assert.Equal(expected, LogScale.LabelStep(value, logBase));
 

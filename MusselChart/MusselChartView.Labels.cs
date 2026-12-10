@@ -102,12 +102,19 @@ public sealed partial class MusselChartView
         var state = view.State;
         var share = (stackMode == ChartStackMode.Percent) && (state.Series.StackKey is not null);
         var start = labelItems.Count;
+        var dropped = false;
         if (IsBarKind(view.Kind))
         {
             var range = view.Kind == ChartSeriesKind.RangeBar;
             foreach (var bar in state.Bars)
             {
-                if ((bar.X >= position.Start) && (bar.X <= position.End) && (!view.Log || (bar.Top > 0)) && view.TryGetBarRange(bar, out var low, out var high))
+                if ((bar.X < position.Start) || (bar.X > position.End))
+                {
+                    continue;
+                }
+
+                dropped = view.Log && !(bar.Top > 0);
+                if (!dropped && view.TryGetBarRange(bar, out var low, out var high))
                 {
                     var value = share ? Math.Sign(bar.Value) * (bar.Top - bar.Bottom) : bar.Value;
                     labelItems.Add(new LabelItem(bar.Key, bar.X + state.BarOffset, low, high, value, range ? bar.Bottom : value));
@@ -118,7 +125,13 @@ public sealed partial class MusselChartView
         {
             foreach (var point in state.Points)
             {
-                if (Double.IsFinite(point.Value) && (point.X >= position.Start) && (point.X <= position.End) && (!view.Log || (point.Top > 0)))
+                if (!Double.IsFinite(point.Value) || (point.X < position.Start) || (point.X > position.End))
+                {
+                    continue;
+                }
+
+                dropped = view.Log && !(point.Top > 0);
+                if (!dropped)
                 {
                     var value = share ? point.Top - point.Bottom : point.Value;
                     var top = view.Log ? Math.Log10(point.Top) : point.Top;
@@ -143,7 +156,7 @@ public sealed partial class MusselChartView
             }
         }
 
-        return new LabelSeries(view, share, start, end, end > start ? end - 1 : -1, maximum, minimum);
+        return new LabelSeries(view, share, start, end, (end > start) && !dropped ? end - 1 : -1, maximum, minimum);
     }
 
     private void PlaceDataLabel(in LabelSeries series, int index, in LabelBox plot)

@@ -205,9 +205,9 @@ public sealed class MusselChartKindsTests : BunitContext
     }
 
     [Fact]
-    public void RangeBarsOnAFixedValueAxisAreNotCut()
+    public void RangeBarsOnAFixedValueAxisStartAtItsEndAndPassTheirLowForTheTooltip()
     {
-        CategoryItem[] items = [new("A", -1000, 150)];
+        CategoryItem[] items = [new("A", -1000, 150), new("B", 120, 180)];
 
         var cut = Render<MusselChartView>(parameters => parameters
             .Add(static p => p.Culture, CultureInfo.InvariantCulture)
@@ -218,8 +218,28 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.Low, static x => x.Value)
                 .Add(static p => p.High, static x => x.Other)));
 
-        var valueBase = Double.Parse(cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base")!, CultureInfo.InvariantCulture);
-        Assert.Equal(-1000 - valueBase, Double.Parse(cut.Find(".mussel-bars rect").GetAttribute("y")!, CultureInfo.InvariantCulture), 3);
+        var (valueBase, valueScale) = ValueScale(cut);
+        var bars = cut.FindAll(".mussel-bars rect");
+        Assert.Equal((100 - valueBase) * valueScale, Number(bars[0], "y"), 3);
+        Assert.Equal((150 - valueBase) * valueScale, Number(bars[0], "y") + Number(bars[0], "height"), 3);
+        Assert.Equal("-1000", bars[0].GetAttribute("data-low"));
+        Assert.Equal((150 - valueBase) * valueScale, Number(bars[0], "data-y"), 3);
+        Assert.Null(bars[1].GetAttribute("data-low"));
+        Assert.Null(bars[1].GetAttribute("data-y"));
+    }
+
+    [Fact]
+    public void BarsCutByAFixedRangeStartAtItsEnd()
+    {
+        CategoryItem[] items = [new("A", 50, -50), new("B", 500, -500)];
+
+        var positive = RenderBars(items, static x => x.Value, 20, 600);
+        var (positiveBase, positiveScale) = ValueScale(positive);
+        Assert.All(positive.FindAll(".mussel-bars rect"), bar => Assert.Equal((20 - positiveBase) * positiveScale, Number(bar, "y"), 3));
+
+        var negative = RenderBars(items, static x => x.Other, -600, -20);
+        var (negativeBase, negativeScale) = ValueScale(negative);
+        Assert.All(negative.FindAll(".mussel-bars rect"), bar => Assert.Equal((-20 - negativeBase) * negativeScale, Number(bar, "y") + Number(bar, "height"), 3));
     }
 
     [Fact]
@@ -589,6 +609,24 @@ public sealed class MusselChartKindsTests : BunitContext
         var line = cut.Find(".mussel-threshold");
         Assert.Equal(line.GetAttribute("x1"), line.GetAttribute("x2"));
     }
+
+    private static (double Base, double Scale) ValueScale(IRenderedComponent<MusselChartView> cut)
+    {
+        var svg = cut.Find("svg.mussel-chart-svg");
+        var scale = svg.GetAttribute("data-value-scale");
+        return (Double.Parse(svg.GetAttribute("data-value-base")!, CultureInfo.InvariantCulture), scale is null ? 1 : Double.Parse(scale, CultureInfo.InvariantCulture));
+    }
+
+    private static double Number(AngleSharp.Dom.IElement element, string name) => Double.Parse(element.GetAttribute(name)!, CultureInfo.InvariantCulture);
+
+    private IRenderedComponent<MusselChartView> RenderBars(CategoryItem[] items, Func<CategoryItem, double> value, double minimum, double maximum) =>
+        Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.Culture, CultureInfo.InvariantCulture)
+            .AddChildContent<NumericAxis>(axis => axis.Add(static p => p.Minimum, minimum).Add(static p => p.Maximum, maximum))
+            .AddChildContent<BarSeries<CategoryItem>>(series => series
+                .Add(static p => p.Items, items)
+                .Add(static p => p.Category, static x => x.Name)
+                .Add(static p => p.Y, value)));
 
     private IRenderedComponent<MusselChartView> RenderScatterWithXEnds(double? minimum, double? maximum) =>
         Render<MusselChartView>(parameters => parameters

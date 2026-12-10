@@ -213,6 +213,30 @@ public sealed class MusselChartAnnotationTests : BunitContext
         Assert.Equal("1", cut.Find(".mussel-annotations .mussel-annotation-line").GetAttribute("x1"));
     }
 
+    [Fact]
+    public void ACategoryAxisWithoutCategoriesDrawsNoPositionAnnotations()
+    {
+        var annotations = new ChartAnnotation[] { new ChartReferenceLine { Axis = ChartAnnotationAxis.X, Value = 0, Label = "Zero" }, new ChartReferenceBand { Axis = ChartAnnotationAxis.X, Start = -0.5, End = 0.5, Label = "Around" } };
+
+        var empty = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.Annotations, annotations)
+            .AddChildContent<CategoryAxis>()
+            .AddChildContent<LineSeries<CategoryItem>>(static series => series.Add(static p => p.Items, []).Add(static p => p.Category, static x => x.Name).Add(static p => p.Y, static x => x.Value)));
+        var none = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.Annotations, annotations)
+            .AddChildContent<CategoryAxis>());
+
+        Assert.Empty(empty.FindAll(".mussel-annotations"));
+        Assert.Single(empty.FindAll("clipPath"));
+        Assert.Empty(none.FindAll(".mussel-annotations"));
+
+        var one = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.Annotations, annotations)
+            .AddChildContent<CategoryAxis>()
+            .AddChildContent<LineSeries<CategoryItem>>(static series => series.Add(static p => p.Items, [new("A", 1)]).Add(static p => p.Category, static x => x.Name).Add(static p => p.Y, static x => x.Value)));
+        Assert.Equal(["Around", "Zero"], one.FindAll(".mussel-annotations .mussel-annotation-label").Select(static x => x.TextContent).Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     [InlineData(2, false)]
     [InlineData(4, true)]
@@ -292,6 +316,20 @@ public sealed class MusselChartAnnotationTests : BunitContext
         Assert.Equal(grid[0].GetAttribute("x1"), rect.GetAttribute("x"));
         Assert.Equal(Number(grid[0], "x2") - Number(grid[0], "x1"), Number(rect, "width"), 1);
         Assert.Equal($"url(#{clips[1].GetAttribute("id")})", cut.Find(".mussel-annotations").ParentElement!.GetAttribute("clip-path"));
+    }
+
+    [Fact]
+    public void LineLabelsRunPastThePlotEdgesWhileLinesAndBandsAreCut()
+    {
+        var cut = RenderWindow(Samples(10), [new ChartReferenceLine { Axis = ChartAnnotationAxis.X, Time = Start.AddSeconds(9), Label = "Deploy" }, new ChartReferenceBand { Axis = ChartAnnotationAxis.X, StartTime = Start.AddSeconds(6), EndTime = Start.AddSeconds(7), Label = "Window" }]);
+
+        var labels = cut.FindAll(".mussel-annotation-label");
+        Assert.Equal(["Deploy", "Window"], labels.Select(static x => x.TextContent).Order(StringComparer.Ordinal));
+        Assert.All(labels, static x => Assert.Null(x.Closest("[clip-path]")));
+        Assert.Equal("translate:9px 0px", labels.Single(static x => x.TextContent == "Deploy").GetAttribute("style"));
+        var clip = $"url(#{cut.FindAll("clipPath")[1].GetAttribute("id")})";
+        Assert.Equal(clip, cut.Find(".mussel-annotation-line").Closest("[clip-path]")!.GetAttribute("clip-path"));
+        Assert.Equal(clip, cut.Find(".mussel-annotation-band").Closest("[clip-path]")!.GetAttribute("clip-path"));
     }
 
     [Fact]
@@ -381,6 +419,46 @@ public sealed class MusselChartAnnotationTests : BunitContext
         var line = Assert.Single(cut.FindAll(".mussel-annotation-line"));
         Assert.Equal("8", line.GetAttribute("x1"));
         Assert.Equal("Second", Assert.Single(cut.FindAll(".mussel-annotation-label")).TextContent);
+    }
+
+    [Theory]
+    [InlineData(ChartOrientation.Vertical)]
+    [InlineData(ChartOrientation.Horizontal)]
+    public void LabelledValueAnnotationsAreDrawnAgainOnTheNextRender(ChartOrientation orientation)
+    {
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .Add(static p => p.Orientation, orientation)
+            .Add(static p => p.Annotations, [new ChartReferenceLine { Value = 3, Label = "Target" }, new ChartReferenceBand { Start = 5, End = 7, Label = "Normal" }])
+            .AddChildContent<LineSeries<Sample>>(series => series.Add(static p => p.Items, Samples(10)).Add(static p => p.X, static x => x.Time).Add(static p => p.Y, static x => x.Value)));
+        var before = cut.FindAll(".mussel-annotation-band, .mussel-annotation-line, .mussel-annotation-label").Select(static x => x.OuterHtml).ToList();
+
+        cut.Render();
+
+        Assert.Equal(4, before.Count);
+        Assert.Equal(before, cut.FindAll(".mussel-annotation-band, .mussel-annotation-line, .mussel-annotation-label").Select(static x => x.OuterHtml));
+    }
+
+    [Fact]
+    public void LabelledValueAnnotationsStayThroughALegendToggle()
+    {
+        Sample[] items = [.. Enumerable.Range(0, 10).Select(static x => new Sample(Start.AddSeconds(x), x, x * 2))];
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .Add(static p => p.LegendToggleEnabled, true)
+            .Add(static p => p.Annotations, [new ChartReferenceLine { Value = 3, Label = "Target" }, new ChartReferenceBand { Start = 5, End = 7, Label = "Normal" }])
+            .AddChildContent<LineSeries<Sample>>(series => series.Add(static p => p.Items, items).Add(static p => p.X, static x => x.Time).Add(static p => p.Y, static x => x.Value).Add(static p => p.Title, "A"))
+            .AddChildContent<LineSeries<Sample>>(series => series.Add(static p => p.Items, items).Add(static p => p.X, static x => x.Time).Add(static p => p.Y, static x => x.Other).Add(static p => p.Title, "B")));
+
+        cut.FindAll(".mussel-legend-item")[1].Click();
+
+        Assert.Single(cut.FindAll(".mussel-series"));
+        Assert.Equal(["Normal", "Target"], cut.FindAll(".mussel-annotation-label").Select(static x => x.TextContent).Order(StringComparer.Ordinal));
+
+        cut.FindAll(".mussel-legend-item")[1].Click();
+
+        Assert.Equal(2, cut.FindAll(".mussel-series").Count);
+        Assert.Equal(["Normal", "Target"], cut.FindAll(".mussel-annotation-label").Select(static x => x.TextContent).Order(StringComparer.Ordinal));
     }
 
     private static Sample[] Samples(int count) => [.. Enumerable.Range(0, count).Select(static x => new Sample(Start.AddSeconds(x), x))];

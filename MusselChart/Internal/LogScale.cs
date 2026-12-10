@@ -10,6 +10,8 @@ internal static class LogScale
 
     private const int MaxExponents = 4096;
 
+    private const int BinaryLabelDigits = 3;
+
     private static readonly double BinaryStep = Math.Log10(2);
 
     private static readonly int[] Ones = [1];
@@ -27,8 +29,11 @@ internal static class LogScale
 
     public static double Step(int logBase) => logBase == 2 ? BinaryStep : 1;
 
-    public static double LabelStep(double value, int logBase) =>
-        logBase == 2 ? value : Scale(1, (int)Math.Floor(Math.Log10(value) + Tolerance));
+    public static double LabelStep(double value, int logBase)
+    {
+        var exponent = (int)Math.Floor(Math.Log10(value) + Tolerance);
+        return Scale(1, logBase == 2 ? exponent - BinaryLabelDigits + 1 : exponent);
+    }
 
     public static double Ticks(in AxisScale scale, int logBase, double length, double spacing, int? maxLabelCount, List<double> ticks, List<double> values, List<double> minor)
     {
@@ -146,18 +151,35 @@ internal static class LogScale
 
     private static double Linear(in AxisScale scale, double length, double spacing, int? maxLabelCount, List<double> ticks, List<double> values)
     {
+        var found = ticks.Count;
+        var logTick = found > 0 ? ticks[0] : 0;
+        var logValue = found > 0 ? values[0] : 0;
         ticks.Clear();
         values.Clear();
         var low = Math.Pow(10, scale.Minimum);
         var high = Math.Pow(10, scale.Maximum);
-        var linear = NiceScale.Create(low, high, TickGenerator.GetMaxDivisions(length, spacing, maxLabelCount), false, false);
-        TickGenerator.Numeric(linear, values);
+        var interval = NiceScale.Create(low, high, TickGenerator.GetMaxDivisions(length, spacing, maxLabelCount), false, false).Interval;
+        TickGenerator.Numeric(new AxisScale(low, high, interval), values);
+        while ((values.Count == 0) && (high > low) && (interval > high - low))
+        {
+            interval = NiceScale.Step(interval / 2);
+            TickGenerator.Numeric(new AxisScale(low, high, interval), values);
+        }
+
+        if ((found > 0) && (values.Count <= found))
+        {
+            values.Clear();
+            values.Add(logValue);
+            ticks.Add(logTick);
+            return 0;
+        }
+
         foreach (var value in values)
         {
             ticks.Add(Math.Log10(value));
         }
 
-        return linear.Interval;
+        return interval;
     }
 
     private static double Place(int exponent, int multiple, bool binary) => binary ? exponent * BinaryStep : exponent + Math.Log10(multiple);

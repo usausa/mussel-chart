@@ -14,8 +14,6 @@ internal static class CompactNumberFormat
 
     private const string ZeroFormat = "0";
 
-    private const string MantissaFormat = "0.##";
-
     private const string PlainFormat = "#,0.##";
 
     private const int PlainDigits = 2;
@@ -40,7 +38,7 @@ internal static class CompactNumberFormat
         var magnitude = Math.Abs(value);
         if ((magnitude > 0) && (magnitude < ExponentThreshold))
         {
-            return FormatExponent(value, provider);
+            return FormatExponent(value, Double.NaN, provider);
         }
 
         var (number, format, suffix) = Resolve(value);
@@ -53,6 +51,12 @@ internal static class CompactNumberFormat
         if (!Double.IsFinite(value) || !Double.IsFinite(step) || !(step > 0))
         {
             return Format(value, provider);
+        }
+
+        var magnitude = Math.Abs(value);
+        if ((magnitude > 0) && (magnitude < ExponentThreshold))
+        {
+            return FormatExponent(value, step, provider);
         }
 
         var (number, format, suffix) = Resolve(value, step);
@@ -123,20 +127,21 @@ internal static class CompactNumberFormat
         return formats;
     }
 
-    private static string FormatExponent(double value, IFormatProvider provider)
+    private static string FormatExponent(double value, double step, IFormatProvider provider)
     {
         var text = Math.Abs(value).ToString("R", CultureInfo.InvariantCulture);
         var mark = text.IndexOf('E', StringComparison.Ordinal);
         var mantissa = Decimal.Parse(text.AsSpan(0, mark), NumberStyles.Float, CultureInfo.InvariantCulture);
         var exponent = Int32.Parse(text.AsSpan(mark + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
-        mantissa = Math.Round(mantissa, ExponentDigits, MidpointRounding.AwayFromZero);
+        var digits = step > 0 ? Math.Max(ExponentDigits, GetDigits(step / Math.Pow(10, exponent))) : ExponentDigits;
+        mantissa = Math.Round(mantissa, digits, MidpointRounding.AwayFromZero);
         if (mantissa >= 10)
         {
             mantissa /= 10;
             exponent++;
         }
 
-        var number = (value < 0 ? -mantissa : mantissa).ToString(MantissaFormat, provider);
+        var number = (value < 0 ? -mantissa : mantissa).ToString(StepFormats[digits], provider);
         return String.Concat(number, "e", exponent.ToString(CultureInfo.InvariantCulture));
     }
 

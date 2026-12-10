@@ -131,6 +131,26 @@ internal sealed class SeriesChunk
         Invalidate();
     }
 
+    public bool DropBefore(long sequence)
+    {
+        var count = 0;
+        while ((count < points.Count) && (points[count].Sequence < sequence))
+        {
+            count++;
+        }
+
+        if ((count == 0) && !((before is { } previous) && (previous.Sequence < sequence)))
+        {
+            return false;
+        }
+
+        points.RemoveRange(0, count);
+        before = null;
+        continued &= count == 0;
+        Invalidate();
+        return true;
+    }
+
     public void RefreshOwnerTangent(double tangent)
     {
         var last = points[^1];
@@ -441,6 +461,11 @@ internal sealed class SeriesState
         }
 
         Chunks.RemoveRange(0, chunks);
+        var dropped = 0;
+        while ((dropped < Chunks.Count) && Chunks[dropped].DropBefore(minimumSequence))
+        {
+            dropped++;
+        }
 
         var bars = 0;
         while ((bars < Bars.Count) && (Bars[bars].Key < minimumSequence))
@@ -471,7 +496,7 @@ internal sealed class SeriesState
     }
 }
 
-internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ValueScale, double ClipLow, double ClipHigh, string? Axis, string MarkerTransform, bool Log)
+internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ValueScale, double RangeLow, double RangeHigh, double ClipLow, double ClipHigh, string? Axis, string MarkerTransform, bool Log)
 {
     public string? Step => State.Series.Options.Interpolation switch
     {
@@ -480,14 +505,24 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
         _ => null
     };
 
-    public (string? Y, string? Height) GetBarExtent(in SeriesBar bar)
+    public (string? Y, string? Height, string? Anchor, string? Low) GetBarExtent(in SeriesBar bar)
     {
-        if ((bar.BottomText is not null) && !IsClipped(bar))
+        var clipped = IsClipped(bar);
+        if ((bar.BottomText is not null) && !clipped)
         {
-            return (bar.BottomText, bar.HeightText);
+            return (bar.BottomText, bar.HeightText, bar.AnchorText, bar.LowValueText);
         }
 
-        return TryGetBarRange(bar, out var bottom, out var top) ? (ChartFormat.Position((bottom - ValueBase) * ValueScale), ChartFormat.Position((top - bottom) * ValueScale)) : (null, null);
+        if (!TryGetBarRange(bar, out var bottom, out var top))
+        {
+            return (null, null, null, null);
+        }
+
+        var y = ChartFormat.Position((bottom - ValueBase) * ValueScale);
+        var height = ChartFormat.Position((top - bottom) * ValueScale);
+        return clipped && (Kind == ChartSeriesKind.RangeBar) && (bar.LowValueText is null)
+            ? (y, height, ChartFormat.Position((bar.Value - ValueBase) * ValueScale), bar.Bottom.ToString(CultureInfo.InvariantCulture))
+            : (y, height, bar.AnchorText, bar.LowValueText);
     }
 
     public bool TryGetBarRange(in SeriesBar bar, out double bottom, out double top)
@@ -519,11 +554,11 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
 
         if (clipped && (bar.Value >= 0))
         {
-            bottom = Math.Min(Math.Clamp(bottom, ClipLow, ClipHigh), top);
+            bottom = Math.Min(Math.Clamp(bottom, RangeLow, ClipHigh), top);
         }
         else if (clipped)
         {
-            top = Math.Max(Math.Clamp(top, ClipLow, ClipHigh), bottom);
+            top = Math.Max(Math.Clamp(top, ClipLow, RangeHigh), bottom);
         }
 
         return true;
@@ -531,8 +566,19 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
 
     private bool IsClipped(in SeriesBar bar)
     {
-        var far = Coordinate(bar.Value >= 0 ? bar.Bottom : bar.Top);
-        return (Kind == ChartSeriesKind.Bar) && ((far < ClipLow) || (far > ClipHigh));
+        if (Kind is not (ChartSeriesKind.Bar or ChartSeriesKind.RangeBar))
+        {
+            return false;
+        }
+
+        if (bar.Value >= 0)
+        {
+            var low = Coordinate(bar.Bottom);
+            return (low < RangeLow) || (low > ClipHigh);
+        }
+
+        var high = Coordinate(bar.Top);
+        return (high < ClipLow) || (high > RangeHigh);
     }
 
     private double Coordinate(double value) => Log ? LogScale.Coordinate(value) : value;

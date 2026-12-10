@@ -300,6 +300,7 @@ public sealed partial class MusselChartView
     private double PositionOf(DateTime? time, double value) => xKind switch
     {
         ChartXKind.Time => time is { } moment ? ToSeconds(ChartTime.ToUtcTicks(moment, zone)) : Double.NaN,
+        ChartXKind.Category when categories.Count == 0 => Double.NaN,
         _ => value
     };
 

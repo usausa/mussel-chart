@@ -358,6 +358,8 @@ public sealed partial class MusselChartView
                 IsMarkerKind(kind) ? CreateMarkers(state, options, axis, position) : null,
                 map.ValueBase,
                 map.ValueScale,
+                scale.Minimum,
+                scale.Maximum,
                 scale.Minimum - reach,
                 scale.Maximum + reach,
                 axis.Name,

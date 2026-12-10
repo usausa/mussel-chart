@@ -27,9 +27,14 @@
                 {
                     <rect class="@band.Class" x="@band.X" y="@band.Y" width="@band.Width" height="@band.Height" fill="@band.Color" />
                 }
-                @foreach (var band in yAnnotationBands)
+                @if (yAnnotationBands.Count > 0)
                 {
-                    <path @key="band.Key" class="mussel-annotation-band" d="@band.Path" fill="@band.Color" />
+                    <g>
+                        @foreach (var band in yAnnotationBands)
+                        {
+                            <path @key="band.Key" class="mussel-annotation-band" d="@band.Path" fill="@band.Color" />
+                        }
+                    </g>
                 }
                 @if (xAnnotationBands.Count > 0)
                 {
@@ -97,7 +102,7 @@
                                                     continue;
                                                 }
 
-                                                <rect @key="bar.Key" x="@bar.XText" y="@extent.Y" width="@view.State.BarWidthText" height="@extent.Height" data-v="@bar.ValueText" data-y="@bar.AnchorText" data-low="@bar.LowValueText" />
+                                                <rect @key="bar.Key" x="@bar.XText" y="@extent.Y" width="@view.State.BarWidthText" height="@extent.Height" data-v="@bar.ValueText" data-y="@extent.Anchor" data-low="@extent.Low" />
                                             }
                                         </g>
                                     }
@@ -169,9 +174,14 @@
                         <text class="mussel-threshold-label" x="@line.LabelX" y="@line.LabelY" dy="-4" text-anchor="end" fill="@line.Color">@line.Label</text>
                     </g>
                 }
-                @foreach (var line in yAnnotationLines)
+                @if (yAnnotationLines.Count > 0)
                 {
-                    <line @key="line.Key" class="mussel-annotation-line" x1="@line.X1" x2="@line.X2" y1="@line.Y1" y2="@line.Y2" stroke-dasharray="@line.Dash" stroke="@line.Color" />
+                    <g>
+                        @foreach (var line in yAnnotationLines)
+                        {
+                            <line @key="line.Key" class="mussel-annotation-line" x1="@line.X1" x2="@line.X2" y1="@line.Y1" y2="@line.Y2" stroke-dasharray="@line.Dash" stroke="@line.Color" />
+                        }
+                    </g>
                 }
                 @if (xAnnotationLines.Count > 0)
                 {
@@ -184,19 +194,22 @@
                         </g>
                     </g>
                 }
-                @foreach (var label in yAnnotationLabels)
+                @if (yAnnotationLabels.Count > 0)
                 {
-                    <g @key="label.Key"><text class="mussel-annotation-label" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" fill="@label.Color">@label.Text</text></g>
+                    <g>
+                        @foreach (var label in yAnnotationLabels)
+                        {
+                            <g @key="label.Key"><text class="mussel-annotation-label" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" fill="@label.Color">@label.Text</text></g>
+                        }
+                    </g>
                 }
                 @if (xAnnotationLabels.Count > 0)
                 {
-                    <g clip-path="url(#@annotationClipId)">
-                        <g class="mussel-annotations" transform="@xAnnotationTransform" style="@xAnnotationStyle">
-                            @foreach (var label in xAnnotationLabels)
-                            {
-                                <g @key="label.Key"><text class="mussel-annotation-label" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" fill="@label.Color" style="@label.Style">@label.Text</text></g>
-                            }
-                        </g>
+                    <g class="mussel-annotations" transform="@xAnnotationTransform" style="@xAnnotationStyle">
+                        @foreach (var label in xAnnotationLabels)
+                        {
+                            <g @key="label.Key"><text class="mussel-annotation-label" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" fill="@label.Color" style="@label.Style">@label.Text</text></g>
+                        }
                     </g>
                 }
                 @if (dataLabels.Count > 0)
