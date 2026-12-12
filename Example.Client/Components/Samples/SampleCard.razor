@@ -1,7 +1,10 @@
 <section class="sample-card">
     @if (Title is not null)
     {
-        <MudText Typo="Typo.subtitle2" HtmlTag="h2" Class="mb-1">@Title</MudText>
+        <div class="sample-card-title">
+            <MudText Typo="Typo.subtitle2" HtmlTag="h2" Class="mb-1">@Title</MudText>
+            @Actions
+        </div>
     }
     @ChildContent
 </section>

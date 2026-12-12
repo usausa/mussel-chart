@@ -74,10 +74,18 @@ public abstract class RadarSeriesBase : ComponentBase, IDisposable
     }
 
     internal abstract void ReadPoints(List<RadarPoint> destination, Dictionary<object, object> copies);
+
+    internal abstract bool TryGetItem(int source, out object? item);
+
+    internal abstract int FindItem(object item, int hint);
 }
 
 public sealed class RadarSeries<TItem> : RadarSeriesBase
 {
+    private readonly List<TItem> listed = [];
+
+    private IReadOnlyList<TItem> shown = [];
+
     [Parameter]
     [EditorRequired]
     public IReadOnlyList<TItem>? Items { get; set; }
@@ -92,26 +100,69 @@ public sealed class RadarSeries<TItem> : RadarSeriesBase
 
     internal override void ReadPoints(List<RadarPoint> destination, Dictionary<object, object> copies)
     {
-        if (Items is null)
+        listed.Clear();
+        if (Items is ChartRingBuffer<TItem> buffer)
         {
-            return;
+            shown = CopyOf(buffer, copies);
+        }
+        else
+        {
+            if (Items is not null)
+            {
+                listed.AddRange(Items);
+            }
+
+            shown = listed;
         }
 
-        var items = Items is ChartRingBuffer<TItem> buffer ? CopyOf(buffer, copies) : Items;
-
-        // ReSharper disable once ForCanBeConvertedToForeach
-        for (var i = 0; i < items.Count; i++)
+        for (var i = 0; i < shown.Count; i++)
         {
-            var item = items[i];
+            var item = shown[i];
             if (item is ChartEntry entry)
             {
-                destination.Add(new RadarPoint(Category is null ? entry.Label : Category(item), Y?.Invoke(item) ?? entry.Value));
+                destination.Add(new RadarPoint(Category is null ? entry.Label : Category(item), Y?.Invoke(item) ?? entry.Value, i));
             }
             else if (Y is not null)
             {
-                destination.Add(new RadarPoint(Category?.Invoke(item), Y(item)));
+                destination.Add(new RadarPoint(Category?.Invoke(item), Y(item), i));
             }
         }
+    }
+
+    internal override bool TryGetItem(int source, out object? item)
+    {
+        if ((source < 0) || (source >= shown.Count))
+        {
+            item = null;
+            return false;
+        }
+
+        item = shown[source];
+        return true;
+    }
+
+    internal override int FindItem(object item, int hint)
+    {
+        if (item is not TItem value)
+        {
+            return -1;
+        }
+
+        var comparer = EqualityComparer<TItem>.Default;
+        if ((hint >= 0) && (hint < shown.Count) && comparer.Equals(shown[hint], value))
+        {
+            return hint;
+        }
+
+        for (var i = 0; i < shown.Count; i++)
+        {
+            if (comparer.Equals(shown[i], value))
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     private static TItem[] CopyOf(ChartRingBuffer<TItem> buffer, Dictionary<object, object> copies)

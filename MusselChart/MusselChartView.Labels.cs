@@ -117,7 +117,7 @@ public sealed partial class MusselChartView
                 if (!dropped && view.TryGetBarRange(bar, out var low, out var high))
                 {
                     var value = share ? Math.Sign(bar.Value) * (bar.Top - bar.Bottom) : bar.Value;
-                    labelItems.Add(new LabelItem(bar.Key, bar.X + state.BarOffset, low, high, value, range ? bar.Bottom : value));
+                    labelItems.Add(new LabelItem(bar.Key, bar.X + state.BarOffset, low, high, value, range ? bar.Bottom : value) { Dimmed = view.Picking && !view.IsPicked(bar) });
                 }
             }
         }
@@ -172,7 +172,7 @@ public sealed partial class MusselChartView
             var live = view.State.Series.Options.Live && (index == series.Last);
             if (TryPlaceLineLabel(view, item, ChartText.Measure(text, DataLabelFontSize), live, map, frame, out var box))
             {
-                AddDataLabel(axis, view.State, item.Key, false, text, box, null);
+                AddDataLabel(axis, view.State, item.Key, false, text, box, null, false);
             }
 
             return;
@@ -192,11 +192,11 @@ public sealed partial class MusselChartView
         var atHigh = view.Kind == ChartSeriesKind.RangeBar ? high : item.Value >= 0;
         if (TryPlaceBarLabel(view, item, atHigh, ChartText.Measure(text, DataLabelFontSize), axis.Map, plot, out var box, out var inside))
         {
-            AddDataLabel(axis, view.State, item.Key, !high, text, box, inside ? ChartColor.Contrast(view.State.Color) : null);
+            AddDataLabel(axis, view.State, item.Key, !high, text, box, inside ? ChartColor.Contrast(view.State.Color) : null, inside && item.Dimmed);
         }
     }
 
-    private void AddDataLabel(ValueAxisState axis, SeriesState state, long key, bool low, string text, in LabelBox box, string? fill)
+    private void AddDataLabel(ValueAxisState axis, SeriesState state, long key, bool low, string text, in LabelBox box, string? fill, bool dimmed)
     {
         placedLabels.Add(ToPrimaryOrigin(box, axis.Map));
         (ReferenceEquals(axis, secondary) ? secondaryDataLabels : dataLabels).Add(new DataLabelView(
@@ -204,7 +204,10 @@ public sealed partial class MusselChartView
             ChartGeometry.Text((box.Left + box.Right) / 2),
             ChartGeometry.Text((box.Top + box.Bottom) / 2),
             fill,
-            text));
+            text)
+        {
+            Class = dimmed ? "mussel-data-label mussel-dimmed" : "mussel-data-label"
+        });
     }
 
     private LabelBox ToPrimaryOrigin(in LabelBox box, in PlotMap map)
@@ -368,7 +371,10 @@ public sealed partial class MusselChartView
     private static bool FitsInside(in LabelBox bar, in LabelBox box) =>
         (box.Left >= bar.Left + DataLabelPadding) && (box.Right <= bar.Right - DataLabelPadding) && (box.Top >= bar.Top + DataLabelPadding) && (box.Bottom <= bar.Bottom - DataLabelPadding);
 
-    private readonly record struct LabelItem(long Key, double Position, double Low, double High, double Value, double LowValue);
+    private readonly record struct LabelItem(long Key, double Position, double Low, double High, double Value, double LowValue)
+    {
+        public bool Dimmed { get; init; }
+    }
 
     private readonly record struct LabelSeries(SeriesView View, bool Share, int Start, int End, int Last, int Maximum, int Minimum);
 

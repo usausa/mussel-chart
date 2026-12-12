@@ -90,7 +90,7 @@ internal sealed class HeatmapLayout
 
     private bool[] present = [];
 
-    private bool[] assigned = [];
+    private int[] sources = [];
 
     private double cellGap;
 
@@ -153,6 +153,44 @@ internal sealed class HeatmapLayout
     public int GetColumn(int cell) => cell % ColumnCount;
 
     public DateTime GetDate(int cell) => CalendarStart.AddDays((GetColumn(cell) * DaysPerWeek) + GetRow(cell));
+
+    public int FindCell(double x, double y)
+    {
+        if ((CellCount == 0) || !(CellWidth > 0) || !(CellHeight > 0))
+        {
+            return -1;
+        }
+
+        var column = Math.Floor((x - GridBounds.X) / CellWidth);
+        var row = Math.Floor((y - GridBounds.Y) / CellHeight);
+        if (!(column >= 0) || (column >= ColumnCount) || !(row >= 0) || (row >= RowCount))
+        {
+            return -1;
+        }
+
+        var cell = ((int)row * ColumnCount) + (int)column;
+        return present[cell] && (sources[cell] >= 0) && Double.IsFinite(values[cell]) ? cell : -1;
+    }
+
+    public int GetSource(int cell) => sources[cell];
+
+    public int FindSourceCell(int source)
+    {
+        if (source < 0)
+        {
+            return -1;
+        }
+
+        for (var cell = 0; cell < CellCount; cell++)
+        {
+            if ((sources[cell] == source) && present[cell])
+            {
+                return cell;
+            }
+        }
+
+        return -1;
+    }
 
     public string FormatValue(double value) => ChartFormat.Value(value, options.ValueFormat, options.ValueFormatter, options.Culture);
 
@@ -237,12 +275,12 @@ internal sealed class HeatmapLayout
         {
             values = new double[size];
             present = new bool[size];
-            assigned = new bool[size];
+            sources = new int[size];
         }
 
         Array.Fill(values, Double.NaN, 0, size);
         Array.Fill(present, filled, 0, size);
-        Array.Clear(assigned, 0, size);
+        Array.Fill(sources, -1, 0, size);
     }
 
     private void Clear()
@@ -288,13 +326,14 @@ internal sealed class HeatmapLayout
             return;
         }
 
-        foreach (var entry in entries)
+        for (var i = 0; i < entries.Count; i++)
         {
+            var entry = entries[i];
             var column = GetIndex(entry.Column, columnIndexes, columnNames);
             var cell = ((options.HasRows ? GetIndex(entry.Row, rowIndexes, rowNames) : 0) * ColumnCount) + column;
-            if (!assigned[cell])
+            if (sources[cell] < 0)
             {
-                assigned[cell] = true;
+                sources[cell] = i;
                 values[cell] = entry.Value;
             }
         }
@@ -334,9 +373,9 @@ internal sealed class HeatmapLayout
             present[GetCalendarCell(day)] = true;
         }
 
-        foreach (var entry in entries)
+        for (var i = 0; i < entries.Count; i++)
         {
-            if (entry.Date is not { } value)
+            if (entries[i].Date is not { } value)
             {
                 continue;
             }
@@ -348,10 +387,10 @@ internal sealed class HeatmapLayout
             }
 
             var cell = GetCalendarCell(day);
-            if (!assigned[cell])
+            if (sources[cell] < 0)
             {
-                assigned[cell] = true;
-                values[cell] = entry.Value;
+                sources[cell] = i;
+                values[cell] = entries[i].Value;
             }
         }
 

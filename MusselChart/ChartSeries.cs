@@ -80,6 +80,10 @@ public abstract class ChartSeries : ComponentBase, IDisposable
     internal virtual SeriesOptions CreateOptions() => new(Title, Color, IsVisible, LegendVisible, ValueFormat, ValueFormatter, Source, XKind, 0, 0, null, false) { YAxis = YAxis };
 
     internal abstract ChartBufferRead ReadPoints(long afterSequence, int afterGeneration, ChartBufferMark? until, TimeZoneInfo zone, List<ChartPointData> destination);
+
+    internal abstract bool TryGetItem(long sequence, int generation, out object? item);
+
+    internal abstract long FindItem(object item, long hint, out int generation);
 }
 
 public abstract class XySeries<TItem> : ChartSeries
@@ -122,9 +126,13 @@ public abstract class XySeries<TItem> : ChartSeries
             destination.Add(PointReader<TItem>.CreatePoint(item, X, XValue, Category, zone, Y(item), Double.NaN, ReadSize(item)));
         }
 
-        reader.Clear();
+        reader.Release();
         return read;
     }
+
+    internal override bool TryGetItem(long sequence, int generation, out object? item) => reader.TryGet(Items, sequence, generation, out item);
+
+    internal override long FindItem(object item, long hint, out int generation) => reader.Find(Items, item, hint, out generation);
 
     internal virtual double ReadSize(TItem item) => Double.NaN;
 }
@@ -239,9 +247,13 @@ public sealed class RangeBarSeries<TItem> : ChartSeries
             destination.Add(PointReader<TItem>.CreatePoint(item, X, XValue, Category, zone, High(item), Low(item), Double.NaN));
         }
 
-        reader.Clear();
+        reader.Release();
         return read;
     }
+
+    internal override bool TryGetItem(long sequence, int generation, out object? item) => reader.TryGet(Items, sequence, generation, out item);
+
+    internal override long FindItem(object item, long hint, out int generation) => reader.Find(Items, item, hint, out generation);
 }
 
 public class ScatterSeries<TItem> : XySeries<TItem>

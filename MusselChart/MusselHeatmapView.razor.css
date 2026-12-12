@@ -2,6 +2,10 @@
     fill: var(--mussel-track, rgba(0, 0, 0, 0.07));
 }
 
+.mussel-heat-selection {
+    pointer-events: none;
+}
+
 .mussel-heat-scale rect {
     shape-rendering: crispEdges;
 }

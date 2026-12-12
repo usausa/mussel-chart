@@ -192,6 +192,12 @@ public sealed partial class MusselChartView
 
     private double smallestBubble;
 
+    private LabelBox plotBox;
+
+    private PositionRange drawnPosition;
+
+    private double barColumn;
+
     private static bool IsBarKind(ChartSeriesKind kind) => kind is ChartSeriesKind.Bar or ChartSeriesKind.RangeBar;
 
     private static bool IsMarkerKind(ChartSeriesKind kind) => kind is ChartSeriesKind.Scatter or ChartSeriesKind.Bubble;
@@ -302,6 +308,8 @@ public sealed partial class MusselChartView
         var positionLength = horizontal ? plotHeight : plotWidth;
         var valueLength = horizontal ? plotWidth : plotHeight;
         var scaleP = positionLength / (position.End - position.Start);
+        drawnLength = positionLength;
+        drawnScale = scaleP;
         var offsetP = (horizontal ? plotTop : plotLeft) - (position.Start * scaleP);
         MapValueAxis(primary, horizontal, scaleP, offsetP, valueLength, horizontal ? plotLeft : plotBottom, valueBase, valueScale);
         if (hasSecondaryAxis)
@@ -334,6 +342,9 @@ public sealed partial class MusselChartView
         PlaceAxisTitles(titles, horizontal, plotLeft, plotTop, plotRight, plotBottom, rowSpace);
 
         var box = new LabelBox(plotLeft, plotTop, plotRight, plotBottom);
+        plotBox = box;
+        drawnPosition = position;
+        PrepareSelection();
         ArrangeValueAxes(box);
         ArrangePositionAxis(horizontal, plotLeft, plotTop, plotWidth, plotHeight, positionLabelsVisible);
         ArrangeThresholds(box);
@@ -362,7 +373,13 @@ public sealed partial class MusselChartView
                 scale.Maximum,
                 axis.Name,
                 axis.MarkerTransform,
-                axis.Log));
+                axis.Log)
+            {
+                Class = SeriesClassOf(state, kind),
+                Picking = picking,
+                PickedKey = ReferenceEquals(state, pickedState) ? pickedSequence : -1,
+                PickedX = pickedX
+            });
 
             if (options.Live && !IsBarKind(kind) && !IsMarkerKind(kind))
             {
@@ -377,6 +394,7 @@ public sealed partial class MusselChartView
         }
 
         GroupPlots();
+        ArrangeSelectionMarks(position);
         ArrangeDataLabels(position, box);
         ArrangeTracking(visible, position);
         ArrangeSummary(position);
@@ -1039,6 +1057,7 @@ public sealed partial class MusselChartView
     private void ArrangeBars(List<SeriesState> visible, in PositionRange position, double scaleP)
     {
         barGroups.Clear();
+        barColumn = 0;
         var count = 0;
         var spacing = 0d;
         var ratio = 0d;
@@ -1090,7 +1109,9 @@ public sealed partial class MusselChartView
             spacing = position.End - position.Start;
         }
 
-        var group = spacing * scaleP * Math.Clamp(ratio, 0.05, 1);
+        barColumn = spacing;
+        var column = spacing * scaleP;
+        var group = column * Math.Clamp(ratio, 0.05, 1);
         var gap = count > 1 ? Math.Min(SegmentGap, group / count / 3) : 0;
         var slot = Math.Max(0, (group - ((count - 1) * gap)) / count);
         var widths = count <= MaxStackAllocatedSlots ? stackalloc double[count] : new double[count];
@@ -1123,6 +1144,8 @@ public sealed partial class MusselChartView
 
             var width = widths[state.BarSlot];
             state.PlaceBars((start + (width / 2)) / scaleP, width / scaleP, xKind != ChartXKind.Time);
+            state.BarHitStart = (state.BarSlot == 0 ? -column / 2 : start - (gap / 2)) / scaleP;
+            state.BarHitEnd = (state.BarSlot == count - 1 ? column / 2 : start + width + (gap / 2)) / scaleP;
         }
     }
 
@@ -1251,7 +1274,10 @@ public sealed partial class MusselChartView
                 ChartGeometry.Text(y),
                 sharedRadius ?? ChartGeometry.Text(radius),
                 MarkerGeometry.Path(x, y, radius, options.Shape),
-                (marker.X < position.Start) || (marker.X > position.End) ? "true" : null));
+                (marker.X < position.Start) || (marker.X > position.End) ? "true" : null)
+            {
+                Class = picking && IsPicked(state, marker.Key, marker.X) ? "mussel-selected" : null
+            });
         }
 
         return markers;
@@ -1514,6 +1540,10 @@ public sealed partial class MusselChartView
         public (double X, double Y) Map(double position, double value) => Horizontal
             ? (OffsetV + (value * ScaleV), OffsetP + (position * ScaleP))
             : (OffsetP + (position * ScaleP), OffsetV - (value * ScaleV));
+
+        public double ToPosition(double along) => (along - OffsetP) / ScaleP;
+
+        public double Across(double value) => Horizontal ? OffsetV + (value * ScaleV) : OffsetV - (value * ScaleV);
 
         public (double X, double Y) MapFromOrigin(double position, double value) => Horizontal
             ? ((value - ValueBase) * ScaleV, (position - PositionBase) * ScaleP)

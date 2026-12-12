@@ -27,6 +27,18 @@
     background: var(--mud-palette-surface);
 }
 
+.sample-card-title {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.sample-card-title > .mud-button-root {
+    padding-block: 0;
+    line-height: 22px;
+}
+
 .tiles {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));

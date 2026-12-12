@@ -4,7 +4,10 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 
-internal readonly record struct SeriesPoint(long Sequence, long Ticks, double X, double Value, double Top, double Bottom);
+internal readonly record struct SeriesPoint(long Sequence, long Ticks, double X, double Value, double Top, double Bottom)
+{
+    public SeriesState? Owner { get; init; }
+}
 
 internal readonly record struct SeriesBar(long Key, string XText, string ValueText, string? BottomText, string? HeightText, double Bottom, double Top, double Value, long StackSlot, double X)
 {
@@ -41,6 +44,8 @@ internal readonly record struct ChunkPoint(long Sequence, string XText, double X
     public long OwnerSequence { get; init; }
 
     public double OwnerTangent { get; init; }
+
+    public bool Thinned { get; init; }
 }
 
 internal sealed class SeriesChunk
@@ -82,6 +87,8 @@ internal sealed class SeriesChunk
     public ChunkPoint Last => points[^1];
 
     public long LastSequence => points[^1].Sequence;
+
+    public bool Closed => after.HasValue;
 
     [AllowNull]
     public string LinePath
@@ -131,6 +138,22 @@ internal sealed class SeriesChunk
     {
         points.Add(point);
         Invalidate();
+    }
+
+    public void RemoveLast(int count)
+    {
+        points.RemoveRange(points.Count - count, count);
+        Invalidate();
+    }
+
+    public void Reopen()
+    {
+        after = null;
+        if (interpolation == ChartLineInterpolation.Smooth)
+        {
+            LinePath = null;
+            AreaPath = null;
+        }
     }
 
     public bool HasDropped(long sequence) =>
@@ -264,8 +287,9 @@ internal sealed class SeriesChunk
         {
             var point = points[i];
             var previous = points[i - 1];
-            var owned = (previous.Owner is not null) && ReferenceEquals(previous.Owner, point.Owner) && (point.OwnerSequence == previous.OwnerSequence + 1);
-            var shape = owned ? previous.Owner!.Series.Options.Interpolation : interpolation;
+            var shared = (previous.Owner is not null) && ReferenceEquals(previous.Owner, point.Owner);
+            var owned = shared && !point.Thinned && (point.OwnerSequence == previous.OwnerSequence + 1);
+            var shape = owned || (shared && point.Thinned) ? previous.Owner!.Series.Options.Interpolation : interpolation;
             if ((shape == ChartLineInterpolation.Smooth) && (point.X > previous.X))
             {
                 var m0 = owned ? previous.OwnerTangent : Tangent(i - 1, true);
@@ -350,6 +374,22 @@ internal sealed class SeriesState
 
     private long oldestSequence;
 
+    private long provisionalSequence = -1;
+
+    private bool provisionalGap;
+
+    private int chunksBefore;
+
+    private int countBefore;
+
+    private bool closedBefore;
+
+    private int provisionalChunks;
+
+    private int provisionalPoints;
+
+    private bool provisionalReopens;
+
     public SeriesState(ChartSeries series)
     {
         Series = series;
@@ -366,6 +406,12 @@ internal sealed class SeriesState
     public bool Visible { get; set; }
 
     public bool Gap { get; set; } = true;
+
+    public bool Downsampled { get; set; }
+
+    public long ScanFrom { get; set; } = -1;
+
+    public bool HasProvisional => provisionalSequence >= 0;
 
     public string Color { get; set; } = string.Empty;
 
@@ -384,6 +430,10 @@ internal sealed class SeriesState
     public string BarWidthText { get; private set; } = string.Empty;
 
     public string BarTransform { get; private set; } = string.Empty;
+
+    public double BarHitStart { get; set; }
+
+    public double BarHitEnd { get; set; }
 
     public List<SeriesPoint> Points { get; } = [];
 
@@ -468,6 +518,62 @@ internal sealed class SeriesState
         PointMarks.Clear();
         Gap = true;
         Sequence = -1;
+        ScanFrom = -1;
+        provisionalSequence = -1;
+    }
+
+    public void ClearDrawn()
+    {
+        Chunks.Clear();
+        PointMarks.Clear();
+        Gap = true;
+        ScanFrom = -1;
+        provisionalSequence = -1;
+    }
+
+    public void BeginProvisional(long sequence)
+    {
+        provisionalSequence = sequence;
+        provisionalGap = Gap;
+        chunksBefore = Chunks.Count;
+        countBefore = chunksBefore > 0 ? Chunks[^1].Count : 0;
+        closedBefore = (chunksBefore > 0) && Chunks[^1].Closed;
+    }
+
+    public void EndProvisional()
+    {
+        provisionalChunks = Chunks.Count - chunksBefore;
+        provisionalPoints = chunksBefore > 0 ? Chunks[chunksBefore - 1].Count - countBefore : 0;
+        provisionalReopens = (chunksBefore > 0) && !closedBefore && Chunks[chunksBefore - 1].Closed;
+    }
+
+    public void RetractProvisional()
+    {
+        if (provisionalSequence < 0)
+        {
+            return;
+        }
+
+        Chunks.RemoveRange(Chunks.Count - provisionalChunks, provisionalChunks);
+        if (provisionalPoints > 0)
+        {
+            Chunks[^1].RemoveLast(provisionalPoints);
+        }
+
+        if (provisionalReopens)
+        {
+            Chunks[^1].Reopen();
+        }
+
+        var marks = PointMarks.Count;
+        while ((marks > 0) && (PointMarks[marks - 1].Key >= provisionalSequence))
+        {
+            marks--;
+        }
+
+        PointMarks.RemoveRange(marks, PointMarks.Count - marks);
+        Gap = provisionalGap;
+        provisionalSequence = -1;
     }
 
     public void Trim(long minimumSequence)
@@ -543,6 +649,18 @@ internal sealed class SeriesState
 
 internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ValueScale, double RangeLow, double RangeHigh, string? Axis, string MarkerTransform, bool Log)
 {
+    public string Class { get; init; } = "mussel-series";
+
+    public bool Picking { get; init; }
+
+    public long PickedKey { get; init; } = -1;
+
+    public double PickedX { get; init; } = Double.NaN;
+
+    public string BarsClass => Picking ? "mussel-bars mussel-picking" : "mussel-bars";
+
+    public string MarkersClass => Picking ? "mussel-markers mussel-picking" : "mussel-markers";
+
     public string? Step => State.Series.Options.Interpolation switch
     {
         ChartLineInterpolation.StepBefore => "before",
@@ -585,6 +703,8 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
 
         return (y, height, end.Equals(bar.Value >= 0 ? top : bottom) ? null : ChartFormat.Position((end - ValueBase) * ValueScale), null);
     }
+
+    public bool IsPicked(in SeriesBar bar) => (bar.Key == PickedKey) || bar.X.Equals(PickedX);
 
     public bool TryGetBarRange(in SeriesBar bar, out double bottom, out double top)
     {
@@ -642,11 +762,21 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
     private double Coordinate(double value) => Log ? LogScale.Coordinate(value) : value;
 }
 
-internal readonly record struct MarkerView(long Key, string XText, string YText, string? ValueText, string? SizeText, string Cx, string Cy, string R, string? Path, string? OutsideText);
+internal readonly record struct MarkerView(long Key, string XText, string YText, string? ValueText, string? SizeText, string Cx, string Cy, string R, string? Path, string? OutsideText)
+{
+    public string? Class { get; init; }
+}
 
 internal readonly record struct DataLabelKey(SeriesState State, long Sequence, bool Low);
 
-internal readonly record struct DataLabelView(DataLabelKey Key, string X, string Y, string? Fill, string Text);
+internal readonly record struct DataLabelView(DataLabelKey Key, string X, string Y, string? Fill, string Text)
+{
+    public string Class { get; init; } = "mussel-data-label";
+}
+
+internal readonly record struct SelectionMarkKey(SeriesState State, object? Item);
+
+internal readonly record struct SelectionMarkView(SelectionMarkKey Key, string X, string Y, string R, string? Path, string Color);
 
 internal readonly record struct AxisLabel(string Position, string Text);
 

@@ -8,7 +8,15 @@ using MusselChart.Internal;
 
 public sealed partial class MusselPieChartView
 {
+    private const double ExplodeOffset = 6;
+
+    private const string SvgClass = "mussel-view-svg";
+
+    private const string StillSvgClass = "mussel-view-svg mussel-still";
+
     private readonly PieLayout layout = new();
+
+    private readonly ChartItemSelection<ChartEntry> selection = new();
 
     private readonly HashSet<string> hiddenLabels = new(StringComparer.Ordinal);
 
@@ -25,6 +33,12 @@ public sealed partial class MusselPieChartView
     private readonly List<OutsideLabel> outsideLabels = [];
 
     private string sliceClass = string.Empty;
+
+    private string svgClass = SvgClass;
+
+    private ChartEntry? explodedItem;
+
+    private string? explodedShift;
 
     private string emptyText = string.Empty;
 
@@ -97,6 +111,43 @@ public sealed partial class MusselPieChartView
     [Parameter]
     public Func<double, string>? ValueFormatter { get; set; }
 
+    [Parameter]
+    public ChartSelectionMode SelectionMode { get; set; }
+
+    [Parameter]
+    public ChartEntry? SelectedItem { get; set; }
+
+    [Parameter]
+    public EventCallback<ChartEntry?> SelectedItemChanged { get; set; }
+
+    internal override bool Selectable => SelectionMode != ChartSelectionMode.None;
+
+    protected override void OnParametersSet() => selection.Apply(Selectable, SelectedItem);
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => selection.NotifyAsync(SelectedItemChanged);
+
+    internal override async Task OnTapAsync(double x, double y)
+    {
+        if (!Selectable)
+        {
+            return;
+        }
+
+        var slice = layout.HitTest(x, y);
+        if (slice is { IsOthers: true })
+        {
+            return;
+        }
+
+        var changed = (slice is not null) && (slice.DataIndex < copied.Count) ? selection.Toggle(slice.DataIndex, copied[slice.DataIndex]) : selection.Clear();
+        if (changed)
+        {
+            StateHasChanged();
+        }
+
+        await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
+    }
+
     private void Prepare()
     {
         var culture = Culture ?? CultureInfo.CurrentCulture;
@@ -108,6 +159,8 @@ public sealed partial class MusselPieChartView
             hiddenLabels.Clear();
         }
 
+        var items = ReadItems();
+        selection.Resolve(Selectable, items);
         layout.Update(Width, Height, new PieLayoutOptions
         {
             InnerRadius = InnerRadius,
@@ -128,11 +181,27 @@ public sealed partial class MusselPieChartView
             ValueFormat = ValueFormat,
             ValueFormatter = ValueFormatter,
             HiddenLabels = hiddenLabels,
+            Explode = Selectable ? ExplodeOffset : 0,
+            Selected = selection.Index,
             Culture = culture
-        }, Items is ChartRingBuffer<ChartEntry> buffer ? buffer.CopyTo(copied) : Items ?? []);
+        }, items);
 
+        var selected = layout.SelectedSlice;
         var hover = TrackballMode == ChartTrackballMode.Hover;
-        sliceClass = hover ? "mussel-slices mussel-slices-hover" : "mussel-slices";
+        sliceClass = hover && (selected is null) ? "mussel-slices mussel-slices-hover" : "mussel-slices";
+        var exploded = selected is null ? null : selection.Item;
+        var shift = selected is null ? null : Translate(layout.GetOffset(selected));
+        if (!Equals(exploded, explodedItem))
+        {
+            svgClass = SvgClass;
+        }
+        else if (!String.Equals(shift, explodedShift, StringComparison.Ordinal))
+        {
+            svgClass = StillSvgClass;
+        }
+
+        explodedItem = exploded;
+        explodedShift = shift;
         emptyText = layout.Slices.Count > 0 ? string.Empty : EmptyText ?? string.Empty;
 
         sliceViews.Clear();
@@ -151,17 +220,20 @@ public sealed partial class MusselPieChartView
                 tip = ChartTip.Create(null, tipRows);
             }
 
-            sliceViews.Add(new SliceView(slice.DataIndex, layout.GetPath(slice), color, tip));
+            var dimmed = (selected is not null) && !ReferenceEquals(slice, selected);
+            var style = ReferenceEquals(slice, selected) ? shift : null;
+            sliceViews.Add(new SliceView(slice.DataIndex, layout.GetPath(slice), color, tip, dimmed ? "mussel-slice mussel-dimmed" : "mussel-slice", style));
             if ((LabelsMode == ChartPieLabelsMode.Inside) && (layout.GetInsideLabel(slice) is { } point))
             {
-                insideLabels.Add(new InsideLabel(ChartGeometry.Text(point.X), ChartGeometry.Text(point.Y), slice.LabelText!, ChartColor.Contrast(color)));
+                insideLabels.Add(new InsideLabel(ChartGeometry.Text(point.X), ChartGeometry.Text(point.Y), slice.LabelText!, ChartColor.Contrast(color), dimmed ? "mussel-pie-label mussel-dimmed" : "mussel-pie-label", style));
             }
         }
 
         foreach (var label in layout.OutsideLabels)
         {
             var line = String.Create(CultureInfo.InvariantCulture, $"{label.EdgeX:0.##},{label.EdgeY:0.##} {label.ElbowX:0.##},{label.ElbowY:0.##} {label.EndX:0.##},{label.ElbowY:0.##}");
-            outsideLabels.Add(new OutsideLabel(line, ChartGeometry.Text(label.X), ChartGeometry.Text(label.Y), label.Right ? "start" : "end", label.Slice.LabelText!, GetColor(label.Slice, palette)));
+            var dimmed = (selected is not null) && !ReferenceEquals(label.Slice, selected);
+            outsideLabels.Add(new OutsideLabel(line, ChartGeometry.Text(label.X), ChartGeometry.Text(label.Y), label.Right ? "start" : "end", label.Slice.LabelText!, GetColor(label.Slice, palette), dimmed));
         }
 
         legendItems.Clear();
@@ -177,10 +249,29 @@ public sealed partial class MusselPieChartView
                         ChartLegendValueMode.Percent => slice.PercentText,
                         _ => null
                     };
-                    legendItems.Add(new ChartLegendItem(slice.IsOthers ? string.Empty : slice.Label, slice.Label, GetColor(slice, palette), value, layout.IsHiddenSlice(slice)));
+                    legendItems.Add(new ChartLegendItem(slice.IsOthers ? string.Empty : slice.DataIndex.ToString(CultureInfo.InvariantCulture), slice.Label, GetColor(slice, palette), value, layout.IsHiddenSlice(slice)));
                 }
             }
         }
+    }
+
+    private static string Translate((double X, double Y) offset) =>
+        String.Create(CultureInfo.InvariantCulture, $"translate:{offset.X:0.##}px {offset.Y:0.##}px");
+
+    private List<ChartEntry> ReadItems()
+    {
+        if (Items is ChartRingBuffer<ChartEntry> buffer)
+        {
+            return buffer.CopyTo(copied);
+        }
+
+        copied.Clear();
+        if (Items is not null)
+        {
+            copied.AddRange(Items);
+        }
+
+        return copied;
     }
 
     private static string GetColor(PieSlice slice, IReadOnlyList<string> palette)
@@ -193,22 +284,42 @@ public sealed partial class MusselPieChartView
         return slice.Rank >= 0 ? ChartColor.At(palette, slice.Rank) : ChartColor.Other;
     }
 
-    private void ToggleSlice(string label)
+    private async Task ClickLegendAsync(string key)
     {
-        if (!LegendToggleEnabled || (label.Length == 0))
+        if (!Int32.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var index) || (index >= copied.Count))
         {
             return;
         }
 
-        if (!hiddenLabels.Remove(label) && (layout.Slices.Count > 1))
+        if (LegendToggleEnabled)
         {
-            hiddenLabels.Add(label);
+            ToggleSlice(copied[index].Label);
+        }
+        else if (Selectable)
+        {
+            selection.Toggle(index, copied[index]);
+        }
+
+        await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
+    }
+
+    private void ToggleSlice(string? label)
+    {
+        if (String.IsNullOrEmpty(label) || hiddenLabels.Remove(label) || (layout.Slices.Count <= 1))
+        {
+            return;
+        }
+
+        hiddenLabels.Add(label);
+        if ((selection.Index >= 0) && String.Equals(selection.Item?.Label, label, StringComparison.Ordinal))
+        {
+            selection.Clear();
         }
     }
 
-    private readonly record struct SliceView(int Key, string Path, string Color, string? Tip);
+    private readonly record struct SliceView(int Key, string Path, string Color, string? Tip, string Class, string? Style);
 
-    private readonly record struct InsideLabel(string X, string Y, string Text, string Color);
+    private readonly record struct InsideLabel(string X, string Y, string Text, string Color, string Class, string? Style);
 
-    private readonly record struct OutsideLabel(string Line, string X, string Y, string Anchor, string Text, string Color);
+    private readonly record struct OutsideLabel(string Line, string X, string Y, string Anchor, string Text, string Color, bool Dimmed);
 }

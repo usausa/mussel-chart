@@ -1,5 +1,6 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SUFFIXES = ['K', 'M', 'B', 'T'];
+const TAP_SLOP = 5;
 const numberFormats = new Map();
 
 export function attach(element, dotnet) {
@@ -65,10 +66,92 @@ export function attach(element, dotnet) {
         state.mutations.disconnect();
         members(element).forEach(hide);
     };
+    state.press = null;
+    state.stop = () => {
+        const press = state.press;
+        state.press = null;
+        if (press?.ranging) {
+            endRange(element, state, press);
+        }
+    };
+    state.down = e => {
+        state.stop();
+        if (!e.isPrimary || e.button !== 0) {
+            return;
+        }
+
+        const svg = element.querySelector('svg');
+        if (svg === null || !svg.contains(e.target)) {
+            return;
+        }
+
+        const select = element.dataset.select !== undefined;
+        const start = e.pointerType === 'touch' ? null : rangeStart(element, svg, e);
+        if (!select && start === null) {
+            return;
+        }
+
+        state.press = { id: e.pointerId, x: e.clientX, y: e.clientY, svg, moved: false, select, start, ranging: false };
+        if (start !== null) {
+            element.setPointerCapture(e.pointerId);
+        }
+    };
+    state.drift = e => {
+        const press = state.press;
+        if (press === null || press.id !== e.pointerId) {
+            return;
+        }
+
+        if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= TAP_SLOP) {
+            press.moved = true;
+            if (press.start !== null) {
+                press.ranging = true;
+                element.classList.add('mussel-ranging');
+                window.addEventListener('keydown', state.escape, true);
+            }
+        }
+
+        if (press.ranging) {
+            drawRange(element, press, e);
+        }
+    };
+    state.up = e => {
+        const press = state.press;
+        if (press === null || press.id !== e.pointerId) {
+            return;
+        }
+
+        const range = press.ranging ? drawRange(element, press, e) : null;
+        state.stop();
+        if (range !== null && range.end - range.start >= TAP_SLOP) {
+            dotnet.invokeMethodAsync('OnRangeAsync', range.start, range.end).catch(() => { });
+            return;
+        }
+
+        if (!press.select || press.moved || Math.hypot(e.clientX - press.x, e.clientY - press.y) >= TAP_SLOP) {
+            return;
+        }
+
+        const point = toViewBox(press.svg, press.x, press.y);
+        if (point !== null) {
+            dotnet.invokeMethodAsync('OnTapAsync', point.x, point.y).catch(() => { });
+        }
+    };
+    state.escape = e => {
+        if (e.key === 'Escape' && state.press?.ranging) {
+            e.preventDefault();
+            e.stopPropagation();
+            state.stop();
+        }
+    };
     element.addEventListener('pointermove', state.move);
     element.addEventListener('pointerdown', state.move);
     element.addEventListener('pointerleave', state.leave);
     element.addEventListener('pointercancel', state.leave);
+    element.addEventListener('pointerdown', state.down);
+    element.addEventListener('pointermove', state.drift);
+    element.addEventListener('pointerup', state.up);
+    element.addEventListener('pointercancel', state.stop);
 
     element.dataset.attached = '';
     return { dispose: () => detach(element, state) };
@@ -82,14 +165,83 @@ function detach(element, state) {
     element.removeEventListener('pointerdown', state.move);
     element.removeEventListener('pointerleave', state.leave);
     element.removeEventListener('pointercancel', state.leave);
+    element.removeEventListener('pointerdown', state.down);
+    element.removeEventListener('pointermove', state.drift);
+    element.removeEventListener('pointerup', state.up);
+    element.removeEventListener('pointercancel', state.stop);
+    state.stop();
 
     hide(element);
     delete element.dataset.attached;
 }
 
+export function toViewBox(svg, clientX, clientY) {
+    const ctm = svg.getScreenCTM();
+    return ctm ? new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse()) : null;
+}
+
+function readPlot(layer) {
+    const [left, top, right, bottom] = layer.dataset.plot.split(' ').map(Number);
+    return { left, top, right, bottom };
+}
+
+function rangeStart(element, svg, e) {
+    const layer = element.dataset.range === undefined ? null : element.querySelector('.mussel-range');
+    const point = layer === null ? null : toViewBox(svg, e.clientX, e.clientY);
+    if (point === null) {
+        return null;
+    }
+
+    const plot = readPlot(layer);
+    if (point.x < plot.left || point.x > plot.right || point.y < plot.top || point.y > plot.bottom) {
+        return null;
+    }
+
+    return element.dataset.orientation === 'horizontal' ? point.y : point.x;
+}
+
+function drawRange(element, press, e) {
+    const layer = element.querySelector('.mussel-range');
+    const point = layer === null ? null : toViewBox(press.svg, e.clientX, e.clientY);
+    if (point === null) {
+        return null;
+    }
+
+    const plot = readPlot(layer);
+    const horizontal = element.dataset.orientation === 'horizontal';
+    const low = horizontal ? plot.top : plot.left;
+    const high = horizontal ? plot.bottom : plot.right;
+    const begin = Math.min(Math.max(press.start, low), high);
+    const end = Math.min(Math.max(horizontal ? point.y : point.x, low), high);
+    const range = { start: Math.min(begin, end), end: Math.max(begin, end) };
+    let rect = layer.firstElementChild;
+    if (rect === null) {
+        rect = document.createElementNS(SVG_NS, 'rect');
+        layer.appendChild(rect);
+    }
+
+    const [x, y, width, height] = horizontal
+        ? [plot.left, range.start, plot.right - plot.left, range.end - range.start]
+        : [range.start, plot.top, range.end - range.start, plot.bottom - plot.top];
+    rect.setAttribute('x', x + 0.5);
+    rect.setAttribute('y', y + 0.5);
+    rect.setAttribute('width', Math.max(width - 1, 0));
+    rect.setAttribute('height', Math.max(height - 1, 0));
+    return range;
+}
+
+function endRange(element, state, press) {
+    element.querySelector('.mussel-range')?.replaceChildren();
+    element.classList.remove('mussel-ranging');
+    window.removeEventListener('keydown', state.escape, true);
+    if (element.hasPointerCapture(press.id)) {
+        element.releasePointerCapture(press.id);
+    }
+}
+
 function isOwn(node) {
     const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-    return Boolean(element?.closest('.mussel-hover, .mussel-tooltip, .mussel-cross'));
+    return Boolean(element?.closest('.mussel-hover, .mussel-tooltip, .mussel-cross, .mussel-range'));
 }
 
 function members(element) {
@@ -447,7 +599,8 @@ function spacing(series) {
 }
 
 function trackItem(element, state, event) {
-    const hit = event.pointerType === 'touch' ? document.elementFromPoint(event.clientX, event.clientY) : event.target;
+    const captured = state.press !== null && state.press.start !== null;
+    const hit = event.pointerType === 'touch' || captured ? document.elementFromPoint(event.clientX, event.clientY) : event.target;
     const target = hit?.closest?.('[data-tip]') ?? null;
     if (target === null || !element.contains(target)) {
         if (state.target !== null) {

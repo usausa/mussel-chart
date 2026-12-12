@@ -57,6 +57,27 @@
     pointer-events: none;
 }
 
+.mussel-view-plot[data-range] ::deep .mussel-view-svg {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.mussel-view-plot.mussel-ranging {
+    cursor: zoom-in;
+}
+
+.mussel-view-plot ::deep .mussel-range {
+    pointer-events: none;
+}
+
+.mussel-view-plot ::deep .mussel-range rect {
+    fill: var(--mussel-primary-text, #0B0B0B);
+    fill-opacity: 0.2;
+    stroke: var(--mussel-secondary-text, #52514E);
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+}
+
 .mussel-view-plot ::deep .mussel-mark-frame {
     fill: none;
     stroke: var(--mussel-primary-text, #0B0B0B);

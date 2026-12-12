@@ -270,6 +270,38 @@ public sealed class ChartSourceTests : BunitContext
     }
 
     [Fact]
+    public void AnArrayIsReadOnceAtEachRender()
+    {
+        Sample[] items = [new(Start, 1), new(Start.AddSeconds(1), 2), new(Start.AddSeconds(2), 3)];
+        var reads = 0;
+        var cut = RenderCounted(items, () => reads++);
+        var before = reads;
+
+        cut.Render();
+
+        Assert.Equal(items.Length, reads - before);
+    }
+
+    [Fact]
+    public async Task ABufferIsReadOnlyForItsNewItems()
+    {
+        var buffer = new ChartRingBuffer<Sample>(10);
+        buffer.Push(new Sample(Start, 1));
+        buffer.Push(new Sample(Start.AddSeconds(1), 2));
+        var reads = 0;
+        var cut = RenderCounted(buffer, () => reads++);
+        var before = reads;
+
+        await cut.InvokeAsync(() => cut.Render());
+        var unchanged = reads - before;
+        await cut.InvokeAsync(() => buffer.Push(new Sample(Start.AddSeconds(2), 3)));
+        await cut.InvokeAsync(static () => { });
+
+        Assert.Equal(0, unchanged);
+        Assert.Equal(1, reads - before);
+    }
+
+    [Fact]
     public async Task APushDrawnWithTheParentDrawsOnce()
     {
         var points = new ChartRingBuffer<Sample>(10);
@@ -313,6 +345,23 @@ public sealed class ChartSourceTests : BunitContext
                 .Add(static p => p.Items, second)
                 .Add(static p => p.X, static x => x.Time)
                 .Add(static p => p.Y, static x => x.Other)));
+
+    private IRenderedComponent<MusselChartView> RenderCounted(IReadOnlyList<Sample> items, Action read)
+    {
+        var time = Time;
+        return Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .AddChildContent<LineSeries<Sample>>(series => series
+                .Add(static p => p.Items, items)
+                .Add(static p => p.X, time)
+                .Add(static p => p.Y, static x => x.Value)));
+
+        DateTime Time(Sample sample)
+        {
+            read();
+            return sample.Time;
+        }
+    }
 
     private sealed class WatchedList<T>(IReadOnlyList<T> items) : IReadOnlyList<T>, INotifyCollectionChanged
     {

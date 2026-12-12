@@ -10,7 +10,7 @@
         @{
             Prepare();
         }
-        <ChartFrame Owner="this" ViewClass="mussel-radar" Attributes="AdditionalAttributes" LegendItems="legendItems" LegendPosition="LegendPosition" LegendToggleEnabled="LegendToggleEnabled" OnLegendClick="ToggleSeries">
+        <ChartFrame Owner="this" ViewClass="mussel-radar" Attributes="AdditionalAttributes" LegendItems="legendItems" LegendPosition="LegendPosition" LegendClickable="LegendToggleEnabled" OnLegendClick="ToggleSeries">
             <svg class="mussel-view-svg" width="@ChartFormat.Pixel(Width)" height="@ChartFormat.Pixel(Height)" viewBox="@ViewBox">
                 <defs>
                     <mask id="@maskId" maskUnits="userSpaceOnUse" x="0" y="0" width="@ChartFormat.Pixel(Width)" height="@ChartFormat.Pixel(Height)">
@@ -24,12 +24,18 @@
                 <path class="mussel-grid-line" d="@gridPath" mask="url(#@maskId)" />
                 @foreach (var label in axisLabels)
                 {
-                    <g><text class="mussel-radar-axis" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" dominant-baseline="central">@label.Text</text></g>
+                    <g><text class="@label.Class" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" dominant-baseline="central">@label.Text</text></g>
                 }
                 @foreach (var polygon in polygons)
                 {
-                    <polygon class="mussel-radar-fill" points="@polygon.Points" fill="@polygon.Color" fill-opacity="@polygon.Opacity" stroke="@polygon.Color" stroke-width="@polygon.Thickness" />
+                    <polygon @key="polygon.Key" class="@polygon.Class" points="@polygon.Points" fill="@polygon.Color" fill-opacity="@polygon.Opacity" stroke="@polygon.Color" stroke-width="@polygon.Thickness" />
                 }
+                <g class="mussel-radar-marks">
+                    @foreach (var mark in selectionMarks)
+                    {
+                        <circle @key="mark.Key" cx="@mark.X" cy="@mark.Y" r="@mark.R" fill="@mark.Color" />
+                    }
+                </g>
                 @foreach (var level in levelLabels)
                 {
                     <g><text class="mussel-view-label" x="@centerX" y="@level.Y" text-anchor="middle" dominant-baseline="central">@level.Text</text></g>

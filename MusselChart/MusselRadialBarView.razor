@@ -4,7 +4,7 @@
     Prepare();
 }
 
-<ChartFrame Owner="this" ViewClass="mussel-radial" Attributes="AdditionalAttributes" LegendItems="legendItems" LegendPosition="LegendPosition">
+<ChartFrame Owner="this" ViewClass="mussel-radial" Attributes="AdditionalAttributes" LegendItems="legendItems" LegendPosition="LegendPosition" LegendClickable="Selectable" OnLegendClick="ClickLegendAsync">
     <svg class="mussel-view-svg" width="@ChartFormat.Pixel(Width)" height="@ChartFormat.Pixel(Height)" viewBox="@ViewBox">
         @if (BarGlow)
         {
@@ -14,17 +14,29 @@
                 </filter>
             </defs>
             <g class="mussel-radial-glow" filter="url(#@glowId)" stroke-width="@thicknessText">
-                @foreach (var arc in glowArcs)
+                @foreach (var ring in ringViews)
                 {
-                    <path d="@arc.Path" stroke="@arc.Color" stroke-linecap="@arc.Cap" />
-                }
-                @foreach (var sweep in glowSweeps)
-                {
-                    <foreignObject class="mussel-radial-sweep" x="@sweep.X" y="@sweep.Y" width="@sweep.Size" height="@sweep.Size"><div style="@sweep.Style"></div></foreignObject>
-                }
-                @foreach (var cap in glowCaps)
-                {
-                    <circle cx="@cap.X" cy="@cap.Y" r="@capRadius" fill="@cap.Color" />
+                    <g @key="ring.Key" class="@(ring.Dimmed ? "mussel-dimmed" : null)">
+                        @foreach (var arc in ring.Arcs)
+                        {
+                            if (arc.Class is null)
+                            {
+                                <path d="@arc.Path" stroke="@arc.Color" stroke-linecap="@arc.Cap" />
+                            }
+                        }
+                        @if (ring.Wrap is { } lap)
+                        {
+                            <path d="@lap.Path" stroke="@lap.Color" stroke-linecap="@lap.Cap" />
+                        }
+                        @if (ring.Sweep is { } sweep)
+                        {
+                            <foreignObject class="mussel-radial-sweep" x="@sweep.X" y="@sweep.Y" width="@sweep.Size" height="@sweep.Size"><div style="@sweep.Style"></div></foreignObject>
+                        }
+                        @foreach (var cap in ring.Caps)
+                        {
+                            <circle cx="@cap.X" cy="@cap.Y" r="@capRadius" fill="@cap.Color" />
+                        }
+                    </g>
                 }
                 @foreach (var arc in markerArcs)
                 {
@@ -39,7 +51,7 @@
         <g class="@ringClass" stroke-width="@thicknessText">
             @foreach (var ring in ringViews)
             {
-                <g @key="ring.Key" class="mussel-ring" data-tip="@ring.Tip">
+                <g @key="ring.Key" class="@(ring.Dimmed ? "mussel-ring mussel-dimmed" : "mussel-ring")" data-tip="@ring.Tip">
                     @foreach (var arc in ring.Arcs)
                     {
                         <path class="@arc.Class" d="@arc.Path" stroke="@arc.Color" stroke-linecap="@arc.Cap" />

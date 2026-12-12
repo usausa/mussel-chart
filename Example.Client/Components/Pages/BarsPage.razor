@@ -5,7 +5,7 @@
 <MudText Typo="Typo.h6" HtmlTag="h1" Class="mt-2 mb-2">Bars</MudText>
 <div class="grid">
     <SampleCard Title="Grouped bars and a line">
-        <MusselChartView Height="240" LegendToggleEnabled="true">
+        <MusselChartView Height="240" LegendToggleEnabled="true" SelectionMode="ChartSelectionMode.Category">
             <CategoryAxis />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Store" Title="Store" ValueFormat="N0" />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Online" Title="Online" ValueFormat="N0" />
@@ -13,7 +13,7 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Stacked bars">
-        <MusselChartView Height="240" DataLabelsMode="ChartDataLabelsMode.All">
+        <MusselChartView Height="240" DataLabelsMode="ChartDataLabelsMode.All" SelectionMode="ChartSelectionMode.Item">
             <CategoryAxis />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Store" Title="Store" StackGroup="total" ValueFormat="N0" />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Online" Title="Online" StackGroup="total" ValueFormat="N0" />

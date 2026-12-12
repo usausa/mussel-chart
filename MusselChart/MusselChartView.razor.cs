@@ -32,6 +32,8 @@ public sealed partial class MusselChartView
 
     private ChartSortMode givenLegendSortMode;
 
+    private ChartDownsampling givenDownsampling;
+
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
 
@@ -92,6 +94,9 @@ public sealed partial class MusselChartView
     [Parameter]
     public TimeZoneInfo? TimeZone { get; set; }
 
+    [Parameter]
+    public ChartDownsampling Downsampling { get; set; }
+
     private string GroupModeText => TrackingGroupMode == ChartTrackingGroupMode.Tooltip ? "tooltip" : "crosshair";
 
     private string LegendSortText => legendSortMode == ChartSortMode.Descending ? "descending" : "ascending";
@@ -111,6 +116,14 @@ public sealed partial class MusselChartView
             givenLegendSortMode = LegendSortMode;
             legendSortMode = LegendSortMode;
         }
+
+        if (Downsampling != givenDownsampling)
+        {
+            givenDownsampling = Downsampling;
+            rebuildRequired = true;
+        }
+
+        ApplySelectionParameters();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -119,6 +132,8 @@ public sealed partial class MusselChartView
         {
             await AttachAsync(element).ConfigureAwait(true);
         }
+
+        await NotifySelectionAsync().ConfigureAwait(true);
     }
 
     internal void AddSeries(ChartSeries series)
@@ -239,10 +254,19 @@ public sealed partial class MusselChartView
         zone = TimeZone ?? TimeZoneInfo.Local;
         RestoreHiddenSeries();
         SyncData();
+        ResolveSelection();
         Arrange();
-        if (Rescale())
+        var rescaled = Rescale();
+        var restepped = Restep();
+        if (rescaled)
         {
             SyncData();
+            ResolveSelection();
+            Arrange();
+        }
+        else if (restepped)
+        {
+            Downsample(true);
             Arrange();
         }
     }

@@ -12,6 +12,8 @@ public sealed partial class MusselHeatmapView<TItem>
 
     private readonly HeatmapLayout layout = new();
 
+    private readonly ChartItemSelection<TItem> selection = new();
+
     private readonly List<CellView> cells = [];
 
     private readonly List<LabelView> labels = [];
@@ -29,6 +31,8 @@ public sealed partial class MusselHeatmapView<TItem>
     private string[] palette = [];
 
     private string emptyText = string.Empty;
+
+    private CellView? selectedCell;
 
     [Parameter]
     [EditorRequired]
@@ -73,6 +77,39 @@ public sealed partial class MusselHeatmapView<TItem>
     [Parameter]
     public ChartLegendPosition LegendPosition { get; set; } = ChartLegendPosition.Bottom;
 
+    [Parameter]
+    public ChartSelectionMode SelectionMode { get; set; }
+
+    [Parameter]
+    public TItem? SelectedItem { get; set; }
+
+    [Parameter]
+    public EventCallback<TItem?> SelectedItemChanged { get; set; }
+
+    internal override bool Selectable => SelectionMode != ChartSelectionMode.None;
+
+    protected override void OnParametersSet() => selection.Apply(Selectable, SelectedItem);
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => selection.NotifyAsync(SelectedItemChanged);
+
+    internal override async Task OnTapAsync(double x, double y)
+    {
+        if (!Selectable)
+        {
+            return;
+        }
+
+        var cell = layout.FindCell(x, y);
+        var source = cell >= 0 ? layout.GetSource(cell) : -1;
+        var changed = (source >= 0) && (source < copied.Count) ? selection.Toggle(source, copied[source]) : selection.Clear();
+        if (changed)
+        {
+            StateHasChanged();
+        }
+
+        await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
+    }
+
     private void Prepare()
     {
         var culture = Culture ?? CultureInfo.CurrentCulture;
@@ -100,6 +137,8 @@ public sealed partial class MusselHeatmapView<TItem>
         }, ReadEntries());
 
         emptyText = layout.HasValues ? string.Empty : EmptyText ?? string.Empty;
+        selection.Resolve(Selectable, copied);
+        ArrangeSelection();
         ArrangeCells();
         ArrangeLabels();
         ArrangeScale();
@@ -126,23 +165,40 @@ public sealed partial class MusselHeatmapView<TItem>
     private List<HeatmapEntry> ReadEntries()
     {
         entries.Clear();
-        if (Items is null)
+        if (Items is ChartRingBuffer<TItem> buffer)
         {
-            return entries;
+            buffer.CopyTo(copied);
+        }
+        else
+        {
+            copied.Clear();
+            if (Items is not null)
+            {
+                copied.AddRange(Items);
+            }
         }
 
-        var items = Items is ChartRingBuffer<TItem> buffer ? buffer.CopyTo(copied) : Items;
-
-        // ReSharper disable once ForCanBeConvertedToForeach
-        for (var i = 0; i < items.Count; i++)
+        foreach (var item in copied)
         {
-            var item = items[i];
             var label = (item as ChartEntry)?.Label;
             var value = Value?.Invoke(item) ?? (item as ChartEntry)?.Value ?? Double.NaN;
             entries.Add(new HeatmapEntry(Row?.Invoke(item), Column is not null ? Column(item) : label, Date?.Invoke(item), value));
         }
 
         return entries;
+    }
+
+    private void ArrangeSelection()
+    {
+        selectedCell = null;
+        var cell = layout.FindSourceCell(selection.Index);
+        if ((cell < 0) || !Double.IsFinite(layout.GetValue(cell)) || !(layout.CellWidth > 0) || !(layout.CellHeight > 0))
+        {
+            return;
+        }
+
+        var rect = layout.GetCellRect(cell);
+        selectedCell = new CellView(ChartFormat.Pixel(rect.X), ChartFormat.Pixel(rect.Y), ChartFormat.Pixel(rect.Width), ChartFormat.Pixel(rect.Height), null, null, null);
     }
 
     private void ArrangeCells()

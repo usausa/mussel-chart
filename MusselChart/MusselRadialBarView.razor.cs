@@ -25,6 +25,8 @@ public sealed partial class MusselRadialBarView
 
     private readonly RadialBarLayout layout = new();
 
+    private readonly ChartItemSelection<ChartEntry> selection = new();
+
     private readonly List<ChartLegendItem> legendItems = [];
 
     private readonly List<ChartEntry> copied = [];
@@ -35,13 +37,7 @@ public sealed partial class MusselRadialBarView
 
     private readonly List<ChartTipRow> tipRows = [];
 
-    private readonly List<ArcView> glowArcs = [];
-
     private readonly List<ArcView> markerArcs = [];
-
-    private readonly List<SweepView> glowSweeps = [];
-
-    private readonly List<CapView> glowCaps = [];
 
     private SweepView? markerSweep;
 
@@ -138,18 +134,51 @@ public sealed partial class MusselRadialBarView
     [Parameter]
     public ChartLegendValueMode LegendValueMode { get; set; }
 
+    [Parameter]
+    public ChartSelectionMode SelectionMode { get; set; }
+
+    [Parameter]
+    public ChartEntry? SelectedItem { get; set; }
+
+    [Parameter]
+    public EventCallback<ChartEntry?> SelectedItemChanged { get; set; }
+
+    internal override bool Selectable => SelectionMode != ChartSelectionMode.None;
+
     private bool HasThresholds => sorted.Count > 0;
 
     private double Sweep => SweepAngle > 0 ? Math.Min(SweepAngle, 360) : 360;
 
     private string? CapText => CapStyle == ChartCapStyle.Round ? "round" : null;
 
+    protected override void OnParametersSet() => selection.Apply(Selectable, SelectedItem);
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => selection.NotifyAsync(SelectedItemChanged);
+
+    internal override async Task OnTapAsync(double x, double y)
+    {
+        if (!Selectable)
+        {
+            return;
+        }
+
+        var slot = layout.FindRing(x, y);
+        var changed = (slot >= 0) && (slot < copied.Count) ? selection.Toggle(slot, copied[slot]) : selection.Clear();
+        if (changed)
+        {
+            StateHasChanged();
+        }
+
+        await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
+    }
+
     private void Prepare()
     {
         var culture = Culture ?? CultureInfo.CurrentCulture;
         WatchSource(Items);
         ApplySources();
-        var items = Items is ChartRingBuffer<ChartEntry> buffer ? buffer.CopyTo(copied) : Items ?? [];
+        var items = ReadItems();
+        selection.Resolve(Selectable, items);
         ChartFormat.SortThresholds(Thresholds, sorted);
         var markers = ThresholdMarkersVisible && HasThresholds;
         layout.Update(Width, Height, new RadialBarLayoutOptions
@@ -173,11 +202,12 @@ public sealed partial class MusselRadialBarView
             CenterLabel = CenterLabel,
             ValueFormat = ValueFormat,
             ValueFormatter = ValueFormatter,
+            Selected = selection.Index,
             Culture = culture
         }, items);
 
         var hover = TrackballMode == ChartTrackballMode.Hover;
-        ringClass = hover ? "mussel-rings mussel-rings-hover" : "mussel-rings";
+        ringClass = hover && (selection.Index < 0) ? "mussel-rings mussel-rings-hover" : "mussel-rings";
         var tips = hover && TooltipVisible;
         thicknessText = ChartGeometry.Text(layout.Thickness);
         markerWidthText = ChartGeometry.Text(layout.MarkerWidth);
@@ -186,9 +216,6 @@ public sealed partial class MusselRadialBarView
         emptyText = layout.HasValues ? string.Empty : EmptyText ?? string.Empty;
 
         ringViews.Clear();
-        glowArcs.Clear();
-        glowSweeps.Clear();
-        glowCaps.Clear();
         markerArcs.Clear();
         markerSweep = null;
         legendItems.Clear();
@@ -264,29 +291,6 @@ public sealed partial class MusselRadialBarView
                     }
                 }
             }
-
-            if (BarGlow)
-            {
-                foreach (var arc in arcs)
-                {
-                    if (arc.Class is null)
-                    {
-                        glowArcs.Add(arc);
-                    }
-                }
-
-                if (wrap is { } lap)
-                {
-                    glowArcs.Add(lap);
-                }
-
-                if (sweep is { } value)
-                {
-                    glowSweeps.Add(value);
-                }
-
-                glowCaps.AddRange(caps);
-            }
         }
 
         string? tip = null;
@@ -297,7 +301,32 @@ public sealed partial class MusselRadialBarView
             tip = ChartTip.Create(null, tipRows);
         }
 
-        return new RingView(row.Slot, tip, arcs, caps, sweep, wrap);
+        return new RingView(row.Slot, tip, arcs, caps, sweep, wrap, (selection.Index >= 0) && (row.Slot != selection.Index));
+    }
+
+    private List<ChartEntry> ReadItems()
+    {
+        if (Items is ChartRingBuffer<ChartEntry> buffer)
+        {
+            return buffer.CopyTo(copied);
+        }
+
+        copied.Clear();
+        if (Items is not null)
+        {
+            copied.AddRange(Items);
+        }
+
+        return copied;
+    }
+
+    private async Task ClickLegendAsync(string key)
+    {
+        if (Selectable && Int32.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var slot) && (slot < copied.Count))
+        {
+            selection.Toggle(slot, copied[slot]);
+            await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
+        }
     }
 
     private void AddSegments(List<ArcView> arcs, double radius, double ratio, string baseColor)
@@ -422,5 +451,5 @@ public sealed partial class MusselRadialBarView
 
     private readonly record struct SweepView(string X, string Y, string Size, string Style);
 
-    private sealed record RingView(int Key, string? Tip, List<ArcView> Arcs, List<CapView> Caps, SweepView? Sweep, ArcView? Wrap);
+    private sealed record RingView(int Key, string? Tip, List<ArcView> Arcs, List<CapView> Caps, SweepView? Sweep, ArcView? Wrap, bool Dimmed);
 }

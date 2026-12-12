@@ -5,7 +5,7 @@
 <MudText Typo="Typo.h6" HtmlTag="h1" Class="mt-2 mb-2">Charts</MudText>
 <div class="grid">
     <SampleCard Title="Temperature (°C) with thresholds">
-        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" Thresholds="TemperatureThresholds" ThresholdsMode="ChartThresholdsMode.Lines | ChartThresholdsMode.Bands" TrackingGroup="weather">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" Thresholds="TemperatureThresholds" ThresholdsMode="ChartThresholdsMode.Lines | ChartThresholdsMode.Bands" TrackingGroup="weather" SelectionMode="ChartSelectionMode.Item">
             <DateTimeAxis />
             <NumericAxis SoftMinimum="10" SoftMaximum="35" />
             <LineSeries Items="Weather" X="static x => x.Time" Y="static x => x.Tokyo" Title="Tokyo" ValueFormat="{0:N1} °C" />
@@ -51,6 +51,17 @@
             <LineSeries Items="Latency" X="static x => x.Time" Y="static x => x.Median" Title="p50" />
             <LineSeries Items="Latency" X="static x => x.Time" Y="static x => x.Tail" Title="p99" />
         </MusselChartView>
+    </SampleCard>
+    <SampleCard Title="A day at one-second intervals">
+        <Actions>
+            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="dayRange is null" OnClick="ResetDay">Reset</MudButton>
+        </Actions>
+        <ChildContent>
+            <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" TimeRangeSelected="ZoomDay">
+                <DateTimeAxis Minimum="dayRange?.Start" Maximum="dayRange?.End" />
+                <LineSeries Items="Seconds" X="static x => x.Time" Y="static x => x.Value" Title="Requests" ValueFormat="{0:N1}" />
+            </MusselChartView>
+        </ChildContent>
     </SampleCard>
     <SampleCard Title="Daily profit">
         <MusselChartView Height="240" LegendMode="ChartLegendMode.Table" LegendValues="ChartLegendValues.Min | ChartLegendValues.Max | ChartLegendValues.Mean" LegendVisible="true" DataLabelsMode="ChartDataLabelsMode.MinMax">

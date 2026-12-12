@@ -41,6 +41,10 @@ internal sealed record PieLayoutOptions
 
     public IReadOnlySet<string>? HiddenLabels { get; init; }
 
+    public double Explode { get; init; }
+
+    public int Selected { get; init; } = -1;
+
     public CultureInfo Culture { get; init; } = CultureInfo.InvariantCulture;
 }
 
@@ -117,6 +121,8 @@ internal sealed class PieLayout
 
     public ChartCenterText? Center { get; private set; }
 
+    public PieSlice? SelectedSlice { get; private set; }
+
     private double StartAngle => options.StartAngle;
 
     private double SweepAngle => options.SweepAngle;
@@ -132,8 +138,10 @@ internal sealed class PieLayout
             MaxSlices = Math.Max(layoutOptions.MaxSlices, 1),
             Gap = Math.Max(layoutOptions.Gap, 0)
         };
-        area = (Padding, Padding, Math.Max(0, width - (Padding * 2)), Math.Max(0, height - (Padding * 2)));
+        var inset = Padding + Math.Max(options.Explode, 0);
+        area = (inset, inset, Math.Max(0, width - (inset * 2)), Math.Max(0, height - (inset * 2)));
         BuildSlices(items);
+        SelectedSlice = FindSelected();
         BuildLegend();
         PlacePie();
         PlaceOutsideLabels();
@@ -152,6 +160,32 @@ internal sealed class PieLayout
         return ChartGeometry.Slice(CenterX, CenterY, OuterRadius, InnerRadius, GetAngle(slice.Start), SweepAngle * (slice.End - slice.Start), startGap, endGap);
     }
 
+    public (double X, double Y) GetOffset(PieSlice slice)
+    {
+        if (!ReferenceEquals(slice, SelectedSlice) || !(options.Explode > 0))
+        {
+            return default;
+        }
+
+        var (x, y) = ChartGeometry.GetDirection(GetAngle((slice.Start + slice.End) / 2));
+        return (x * options.Explode, y * options.Explode);
+    }
+
+    public PieSlice? HitTest(double x, double y)
+    {
+        if (SelectedSlice is { } selected)
+        {
+            var (dx, dy) = GetOffset(selected);
+            if (ReferenceEquals(FindSliceAt(x - dx, y - dy), selected))
+            {
+                return selected;
+            }
+        }
+
+        var slice = FindSliceAt(x, y);
+        return ReferenceEquals(slice, SelectedSlice) ? null : slice;
+    }
+
     public (double X, double Y)? GetInsideLabel(PieSlice slice)
     {
         if ((slice.LabelText is null) || (OuterRadius <= 0))
@@ -162,6 +196,46 @@ internal sealed class PieLayout
         var radius = InnerRadius > 0 ? (OuterRadius + InnerRadius) / 2 : OuterRadius * LabelRadius;
         var (x, y) = ChartGeometry.GetPoint(CenterX, CenterY, radius, GetAngle((slice.Start + slice.End) / 2));
         return FitsSlice(slice, x, y) ? (x, y) : null;
+    }
+
+    private PieSlice? FindSelected()
+    {
+        foreach (var slice in slices)
+        {
+            if (!slice.IsOthers && (slice.DataIndex == options.Selected))
+            {
+                return slice;
+            }
+        }
+
+        return null;
+    }
+
+    private PieSlice? FindSliceAt(double x, double y)
+    {
+        var dx = x - CenterX;
+        var dy = y - CenterY;
+        var distance = Math.Sqrt(Square(dx) + Square(dy));
+        if ((slices.Count == 0) || (distance < InnerRadius) || (distance > OuterRadius))
+        {
+            return null;
+        }
+
+        var fraction = ChartGeometry.Normalize(ChartGeometry.GetClockAngle(dx, dy) - StartAngle) / SweepAngle;
+        if (fraction > 1)
+        {
+            return null;
+        }
+
+        for (var i = 0; i < slices.Count; i++)
+        {
+            if ((fraction < slices[i].End) || (i == slices.Count - 1))
+            {
+                return fraction >= slices[i].Start ? slices[i] : null;
+            }
+        }
+
+        return null;
     }
 
     private bool FitsSlice(PieSlice slice, double x, double y)
@@ -601,7 +675,18 @@ internal sealed class PieLayout
     private void PrepareCenter()
     {
         Center = null;
-        if ((options.CenterValueMode == ChartCenterValueMode.None) || (InnerRadius <= 0) || (slices.Count == 0))
+        var mode = options.CenterValueMode;
+        if ((mode == ChartCenterValueMode.None) || (InnerRadius <= 0) || (slices.Count == 0))
+        {
+            return;
+        }
+
+        if ((mode != ChartCenterValueMode.Total) && (SelectedSlice is { } slice))
+        {
+            Center = FitCenter(slice.Value, String.IsNullOrEmpty(slice.Label) ? slice.PercentText : slice.Label + " " + slice.PercentText);
+        }
+
+        if ((Center is not null) || (mode == ChartCenterValueMode.Selected))
         {
             return;
         }

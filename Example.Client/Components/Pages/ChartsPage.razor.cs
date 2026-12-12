@@ -36,6 +36,10 @@ public sealed partial class ChartsPage
 
     private static readonly ValuePoint[] Empty = [];
 
+    private static readonly ValuePoint[] Seconds = CreateSeconds();
+
+    private ChartTimeRange? dayRange;
+
     private static WeatherPoint[] CreateWeather() =>
         Enumerable.Range(0, 48)
             .Select(static i => new WeatherPoint(
@@ -81,6 +85,25 @@ public sealed partial class ChartsPage
                 i % 11 == 7 ? 0 : Math.Round(0.002 * Math.Pow(10, 1.4 * (0.5 + (0.5 * Math.Sin(i * 0.45)))), 5),
                 Math.Round(0.05 * Math.Pow(10, 2.2 * (0.5 + (0.5 * Math.Sin((i * 0.3) + 1)))), 4)))
             .ToArray();
+
+    private static ValuePoint[] CreateSeconds()
+    {
+        var start = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        var points = new ValuePoint[86_400];
+        for (var i = 0; i < points.Length; i++)
+        {
+            var noise = Math.Sin(i * 12.9898) * 43758.5453;
+            var spike = i % 6143 == 1777 ? 30 + (((i / 6143) % 3) * 10) : 0;
+            var value = 40 + (25 * Math.Sin((i * 2 * Math.PI / points.Length) - (Math.PI / 2))) + ((noise - Math.Floor(noise)) * 8) - 4 + spike;
+            points[i] = new ValuePoint(start.AddSeconds(i), Math.Round(value, 1));
+        }
+
+        return points;
+    }
+
+    private void ZoomDay(ChartTimeRange range) => dayRange = range;
+
+    private void ResetDay() => dayRange = null;
 
     private sealed record WeatherPoint(DateTime Time, double Tokyo, double Osaka, double Humidity);
 

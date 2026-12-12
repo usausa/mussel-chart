@@ -65,6 +65,40 @@
     stroke-width: 1;
 }
 
+.mussel-series, .mussel-bars > rect, .mussel-markers > *, .mussel-data-label {
+    transition: opacity 150ms;
+}
+
+.mussel-dimmed, .mussel-picking > :not(.mussel-selected) {
+    opacity: 0.35;
+}
+
+.mussel-selection-marks {
+    pointer-events: none;
+}
+
+.mussel-selection-marks > * {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: mussel-selection 150ms ease-out;
+}
+
+@keyframes mussel-selection {
+    from {
+        scale: 0.6;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mussel-series, .mussel-bars > rect, .mussel-markers > *, .mussel-data-label {
+        transition: none;
+    }
+
+    .mussel-selection-marks > * {
+        animation: none;
+    }
+}
+
 .mussel-threshold {
     stroke-width: 2;
     stroke-dasharray: 10 10;
@@ -191,6 +225,27 @@
 
 .mussel-hover {
     pointer-events: none;
+}
+
+.mussel-chart[data-range] > .mussel-chart-svg {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.mussel-ranging {
+    cursor: zoom-in;
+}
+
+.mussel-range {
+    pointer-events: none;
+}
+
+.mussel-range ::deep rect {
+    fill: var(--mussel-primary-text, #0B0B0B);
+    fill-opacity: 0.2;
+    stroke: var(--mussel-secondary-text, #52514E);
+    stroke-width: 1;
+    shape-rendering: crispEdges;
 }
 
 .mussel-legend {

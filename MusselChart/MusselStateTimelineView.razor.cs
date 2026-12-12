@@ -71,6 +71,16 @@ public sealed partial class MusselStateTimelineView<TItem>
 
     private string? lineWidth;
 
+    private string rangePlot = string.Empty;
+
+    private long drawnStart;
+
+    private long drawnEnd;
+
+    private double drawnLeft;
+
+    private double drawnWidth;
+
     [Parameter]
     [EditorRequired]
     public IReadOnlyList<TItem>? Items { get; set; }
@@ -134,6 +144,14 @@ public sealed partial class MusselStateTimelineView<TItem>
     [Parameter]
     public TimeZoneInfo? TimeZone { get; set; }
 
+    [Parameter]
+    public EventCallback<ChartTimeRange> TimeRangeSelected { get; set; }
+
+    internal override bool RangeSelectable => TimeRangeSelected.HasDelegate && (drawnEnd > drawnStart);
+
+    internal override Task OnRangeAsync(double start, double end) =>
+        RangeSelectable ? ReportTimeRangeAsync(TimeRangeSelected, TimeAt(Math.Min(start, end)), TimeAt(Math.Max(start, end))) : Task.CompletedTask;
+
     private void Prepare()
     {
         var culture = Culture ?? CultureInfo.CurrentCulture;
@@ -170,6 +188,8 @@ public sealed partial class MusselStateTimelineView<TItem>
         plotTop = ChartFormat.Pixel(Padding);
         plotBottom = ChartFormat.Pixel(bottom);
         axisY = ChartFormat.Pixel(Height - 6);
+        (drawnStart, drawnEnd, drawnLeft, drawnWidth) = (start, end, left, plotWidth);
+        rangePlot = RangeSelectable ? ChartFormat.Pixel(left) + " " + plotTop + " " + ChartFormat.Pixel(left + plotWidth) + " " + plotBottom : string.Empty;
 
         var rows = layout.RowNames.Count;
         var ratio = Math.Clamp(RowHeight, 0, 1);
@@ -211,6 +231,9 @@ public sealed partial class MusselStateTimelineView<TItem>
 
         return entries;
     }
+
+    private long TimeAt(double pixel) =>
+        drawnStart + (long)Math.Round((Math.Clamp(pixel, drawnLeft, drawnLeft + drawnWidth) - drawnLeft) / drawnWidth * (drawnEnd - drawnStart));
 
     private static long ToLocal(long utcTicks, TimeZoneInfo zone) => ChartTime.ToZoneTicks(Math.Clamp(utcTicks, 0, DateTime.MaxValue.Ticks), zone);
 

@@ -42,6 +42,8 @@ internal sealed record RadialBarLayoutOptions
 
     public Func<double, string>? ValueFormatter { get; init; }
 
+    public int Selected { get; init; } = -1;
+
     public CultureInfo Culture { get; init; } = CultureInfo.InvariantCulture;
 }
 
@@ -83,6 +85,10 @@ internal sealed class RadialBarLayout
 
     private double valueTotal;
 
+    private double startAngle;
+
+    private double sweepAngle = 360;
+
     public IReadOnlyList<RadialBarRow> Rows => rows;
 
     public bool HasValues { get; private set; }
@@ -111,11 +117,41 @@ internal sealed class RadialBarLayout
     {
         Spacing = Math.Max(options.RingSpacing, 0);
         var sweep = options.SweepAngle > 0 ? Math.Min(options.SweepAngle, 360) : 360;
+        startAngle = options.StartAngle;
+        sweepAngle = sweep;
         var inner = Math.Clamp(options.InnerRadius, 0, 0.95);
         BuildRows(options, items);
         var plot = new Area(Padding, Padding, Math.Max(0, width - (Padding * 2)), Math.Max(0, height - (Padding * 2)));
         PlaceRings(plot, options, sweep, inner);
         PrepareCenter(options, plot);
+    }
+
+    public int FindRing(double x, double y)
+    {
+        if ((rows.Count == 0) || !(Thickness > 0))
+        {
+            return -1;
+        }
+
+        var dx = x - CenterX;
+        var dy = y - CenterY;
+        if ((sweepAngle < 360) && (ChartGeometry.Normalize(ChartGeometry.GetClockAngle(dx, dy) - startAngle) > sweepAngle))
+        {
+            return -1;
+        }
+
+        var distance = Math.Sqrt((dx * dx) + (dy * dy));
+        var half = (Thickness + Spacing) / 2;
+        foreach (var row in rows)
+        {
+            var radius = GetRingRadius(row.Slot);
+            if ((radius > 0) && (Math.Abs(distance - radius) <= half))
+            {
+                return row.Slot;
+            }
+        }
+
+        return -1;
     }
 
     public static int GetSegmentCount(double radius, double thickness, double sweepAngle, int segmentCount, double segmentGap)
@@ -224,12 +260,21 @@ internal sealed class RadialBarLayout
         }
 
         var edge = GetRingRadius(rows.Count - 1) - (Thickness / 2);
+        var mode = options.CenterValueMode;
+        if ((mode is ChartCenterValueMode.Auto or ChartCenterValueMode.Selected) && (options.Selected >= 0) && (options.Selected < rows.Count) && (rows[options.Selected].PercentText is { } selected))
+        {
+            Center = FitCenter(selected, rows[options.Selected].Label, edge, plot);
+            if (Center is not null)
+            {
+                return;
+            }
+        }
 
         if (options.CenterText is { } text)
         {
             Center = FitCenter(text, options.CenterLabel, edge, plot);
         }
-        else if (options.CenterValueMode == ChartCenterValueMode.Auto)
+        else if (mode == ChartCenterValueMode.Auto)
         {
             var first = rows[0];
             if (first.PercentText is { } percent)
@@ -237,7 +282,7 @@ internal sealed class RadialBarLayout
                 Center = FitCenter(percent, options.CenterLabel ?? first.Label, edge, plot);
             }
         }
-        else if ((options.CenterValueMode == ChartCenterValueMode.Total) && Double.IsFinite(valueTotal))
+        else if ((mode == ChartCenterValueMode.Total) && Double.IsFinite(valueTotal))
         {
             Center = FitCenter(ChartFormat.Value(valueTotal, options.ValueFormat, options.ValueFormatter, options.Culture), options.CenterLabel, edge, plot);
         }

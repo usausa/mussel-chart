@@ -4,22 +4,22 @@
     Prepare();
 }
 
-<ChartFrame Owner="this" ViewClass="mussel-pie" Attributes="AdditionalAttributes" LegendItems="legendItems" LegendPosition="LegendPosition" LegendToggleEnabled="LegendToggleEnabled" OnLegendClick="ToggleSlice">
-    <svg class="mussel-view-svg" width="@ChartFormat.Pixel(Width)" height="@ChartFormat.Pixel(Height)" viewBox="@ViewBox">
+<ChartFrame Owner="this" ViewClass="mussel-pie" Attributes="AdditionalAttributes" LegendItems="legendItems" LegendPosition="LegendPosition" LegendClickable="LegendToggleEnabled || Selectable" OnLegendClick="ClickLegendAsync">
+    <svg class="@svgClass" width="@ChartFormat.Pixel(Width)" height="@ChartFormat.Pixel(Height)" viewBox="@ViewBox">
         <g class="@sliceClass">
             @foreach (var slice in sliceViews)
             {
-                <path @key="slice.Key" class="mussel-slice" d="@slice.Path" fill="@slice.Color" fill-rule="evenodd" data-tip="@slice.Tip" />
+                <path @key="slice.Key" class="@slice.Class" d="@slice.Path" fill="@slice.Color" fill-rule="evenodd" style="@slice.Style" data-tip="@slice.Tip" />
             }
         </g>
         @foreach (var label in insideLabels)
         {
-            <g><text class="mussel-pie-label" x="@label.X" y="@label.Y" text-anchor="middle" dominant-baseline="central" fill="@label.Color">@label.Text</text></g>
+            <g><text class="@label.Class" x="@label.X" y="@label.Y" text-anchor="middle" dominant-baseline="central" fill="@label.Color" style="@label.Style">@label.Text</text></g>
         }
         @foreach (var label in outsideLabels)
         {
-            <polyline class="mussel-pie-leader" points="@label.Line" stroke="@label.Color" />
-            <g><text class="mussel-pie-outside" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" dominant-baseline="central">@label.Text</text></g>
+            <polyline class="@(label.Dimmed ? "mussel-pie-leader mussel-dimmed" : "mussel-pie-leader")" points="@label.Line" stroke="@label.Color" />
+            <g><text class="@(label.Dimmed ? "mussel-pie-outside mussel-dimmed" : "mussel-pie-outside")" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" dominant-baseline="central">@label.Text</text></g>
         }
         @if (layout.Center is { } center)
         {

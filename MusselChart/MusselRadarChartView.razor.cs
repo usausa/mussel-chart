@@ -117,6 +117,8 @@ public sealed partial class MusselRadarChartView
         };
 
         visible.Clear();
+        laidOut.Clear();
+        laidOut.AddRange(seriesList);
         while (points.Count < seriesList.Count)
         {
             points.Add([]);
@@ -137,8 +139,10 @@ public sealed partial class MusselRadarChartView
         }
 
         copies.Clear();
+        ResolveSelection();
 
         layout.Update(Width, Height, options, points, visible, RingMargin);
+        PrepareSelection();
 
         gridPath = layout.AxisCount > 0 ? layout.CreateGridPath() : string.Empty;
         centerX = ChartGeometry.Text(layout.CenterX);
@@ -161,10 +165,12 @@ public sealed partial class MusselRadarChartView
             if (visible[s] && (layout.AxisCount > 0))
             {
                 var series = seriesList[s];
-                polygons.Add(new PolygonView(layout.CreatePolygon(s), colors[s], series.FillOpacity.ToString("0.###", CultureInfo.InvariantCulture), ChartFormat.Pixel(series.Thickness)));
+                var dimmed = (pickedSeries >= 0) && (s != pickedSeries);
+                polygons.Add(new PolygonView(series.LegendKey, layout.CreatePolygon(s), colors[s], series.FillOpacity.ToString("0.###", CultureInfo.InvariantCulture), ChartFormat.Pixel(series.Thickness), dimmed ? "mussel-radar-fill mussel-dimmed" : "mussel-radar-fill"));
             }
         }
 
+        ArrangeSelectionMarks();
         ArrangeLabels();
         ArrangeAreas(culture);
         ArrangeLegend();
@@ -179,11 +185,12 @@ public sealed partial class MusselRadarChartView
             return;
         }
 
-        foreach (var axis in layout.Axes)
+        for (var k = 0; k < layout.Axes.Count; k++)
         {
+            var axis = layout.Axes[k];
             if (axis.Text is not null)
             {
-                axisLabels.Add(new AxisLabelView(ChartGeometry.Text(axis.LabelX), ChartGeometry.Text(axis.LabelY), axis.Anchor, axis.Text));
+                axisLabels.Add(new AxisLabelView(ChartGeometry.Text(axis.LabelX), ChartGeometry.Text(axis.LabelY), axis.Anchor, axis.Text, (k == pickedAxis) && (pickedSeries < 0) ? "mussel-radar-axis mussel-radar-picked" : "mussel-radar-axis"));
             }
         }
 
@@ -289,9 +296,9 @@ public sealed partial class MusselRadarChartView
         }
     }
 
-    private readonly record struct PolygonView(string Points, string Color, string Opacity, string Thickness);
+    private readonly record struct PolygonView(string Key, string Points, string Color, string Opacity, string Thickness, string Class);
 
-    private readonly record struct AxisLabelView(string X, string Y, string Anchor, string Text);
+    private readonly record struct AxisLabelView(string X, string Y, string Anchor, string Text, string Class);
 
     private readonly record struct LevelLabelView(string Y, string Text, string BoxX, string BoxY, string BoxWidth, string BoxHeight);
 

@@ -2,8 +2,12 @@
     fill: none;
 }
 
-.mussel-ring {
+.mussel-ring, .mussel-radial-glow > g {
     transition: opacity 150ms;
+}
+
+.mussel-dimmed {
+    opacity: 0.35;
 }
 
 @media (hover: hover) {
@@ -49,7 +53,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .mussel-ring {
+    .mussel-ring, .mussel-radial-glow > g {
         transition: none;
     }
 }

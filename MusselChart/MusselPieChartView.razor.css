@@ -1,5 +1,13 @@
-.mussel-slice {
+.mussel-slice, .mussel-pie-label {
+    transition: opacity 150ms, translate 150ms;
+}
+
+.mussel-pie-leader, .mussel-pie-outside, .mussel-still .mussel-slice, .mussel-still .mussel-pie-label {
     transition: opacity 150ms;
+}
+
+.mussel-dimmed {
+    opacity: 0.35;
 }
 
 @media (hover: hover) {
@@ -34,7 +42,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .mussel-slice {
+    .mussel-slice, .mussel-pie-label, .mussel-pie-leader, .mussel-pie-outside, .mussel-still .mussel-slice, .mussel-still .mussel-pie-label {
         transition: none;
     }
 }

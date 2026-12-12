@@ -19,6 +19,9 @@ Axes and series are written as child components, and every component passes othe
 | `TrackballMode` | `ChartTrackballMode` | `Hover` | `None` turns the crosshair and the tooltip off for the pointer over this chart; a chart in a `TrackingGroup` still follows the others |
 | `TooltipVisible` | `bool` | `true` | `false` keeps only the crosshair and the points |
 | `TrackingGroup`, `TrackingGroupMode` | `string?`, `ChartTrackingGroupMode` | `null`, `Crosshair` | Charts of the same group follow the chart under the pointer; `Tooltip` also shows their tooltips |
+| `SelectionMode`, `SelectedItem`, `SelectedSeries` | `ChartSelectionMode`, `object?`, `ChartSeries?` | `None`, `null`, `null` | `Item` selects the item under a tap or a click, and `Category` the X under it; bind `SelectedItem` and `SelectedSeries` with `SelectedItemChanged` and `SelectedSeriesChanged`. See Selection |
+| `TimeRangeSelected` | `EventCallback<ChartTimeRange>` | | Reports the times of a drag across the plot of a time X axis. See Time ranges |
+| `Downsampling` | `ChartDownsampling` | `Auto` | `Auto` draws lines and areas of many points from the first, the lowest, the highest and the last point of each step narrower than a pixel; `None` draws every point. See Downsampling |
 | `Thresholds`, `ThresholdsMode` | `IReadOnlyList<ChartThreshold>?`, `ChartThresholdsMode` | `null`, `None` | Threshold `Lines` and `Bands` on the value axis of the `YAxis` of each threshold, in the `Color` of each threshold, the color of its `Level`, or `--mussel-secondary-text` without either; a band reaches the next threshold of the same axis, and `Secondary` without a second axis takes the value axis. Other views do not use `YAxis` |
 | `Annotations` | `IReadOnlyList<ChartAnnotation>?` | `null` | `ChartReferenceLine` and `ChartReferenceBand` items: lines and ranges of averages, targets and events, with their `Label` in the plot. See Annotations |
 | `Culture`, `TimeZone` | `CultureInfo?`, `TimeZoneInfo?` | current culture, local zone | Formats and the zone of the times; a `DateTime` without a kind is read in that zone; positions and lengths follow real time across a change of the offset, so the repeated hour of a change shows its labels twice; the default time labels use `/` and `:` in every culture, with the day or the month first as in the culture, and the tooltip adds the date when the view crosses midnight in the zone, and the year when it crosses a year |
@@ -104,6 +107,28 @@ Thresholds mark where the state of a value changes: they take the colors of thei
 | Horizontal | The annotations turn with the axes: a `Y` line is vertical and an `X` line horizontal, and a band across the top of the plot puts its label at the top of the part in view |
 | Updates | `X` annotations keep their attributes when the window moves, and only the label of a band across the start of the window moves with it; `Y` annotations are written again when the value range changes |
 
+### Selection
+
+A tap or a click of the primary button selects, while a press that moves 5 pixels or more does not. Tapping the selected item again, or a place with nothing to select, clears the selection. The legend does not select, and the selection is apart from the tooltip and `TrackingGroup`.  
+
+| Item | Rule |
+|---|---|
+| `Item` | The marker of a scatter or a bubble series within 22 pixels, or within the radius of a larger bubble; the point of a line or an area at the nearest X, within half the spacing of its points, whose value is within 22 pixels; inside the plot, the bar in the slot under the tap, also above or below its end; and the area under the tap, at the nearer of the two points around it. Of equal candidates, the series drawn on top is taken |
+| `Category` | The X of what `Item` would select, or the X under the tap inside the plot. `SelectedItem` is the item at the nearest X of the first visible series with a value there, and `SelectedSeries` is `null` |
+| Look | `Item` dims the other line and area series, the other bars and the other markers, and `Category` the bars and the markers at other X, to 35% over 150 ms; labels inside bars dim with their bar. The selected point of a line or an area, or every line and area at the X with `Category`, gets a marker of the size and shape of the series that grows from 60%. Nothing moves when the system asks for reduced motion |
+| Items | `SelectedItem` is matched with `Equals` among the `Items` of the series, those of `SelectedSeries` first and visible series before hidden ones; an item of a `ChartRingBuffer` is followed by its place, and other lists are searched again at each render. An item that is not in the data stays in `SelectedItem` without a mark until it comes, and one that leaves the data clears the selection and calls both callbacks, the series first. A hidden series keeps its selection without drawing it, and `None` clears the selection and calls the callbacks |
+
+### Time ranges
+
+With `TimeRangeSelected` set on a chart with a time X axis, dragging across the plot with the primary button of a mouse or a pen reports the times under the ends of the drag as a `ChartTimeRange`, whose `Start` and `End` are in UTC (`DateTimeKind.Utc`) and not rounded. The chart does not zoom by itself, so set `Minimum` and `Maximum` of the `DateTimeAxis` from the range.  
+A drag starts inside the plot and goes on outside it, with the band cut to the plot; a press that moves less than 5 pixels is a tap, and a range narrower than 5 pixels is not reported. The band spans the plot across the time axis in `--mussel-primary-text` at 20% with a 1-pixel line of `--mussel-secondary-text` inside, the pointer is `zoom-in` while dragging, and the tooltip and the crosshair keep following the pointer. Escape cancels the drag and goes no further. Touch does not drag, other charts of a `TrackingGroup` show no band, and the text of the chart cannot be selected.  
+`MusselStateTimelineView` takes `TimeRangeSelected` in the same way, along its time range.  
+
+### Downsampling
+
+With `Downsampling` `Auto`, a visible line or area series whose X is a time or a number in ascending order keeps the first, the lowest, the highest and the last point of each step of the X axis, so that peaks stay. Steps are powers of two of ticks, or of the unit of a numeric axis, from 0.4 to 1 pixel wide, aligned to their multiples, so that a new point changes only the last step. A point without a value is kept as a gap. The series of a stack keep the X kept by any of them, and a stack with a series that cannot be downsampled draws every point.  
+The line, the area, the markers and the tooltip use the kept points; the legend, the data labels, the screen reader summary, the selection, the live point and the range of the value axis use every point.  
+
 ### Screen readers
 
 The SVG of a chart gets `role="img"` and an `aria-label` that sums up the visible series with points in view, so that a screen reader reads one sentence instead of every label; the legend reads as before. Each series gives its title, or `Series 2` by its place among the series while two or more are visible, the number of its points in view, and its largest and smallest values with their X, the first of equal values; a range bar takes its low end for the smallest: `CPU: 180 points, max 92.5% (12:03:10), min 4.1% (12:00:20)`.  
@@ -126,11 +151,12 @@ Angles are degrees clockwise from 12 o'clock.
 | `MaxSlices`, `OthersThreshold`, `OthersLabel` | `int`, `double`, `string` | `8`, `0`, `Other` | The smallest items over the limit and two or more items below the share become one merged slice |
 | `LabelsMode`, `LabelContent` | `ChartPieLabelsMode`, `ChartPieLabelContent` | `None`, `Percent` | `Inside` draws the labels that fit in their slices; `Outside` draws them beside the pie with leader lines |
 | `LegendVisible`, `LegendPosition`, `LegendValueMode` | `bool?`, `ChartLegendPosition`, `ChartLegendValueMode` | `null`, `Bottom`, `None` | The legend and the value or the percentage in it; `null` shows the legend |
-| `LegendToggleEnabled` | `bool` | `false` | Clicking a legend item hides or shows the slice by its name; the merged slice and the last visible slice stay. Hidden slices show again when this is turned off or the legend is hidden |
-| `CenterValueMode`, `CenterValue`, `CenterLabel` | `ChartCenterValueMode`, `double?`, `string?` | `Auto`, `null`, `null` | The total or `CenterValue` in the hole, shrunk to fit, with the label under it; a value that is not finite shows neither |
+| `LegendToggleEnabled` | `bool` | `false` | Clicking a legend item hides or shows the slice by its name; the merged slice and the last visible slice stay. Hidden slices show again when this is turned off or the legend is hidden, and hiding the selected slice clears the selection |
+| `SelectionMode`, `SelectedItem` | `ChartSelectionMode`, `ChartEntry?` | `None`, `null` | A tap or a click on a slice selects its item, bound with `SelectedItemChanged`, and so does a click on a legend item without `LegendToggleEnabled`; `Category` acts as `Item`. The selected slice moves 6 pixels out and the others dim, and the pie is 6 pixels smaller while `SelectionMode` is not `None`. The merged slice is not selected, and tapping it keeps the selection. Taps and items follow the rules of `MusselChartView` |
+| `CenterValueMode`, `CenterValue`, `CenterLabel` | `ChartCenterValueMode`, `double?`, `string?` | `Auto`, `null`, `null` | The hole, shrunk to fit: `Auto` shows the selected slice with its name and percentage under it, or else the total or `CenterValue` with the label under it; `Total` the total or `CenterValue`; `Selected` only the selected slice; `None` nothing. A value that is not finite shows nothing |
 | `CenterValueFormat`, `CenterValueFormatter` | `string?`, `Func<double, string>?` | `null` | Format of the center value; when neither is set, `ValueFormat` and `ValueFormatter` apply |
 | `ValueFormat`, `ValueFormatter`, `Culture` | | | Format of the slice values; the default is the compact number |
-| `TrackballMode`, `TooltipVisible`, `EmptyText` | | `Hover`, `true`, `null` | Hovering dims the other slices and shows the tooltip |
+| `TrackballMode`, `TooltipVisible`, `EmptyText` | | `Hover`, `true`, `null` | Hovering dims the other slices while none is selected, and shows the tooltip |
 
 ## ⭕ MusselRadialBarView
 
@@ -149,10 +175,11 @@ Concentric rings that compare several progress values, the first item being the 
 | `TrackVisible`, `BarGlow`, `ThresholdMarkersVisible` | `bool` | `true`, `false`, `false` | The rest of each ring; a glow under the values and the threshold ring; a thin ring of the threshold ranges outside the rings |
 | `OverflowMode` | `ChartOverflowMode` | `Clamp` | `Wrap` draws the part over the maximum on top of the first lap in a darker color |
 | `Thresholds` | `IReadOnlyList<ChartThreshold>?` | `null` | Colors by the percentage of the range from `Minimum` to `Maximum`; below the first threshold, a ring keeps its own color |
-| `CenterValueMode`, `CenterText`, `CenterLabel` | `ChartCenterValueMode`, `string?`, `string?` | `Auto`, `null`, `null` | `Auto` shows the outermost ring as a percentage with its name, or nothing when its value is not finite, and `Total` the sum of the finite values, or nothing when the sum is not finite; `CenterText` takes the place of the value in every mode, `None` included, while an item has a finite value; with no finite value in any item, `EmptyText` is drawn instead of the center |
+| `SelectionMode`, `SelectedItem` | `ChartSelectionMode`, `ChartEntry?` | `None`, `null` | A tap or a click on a ring or on its legend item selects its item, bound with `SelectedItemChanged`, and dims the other rings; `Category` acts as `Item`. Taps and items follow the rules of `MusselChartView` |
+| `CenterValueMode`, `CenterText`, `CenterLabel` | `ChartCenterValueMode`, `string?`, `string?` | `Auto`, `null`, `null` | `Auto` shows the selected ring, or else the outermost ring, as a percentage with its name, or nothing when its value is not finite; `Selected` only the selected ring; `Total` the sum of the finite values, or nothing when the sum is not finite; `CenterText` takes the place of the value in every mode, `None` included, while an item has a finite value, except for a selected ring in `Auto` and `Selected`; with no finite value in any item, `EmptyText` is drawn instead of the center |
 | `ValueFormat`, `ValueFormatter`, `Culture` | | | Format of the values; the default is the compact number |
 | `LegendVisible`, `LegendPosition`, `LegendValueMode` | `bool?`, `ChartLegendPosition`, `ChartLegendValueMode` | `null`, `Right`, `None` | The legend and the value or the percentage in it; `null` shows the legend |
-| `TrackballMode`, `TooltipVisible`, `EmptyText` | | `Hover`, `true`, `null` | Hovering dims the other rings and shows the tooltip |
+| `TrackballMode`, `TooltipVisible`, `EmptyText` | | `Hover`, `true`, `null` | Hovering dims the other rings while none is selected, and shows the tooltip |
 
 ⚠️ `Gradient` uses a CSS `conic-gradient` in a `foreignObject`, since SVG has no sweep gradient.  
 
@@ -169,6 +196,7 @@ Compares several series on axes that spread from the center, one axis per item.
 | `ValueFormat`, `ValueFormatter`, `Culture` | | | Format of the levels and of the series that set neither `ValueFormat` nor `ValueFormatter`; without either, the levels keep the decimals of the interval between them |
 | `LegendVisible`, `LegendPosition`, `LegendToggleEnabled` | `bool?`, `ChartLegendPosition`, `bool` | `null`, `Bottom`, `false` | `null` shows the legend for two or more series with a title; clicking an item hides or shows its series, and the last visible series stays. Hidden series show again when the toggle is turned off, when the legend is hidden, or when a series leaves the legend |
 | `TrackballMode`, `TooltipVisible`, `EmptyText` | | `Hover`, `true`, `null` | Hovering marks the axis in that direction and shows the values of every series |
+| `SelectionMode`, `SelectedItem`, `SelectedSeries` | `ChartSelectionMode`, `object?`, `RadarSeriesBase?` | `None`, `null`, `null` | `Item` selects the point within 22 pixels of a tap or a click, marks it and dims the other series; `Category` selects the axis in that direction, marks the point of every series on it and writes its name in `--mussel-primary-text`, with the item of the first visible series that has a value there and `SelectedSeries` left `null`. Bound with `SelectedItemChanged` and `SelectedSeriesChanged`; taps and items follow the rules of `MusselChartView` |
 
 | `RadarSeries<TItem>` | Description |
 |---|---|
@@ -197,6 +225,7 @@ The colors follow the Grafana heatmap, spread over 64 steps.
 | `ValueFormat`, `ValueFormatter`, `Culture` | | | Format of the values; without either format, the labels of the color scale keep the decimals of the interval between them, and below 1 also three significant digits (`0.00123`, `0.00235`), as the scale splits its range evenly; the week starts on the `FirstDayOfWeek` of the culture |
 | `LegendVisible`, `LegendPosition` | `bool?`, `ChartLegendPosition` | `null`, `Bottom` | The color scale and its side; `null` shows it |
 | `TrackballMode`, `TooltipVisible`, `EmptyText` | | `Hover`, `true`, `null` | Hovering frames the cell and shows the tooltip |
+| `SelectionMode`, `SelectedItem` | `ChartSelectionMode`, `TItem?` | `None`, `default` | A tap or a click on a cell with a value selects its item, bound with `SelectedItemChanged`, and frames the cell; `Category` acts as `Item`. Taps and items follow the rules of `MusselChartView` |
 
 Rows and columns follow the order of appearance, the first value of a cell is used and a cell without a value is drawn in `--mussel-track`. A matrix has a cell for every pair of a row name and a column name, those without a value included; when the cells are more than an `int` holds, it draws no cells and shows `EmptyText`.  
 A calendar runs from the first to the last date, up to the latest 1,000 weeks, with square cells and the month above the week where it starts. The months and the dates of the tooltips use the Gregorian calendar of the culture.  
@@ -221,6 +250,7 @@ Each item is the start of a state, which lasts until the next start in its row.
 | `ValueFormat`, `ValueFormatter`, `Culture`, `TimeZone` | | | Format of numeric states and the zone of the times; as in the main chart, the times use `/` and `:`, the order of the day and the month follows the culture, and the tooltip adds the date when the view or the band crosses midnight, and the year when the view crosses a year |
 | `LegendVisible`, `LegendPosition` | `bool?`, `ChartLegendPosition` | `null`, `Bottom` | The states or the threshold steps; `null` shows them |
 | `TrackballMode`, `TooltipVisible`, `EmptyText` | | `Hover`, `true`, `null` | The tooltip shows the start and the end, the state and the duration (`2h 30m`); an end beyond the range is shown as the end of the range, and the duration stops there |
+| `TimeRangeSelected` | `EventCallback<ChartTimeRange>` | | Reports the times of a drag across the plot, as in `MusselChartView` |
 
 Numbers without thresholds take a green to yellow to red scale between the smallest and the largest number of their row and have no legend, and text without a mapping is green, or with thresholds in the color of the lowest step. Thresholds without a step at `-∞` get one below their first step, named like `< 60`; it and the steps with neither `Color` nor `Level` are gray (`#B5B3AA`). A lone step at `-∞` without `Label` has no name: its bands carry no text, the legend leaves it out, and the tooltip leaves the state empty.  
 
@@ -291,4 +321,4 @@ The level colors of `MusselRadialBarView`, `MusselBarGaugeView`, `MusselStatView
 
 ## 🚧 Not supported yet
 
-Selection, downsampling, logarithmic X axes, and animations other than the live point and the length of bar gauges.  
+Logarithmic X axes, and animations other than the live point, the length of bar gauges and the selection.  

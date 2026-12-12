@@ -387,3 +387,406 @@ test('the nearest point is measured with the matrices of the plot of its axis', 
     assert.equal(best.marker, near);
     assert.equal(best.matrix, secondary);
 });
+
+function pointerChart(dataset, run) {
+    const saved = [globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.cancelAnimationFrame, globalThis.DOMPoint, globalThis.document, globalThis.window, globalThis.Node];
+    const keys = new Map();
+    const probes = [];
+    const observers = [];
+    globalThis.window = {
+        addEventListener: (name, handler, capture) => keys.set(handler, capture),
+        removeEventListener: (name, handler, capture) => {
+            if (keys.get(handler) === capture) {
+                keys.delete(handler);
+            }
+        }
+    };
+    globalThis.Node = { ELEMENT_NODE: 1 };
+    globalThis.document = {
+        createElementNS: () => ({ attributes: {}, setAttribute(name, value) { this.attributes[name] = value; } }),
+        elementFromPoint: (x, y) => {
+            probes.push([x, y]);
+            return null;
+        }
+    };
+    globalThis.ResizeObserver = class { observe() { } disconnect() { } };
+    globalThis.MutationObserver = class {
+        constructor(callback) {
+            observers.push(callback);
+        }
+
+        observe() { }
+
+        disconnect() { }
+    };
+    globalThis.cancelAnimationFrame = () => { };
+    globalThis.DOMPoint = class {
+        constructor(x, y) {
+            this.x = x;
+            this.y = y;
+        }
+
+        matrixTransform(m) {
+            return { x: (m.a * this.x) + (m.c * this.y) + m.e, y: (m.b * this.x) + (m.d * this.y) + m.f };
+        }
+    };
+    try {
+        const listeners = {};
+        const calls = [];
+        const captures = new Set();
+        const classes = new Set();
+        const layer = {
+            dataset: { plot: '50 10 450 200' },
+            children: [],
+            get firstElementChild() { return this.children[0] ?? null; },
+            appendChild(child) { this.children.push(child); },
+            replaceChildren() { this.children = []; }
+        };
+        const svg = { contains: target => target === 'plot', getScreenCTM: () => ({ inverse: () => ({ a: 2, b: 0, c: 0, d: 2, e: -10, f: -20 }) }) };
+        const element = {
+            dataset,
+            classList: { add: name => classes.add(name), remove: name => classes.delete(name) },
+            setPointerCapture: id => captures.add(id),
+            hasPointerCapture: id => captures.has(id),
+            releasePointerCapture: id => captures.delete(id),
+            addEventListener: (name, handler) => (listeners[name] ??= []).push(handler),
+            removeEventListener: (name, handler) => {
+                const list = listeners[name] ?? [];
+                const index = list.indexOf(handler);
+                if (index >= 0) {
+                    list.splice(index, 1);
+                }
+            },
+            contains: () => false,
+            querySelectorAll: () => [],
+            querySelector: selector => (selector === 'svg' ? svg : selector === '.mussel-range' ? layer : null)
+        };
+        const attached = attach(element, { invokeMethodAsync: (...args) => { calls.push(args); return Promise.resolve(); } });
+        const fire = (name, e) => [...(listeners[name] ?? [])].forEach(handler => handler({ isPrimary: true, button: 0, pointerId: 1, pointerType: 'mouse', target: 'plot', ...e }));
+        const press = key => {
+            const e = { key, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
+            [...keys.keys()].forEach(handler => handler(e));
+            return e;
+        };
+        run(fire, { layer, captures, classes, keys, press, probes, observers, listeners });
+        attached.dispose();
+        return calls;
+    } finally {
+        [globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.cancelAnimationFrame, globalThis.DOMPoint, globalThis.document, globalThis.window, globalThis.Node] = saved;
+    }
+}
+
+test('a press that moves less than five pixels is sent as one tap at the press in svg coordinates', () => {
+    let captured = null;
+    const calls = pointerChart({ select: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        captured = chart.captures.size;
+        fire('pointermove', { clientX: 104, clientY: 52.9 });
+        fire('pointerup', { clientX: 104, clientY: 52.9 });
+    });
+
+    assert.equal(captured, 0);
+    assert.deepEqual(calls, [['OnTapAsync', 190, 80]]);
+});
+
+test('a press that moves five pixels is not a tap even when it comes back', () => {
+    const calls = pointerChart({ select: '' }, fire => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 104, clientY: 53 });
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        fire('pointerup', { clientX: 100, clientY: 50 });
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointerup', { clientX: 104, clientY: 53 });
+    });
+
+    assert.deepEqual(calls, []);
+});
+
+test('a chart without selection sends no taps', () => {
+    const calls = pointerChart({}, fire => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointerup', { clientX: 100, clientY: 50 });
+    });
+
+    assert.deepEqual(calls, []);
+});
+
+test('only a press of the primary button inside the svg starts a tap', () => {
+    const calls = pointerChart({ select: '' }, fire => {
+        for (const press of [{ button: 2 }, { isPrimary: false }, { target: 'legend' }]) {
+            fire('pointerdown', { clientX: 100, clientY: 50, ...press });
+            fire('pointerup', { clientX: 100, clientY: 50, ...press });
+        }
+    });
+
+    assert.deepEqual(calls, []);
+});
+
+test('a drag of five pixels or more draws a band over the full height of the plot and sends the range on release', () => {
+    let drawn = null;
+    let during = null;
+    let after = null;
+    const calls = pointerChart({ range: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        during = { captured: chart.captures.has(1) };
+        fire('pointermove', { clientX: 130, clientY: 60 });
+        drawn = { ...chart.layer.firstElementChild.attributes };
+        during.ranging = chart.classes.has('mussel-ranging');
+        fire('pointerup', { clientX: 130, clientY: 60 });
+        after = { band: chart.layer.firstElementChild, ranging: chart.classes.has('mussel-ranging'), captured: chart.captures.has(1), keys: chart.keys.size };
+    });
+
+    assert.deepEqual(calls, [['OnRangeAsync', 190, 250]]);
+    assert.deepEqual(drawn, { x: 190.5, y: 10.5, width: 59, height: 189 });
+    assert.deepEqual(during, { captured: true, ranging: true });
+    assert.deepEqual(after, { band: null, ranging: false, captured: false, keys: 0 });
+});
+
+test('the band stops at the edges of the plot while the drag goes on outside it', () => {
+    let drawn = null;
+    const calls = pointerChart({ range: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 400, clientY: 300 });
+        drawn = { ...chart.layer.firstElementChild.attributes };
+        fire('pointerup', { clientX: 400, clientY: 300 });
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: -50, clientY: 50 });
+        fire('pointerup', { clientX: -50, clientY: 50 });
+    });
+
+    assert.deepEqual(drawn, { x: 190.5, y: 10.5, width: 259, height: 189 });
+    assert.deepEqual(calls, [['OnRangeAsync', 190, 450], ['OnRangeAsync', 50, 190]]);
+});
+
+test('a horizontal chart draws the band across the full width of the plot and sends the range along its height', () => {
+    let drawn = null;
+    const calls = pointerChart({ range: '', orientation: 'horizontal' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 110, clientY: 80 });
+        drawn = { ...chart.layer.firstElementChild.attributes };
+        fire('pointerup', { clientX: 110, clientY: 80 });
+    });
+
+    assert.deepEqual(drawn, { x: 50.5, y: 80.5, width: 399, height: 59 });
+    assert.deepEqual(calls, [['OnRangeAsync', 80, 140]]);
+});
+
+test('escape during a drag removes the band and nothing is sent on release', () => {
+    let escape = null;
+    let after = null;
+    const calls = pointerChart({ range: '', select: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 130, clientY: 60 });
+        escape = chart.press('Escape');
+        after = { band: chart.layer.firstElementChild, ranging: chart.classes.has('mussel-ranging'), captured: chart.captures.has(1), keys: chart.keys.size };
+        fire('pointermove', { clientX: 160, clientY: 60 });
+        fire('pointerup', { clientX: 160, clientY: 60 });
+    });
+
+    assert.deepEqual(calls, []);
+    assert.deepEqual([escape.prevented, escape.stopped], [true, true]);
+    assert.deepEqual(after, { band: null, ranging: false, captured: false, keys: 0 });
+});
+
+test('other keys and keys pressed before the drag leave the press alone', () => {
+    let early = null;
+    let other = null;
+    const calls = pointerChart({ range: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        early = chart.keys.size;
+        fire('pointermove', { clientX: 130, clientY: 60 });
+        other = chart.press('Shift');
+        fire('pointerup', { clientX: 130, clientY: 60 });
+    });
+
+    assert.equal(early, 0);
+    assert.deepEqual([other.prevented, other.stopped], [false, false]);
+    assert.deepEqual(calls, [['OnRangeAsync', 190, 250]]);
+});
+
+test('a press outside the plot, by touch or on a chart without the range does not drag', () => {
+    const presses = [
+        [{ range: '' }, { clientX: 20, clientY: 50 }, 30],
+        [{ range: '' }, { clientX: 240, clientY: 50 }, -30],
+        [{ range: '' }, { clientX: 100, clientY: 10 }, -30],
+        [{ range: '' }, { clientX: 100, clientY: 150 }, -30],
+        [{ range: '' }, { clientX: 100, clientY: 50, pointerType: 'touch' }, 30],
+        [{}, { clientX: 100, clientY: 50 }, 30]
+    ];
+    for (const [dataset, press, dx] of presses) {
+        let captured = null;
+        const calls = pointerChart(dataset, (fire, chart) => {
+            fire('pointerdown', press);
+            captured = chart.captures.size;
+            fire('pointermove', { ...press, clientX: press.clientX + dx });
+            fire('pointerup', { ...press, clientX: press.clientX + dx });
+        });
+
+        assert.equal(captured, 0, JSON.stringify(press));
+        assert.deepEqual(calls, [], JSON.stringify(press));
+    }
+});
+
+test('a range less than five pixels wide along the axis is neither sent nor taken as a tap', () => {
+    const calls = pointerChart({ range: '', select: '' }, fire => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 101, clientY: 70 });
+        fire('pointerup', { clientX: 101, clientY: 70 });
+    });
+
+    assert.deepEqual(calls, []);
+});
+
+test('a range exactly five pixels wide along the axis is sent', () => {
+    const calls = pointerChart({ range: '' }, fire => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 102.5, clientY: 55 });
+        fire('pointerup', { clientX: 102.5, clientY: 55 });
+    });
+
+    assert.deepEqual(calls, [['OnRangeAsync', 190, 195]]);
+});
+
+test('a press that moves less than five pixels on a chart with both is a tap and draws no band', () => {
+    let band = null;
+    const calls = pointerChart({ range: '', select: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 102, clientY: 51 });
+        band = chart.layer.firstElementChild;
+        fire('pointerup', { clientX: 102, clientY: 51 });
+    });
+
+    assert.equal(band, null);
+    assert.deepEqual(calls, [['OnTapAsync', 190, 80]]);
+});
+
+test('a cancelled drag removes the band and disposing the chart ends a drag in progress', () => {
+    const states = [];
+    const calls = pointerChart({ range: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 130, clientY: 60 });
+        fire('pointercancel', {});
+        states.push({ band: chart.layer.firstElementChild, ranging: chart.classes.has('mussel-ranging'), keys: chart.keys.size });
+        fire('pointerup', { clientX: 130, clientY: 60 });
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 130, clientY: 60 });
+        states.push(chart);
+    });
+
+    const chart = states.pop();
+    assert.deepEqual(calls, []);
+    assert.deepEqual(states, [{ band: null, ranging: false, keys: 0 }]);
+    assert.deepEqual({ band: chart.layer.firstElementChild, ranging: chart.classes.has('mussel-ranging'), keys: chart.keys.size }, { band: null, ranging: false, keys: 0 });
+});
+
+test('while a drag holds the pointer the item under it is found by its position instead of the event target', () => {
+    let probes = null;
+    pointerChart({ range: '', trackball: 'hover', hover: 'item' }, (fire, chart) => {
+        fire('pointermove', { clientX: 90, clientY: 50 });
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 130, clientY: 60 });
+        fire('pointerup', { clientX: 130, clientY: 60 });
+        fire('pointermove', { clientX: 140, clientY: 60 });
+        probes = chart.probes;
+    });
+
+    assert.deepEqual(probes, [[130, 60]]);
+});
+
+test('a cancelled press and a release of another pointer are not taps', () => {
+    const calls = pointerChart({ select: '' }, fire => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointercancel', { clientX: 100, clientY: 50 });
+        fire('pointerup', { clientX: 100, clientY: 50 });
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointerup', { clientX: 100, clientY: 50, pointerId: 2 });
+    });
+
+    assert.deepEqual(calls, []);
+});
+
+test('a move of another pointer does not end a tap', () => {
+    const calls = pointerChart({ select: '' }, fire => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 130, clientY: 60, pointerId: 2 });
+        fire('pointerup', { clientX: 100, clientY: 50 });
+    });
+
+    assert.deepEqual(calls, [['OnTapAsync', 190, 80]]);
+});
+
+test('a new press ends the drag in progress', () => {
+    let state = null;
+    const calls = pointerChart({ range: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 130, clientY: 60 });
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        state = { band: chart.layer.firstElementChild, ranging: chart.classes.has('mussel-ranging'), keys: chart.keys.size };
+    });
+
+    assert.deepEqual(state, { band: null, ranging: false, keys: 0 });
+    assert.deepEqual(calls, []);
+});
+
+test('the band stays one rect however many moves draw it', () => {
+    let count = null;
+    pointerChart({ range: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 130, clientY: 60 });
+        fire('pointermove', { clientX: 150, clientY: 60 });
+        count = chart.layer.children.length;
+        fire('pointerup', { clientX: 150, clientY: 60 });
+    });
+
+    assert.equal(count, 1);
+});
+
+test('the band starts at the edge of a plot that shrank under the press', () => {
+    let drawn = null;
+    const calls = pointerChart({ range: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        chart.layer.dataset.plot = '200 10 450 200';
+        fire('pointermove', { clientX: 130, clientY: 60 });
+        drawn = { ...chart.layer.firstElementChild.attributes };
+        fire('pointerup', { clientX: 130, clientY: 60 });
+    });
+
+    assert.deepEqual(drawn, { x: 200.5, y: 10.5, width: 49, height: 189 });
+    assert.deepEqual(calls, [['OnRangeAsync', 200, 250]]);
+});
+
+test('the escape listener is added and removed in the capture phase', () => {
+    let during = null;
+    let after = null;
+    pointerChart({ range: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 130, clientY: 60 });
+        during = [...chart.keys.values()];
+        fire('pointerup', { clientX: 130, clientY: 60 });
+        after = chart.keys.size;
+    });
+
+    assert.deepEqual(during, [true]);
+    assert.equal(after, 0);
+});
+
+test('a change inside the band does not make the hover look again', () => {
+    let probes = null;
+    pointerChart({ range: '', trackball: 'hover', hover: 'item' }, (fire, chart) => {
+        fire('pointermove', { clientX: 90, clientY: 50 });
+        const band = { nodeType: 1, closest: selector => (selector.split(',').map(x => x.trim()).includes('.mussel-range') ? chart.layer : null) };
+        chart.observers[0]([{ target: band }]);
+        probes = [...chart.probes];
+    });
+
+    assert.deepEqual(probes, []);
+});
+
+test('disposing the chart removes every pointer listener', () => {
+    let listeners = null;
+    pointerChart({ range: '', select: '' }, (fire, chart) => {
+        listeners = chart.listeners;
+    });
+
+    assert.deepEqual(Object.entries(listeners).filter(([, list]) => list.length > 0).map(([name]) => name), []);
+});

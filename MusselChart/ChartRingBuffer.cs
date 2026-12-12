@@ -153,6 +153,46 @@ public sealed class ChartRingBuffer<T> : IReadOnlyList<T>, IChartBuffer, INotify
         }
     }
 
+    internal bool TryGet(long itemSequence, int itemGeneration, out T item)
+    {
+        lock (sync)
+        {
+            var index = itemSequence - (sequence - count + 1);
+            if ((itemGeneration != generation) || (index < 0) || (index >= count))
+            {
+                item = default!;
+                return false;
+            }
+
+            item = buffer[Position((int)index)];
+            return true;
+        }
+    }
+
+    internal long Find(T item, long hint, out int itemGeneration)
+    {
+        lock (sync)
+        {
+            itemGeneration = generation;
+            var comparer = EqualityComparer<T>.Default;
+            var first = sequence - count + 1;
+            if ((hint >= first) && (hint <= sequence) && comparer.Equals(buffer[Position((int)(hint - first))], item))
+            {
+                return hint;
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                if (comparer.Equals(buffer[Position(i)], item))
+                {
+                    return first + i;
+                }
+            }
+
+            return -1;
+        }
+    }
+
     private int Position(int index) => (head - count + index + buffer.Length) % buffer.Length;
 }
 

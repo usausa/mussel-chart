@@ -45,6 +45,8 @@ public sealed partial class TimelinePage
         new("Worker 2", Origin.AddMinutes(200), Origin.AddMinutes(420), "Import")
     ];
 
+    private ChartTimeRange? range;
+
     private static LoadLevel[] CreateLevels()
     {
         var servers = new[] { "web-01", "web-02", "db-01" };
@@ -52,6 +54,10 @@ public sealed partial class TimelinePage
                 from step in Enumerable.Range(0, 16)
                 select new LoadLevel(servers[server], Origin.AddMinutes(step * 30), 45 + (50 * Math.Sin((step * 0.6) + (server * 1.2))))).ToArray();
     }
+
+    private void Zoom(ChartTimeRange value) => range = value;
+
+    private void Reset() => range = null;
 
     private sealed record ServerState(string Server, DateTime Start, string State);
 

@@ -3,7 +3,7 @@ namespace MusselChart.Internal;
 using System.Globalization;
 using System.Text;
 
-internal readonly record struct RadarPoint(string? Category, double Value);
+internal readonly record struct RadarPoint(string? Category, double Value, int Source = -1);
 
 internal readonly record struct RadarAxis(string? Text, double DirectionX, double DirectionY, double LabelX, double LabelY, string Anchor, string Header);
 
@@ -29,6 +29,8 @@ internal sealed record RadarLayoutOptions
 internal sealed class RadarLayout
 {
     public const double LabelFontSize = 11;
+
+    private const double PointRadius = 22;
 
     private const double Padding = 8;
 
@@ -66,6 +68,8 @@ internal sealed class RadarLayout
 
     private bool[] filled = [];
 
+    private int[] sources = [];
+
     private double margin;
 
     private static double LabelHeight => ChartText.LineHeight(LabelFontSize);
@@ -95,6 +99,72 @@ internal sealed class RadarLayout
     public bool HasValues { get; private set; }
 
     public double GetValue(int series, int axis) => values[(series * AxisCount) + axis];
+
+    public int GetSource(int series, int axis) => sources[(series * AxisCount) + axis];
+
+    public int FindSourceAxis(int series, int source)
+    {
+        if ((series < 0) || (series >= SeriesCount) || (source < 0))
+        {
+            return -1;
+        }
+
+        for (var k = 0; k < AxisCount; k++)
+        {
+            if (GetSource(series, k) == source)
+            {
+                return k;
+            }
+        }
+
+        return -1;
+    }
+
+    public (int Series, int Axis) FindNearestPoint(double x, double y, IReadOnlyList<bool> visible)
+    {
+        var result = (Series: -1, Axis: -1);
+        var nearest = PointRadius * PointRadius;
+        for (var s = Math.Min(visible.Count, SeriesCount) - 1; s >= 0; s--)
+        {
+            if (!visible[s])
+            {
+                continue;
+            }
+
+            for (var k = 0; k < AxisCount; k++)
+            {
+                var value = GetValue(s, k);
+                if (!Double.IsFinite(value))
+                {
+                    continue;
+                }
+
+                var (px, py) = GetPoint(k, GetRatio(value));
+                var distance = ((px - x) * (px - x)) + ((py - y) * (py - y));
+                if ((distance < nearest) || ((distance <= nearest) && (result.Series < 0)))
+                {
+                    nearest = distance;
+                    result = (s, k);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    public int FindAxis(double x, double y)
+    {
+        var dx = x - CenterX;
+        var dy = y - CenterY;
+        var limit = Radius + LabelGap;
+        if ((AxisCount == 0) || !(Radius > 0) || ((dx * dx) + (dy * dy) > limit * limit) || ((dx * dx) + (dy * dy) < Tolerance))
+        {
+            return -1;
+        }
+
+        var step = 360d / AxisCount;
+        return (int)Math.Round(ChartGeometry.Normalize(ChartGeometry.GetClockAngle(dx, dy)) / step) % AxisCount;
+    }
 
     public double GetRatio(double value)
     {
@@ -240,10 +310,12 @@ internal sealed class RadarLayout
         {
             values = new double[size];
             filled = new bool[size];
+            sources = new int[size];
         }
 
         Array.Fill(values, Double.NaN, 0, size);
         Array.Clear(filled, 0, size);
+        Array.Fill(sources, -1, 0, size);
         for (var s = 0; s < series.Count; s++)
         {
             var points = series[s];
@@ -256,6 +328,7 @@ internal sealed class RadarLayout
                 {
                     filled[slot] = true;
                     values[slot] = point.Value;
+                    sources[slot] = point.Source;
                 }
             }
         }

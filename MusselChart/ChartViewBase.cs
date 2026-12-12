@@ -57,6 +57,10 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
 
     internal string TooltipText => TooltipVisible ? "true" : "false";
 
+    internal virtual bool Selectable => false;
+
+    internal virtual bool RangeSelectable => false;
+
     internal bool Measured { get; private set; }
 
     internal bool Prerendering => (AssignedRenderMode is not null) && !RendererInfo.IsInteractive;
@@ -108,6 +112,34 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
         Measured = true;
         Width = rounded;
         StateHasChanged();
+    }
+
+    internal virtual Task OnTapAsync(double x, double y) => Task.CompletedTask;
+
+    internal virtual Task OnRangeAsync(double start, double end) => Task.CompletedTask;
+
+    private protected static Task ReportTimeRangeAsync(EventCallback<ChartTimeRange> callback, long start, long end)
+    {
+        var low = Math.Clamp(start, 0, DateTime.MaxValue.Ticks);
+        var high = Math.Clamp(end, 0, DateTime.MaxValue.Ticks);
+        return high > low ? callback.InvokeAsync(new ChartTimeRange(new DateTime(low, DateTimeKind.Utc), new DateTime(high, DateTimeKind.Utc))) : Task.CompletedTask;
+    }
+
+    internal async Task ReportAsync(Task task)
+    {
+        try
+        {
+            await task.ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not (JSDisconnectedException or OperationCanceledException))
+        {
+            if (!IsDisposed)
+            {
+                await DispatchExceptionAsync(ex).ConfigureAwait(true);
+            }
+
+            throw;
+        }
     }
 
     internal async Task AttachAsync(ElementReference element)

@@ -30,6 +30,10 @@
             <g><text class="mussel-view-label" x="@label.Position" y="@axisY" text-anchor="middle">@label.Text</text></g>
         }
         <g class="mussel-empty"><text x="50%" y="50%" text-anchor="middle" dominant-baseline="middle">@emptyText</text></g>
+        @if (RangeSelectable)
+        {
+            <g class="mussel-range" data-plot="@rangePlot"></g>
+        }
         <line class="mussel-cross" x1="0" x2="0" y1="@plotTop" y2="@plotBottom" visibility="hidden" />
         <g class="mussel-hover"></g>
     </svg>

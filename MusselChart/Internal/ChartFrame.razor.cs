@@ -26,7 +26,7 @@ public sealed partial class ChartFrame
     public ChartLegendPosition LegendPosition { get; set; } = ChartLegendPosition.Bottom;
 
     [Parameter]
-    public bool LegendToggleEnabled { get; set; }
+    public bool LegendClickable { get; set; }
 
     [Parameter]
     public EventCallback<string> OnLegendClick { get; set; }
@@ -42,7 +42,7 @@ public sealed partial class ChartFrame
                 ChartLegendPosition.Right => " mussel-view-legend-right",
                 _ => string.Empty
             };
-            var toggle = LegendToggleEnabled ? " mussel-view-toggle" : string.Empty;
+            var toggle = LegendClickable ? " mussel-view-toggle" : string.Empty;
             return $"mussel-view {ViewClass}{position}{toggle}";
         }
     }
