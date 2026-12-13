@@ -4,6 +4,8 @@ using System.Globalization;
 
 using Microsoft.AspNetCore.Components;
 
+using MusselChart.Internal;
+
 public sealed partial class MusselChartView
 {
     private readonly string clipId = "mussel-" + Guid.NewGuid().ToString("N")[..12];
@@ -21,6 +23,10 @@ public sealed partial class MusselChartView
     private SecondaryNumericAxis? secondaryAxis;
 
     private CultureInfo culture = CultureInfo.CurrentCulture;
+
+    private CultureInfo timeCultureSource = CultureInfo.InvariantCulture;
+
+    private CultureInfo timeCulture = CultureInfo.InvariantCulture;
 
     private TimeZoneInfo zone = TimeZoneInfo.Local;
 
@@ -251,18 +257,30 @@ public sealed partial class MusselChartView
     {
         EndChildren();
         culture = Culture ?? CultureInfo.CurrentCulture;
+        if (!ReferenceEquals(culture, timeCultureSource))
+        {
+            timeCultureSource = culture;
+            timeCulture = ChartCulture.Gregorian(culture);
+        }
+
         zone = TimeZone ?? TimeZoneInfo.Local;
         RestoreHiddenSeries();
         SyncData();
         ResolveSelection();
         Arrange();
-        var rescaled = Rescale();
+        var refitted = Refit();
         var restepped = Restep();
-        if (rescaled)
+        if (refitted)
         {
-            SyncData();
-            ResolveSelection();
-            Arrange();
+            var passes = 1;
+            do
+            {
+                SyncData();
+                ResolveSelection();
+                Arrange();
+                passes++;
+            }
+            while ((passes < MaxScalePasses) && Refit());
         }
         else if (restepped)
         {

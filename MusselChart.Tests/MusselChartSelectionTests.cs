@@ -545,6 +545,27 @@ public sealed class MusselChartSelectionTests : BunitContext
     }
 
     [Fact]
+    public async Task TheParentPassingTheSameItemAgainKeepsTheTapAndPassingTheTappedItemFirstTakesItBack()
+    {
+        var first = Samples(5, 0);
+        var items = new List<object?>();
+        var cut = RenderLines(first, Samples(5, 10), chart => chart
+            .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
+            .Add(static p => p.SelectedItem, first[1])
+            .Add(static p => p.SelectedItemChanged, items.Add));
+
+        await Tap(cut, LinePoint(cut, 0, 3));
+        cut.Render(parameters => parameters.Add(static p => p.SelectedItem, first[1]));
+        var kept = Number(Assert.Single(cut.FindAll(".mussel-selection-marks > circle")), "cx");
+        cut.Render(parameters => parameters.Add(static p => p.SelectedItem, first[3]));
+        cut.Render(parameters => parameters.Add(static p => p.SelectedItem, first[1]));
+
+        Assert.Equal([first[3]], items);
+        Assert.Equal(LinePoint(cut, 0, 3).X, kept, 1);
+        Assert.Equal(LinePoint(cut, 0, 1).X, Number(Assert.Single(cut.FindAll(".mussel-selection-marks > circle")), "cx"), 1);
+    }
+
+    [Fact]
     public void TheSelectedPointGetsAMarkerOfTheSeriesShapeEvenWithoutMarkers()
     {
         var first = Samples(5, 0);

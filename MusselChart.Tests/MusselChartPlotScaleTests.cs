@@ -8,6 +8,10 @@ public sealed class MusselChartPlotScaleTests : BunitContext
 
     private static readonly Sample[] Narrow = [new(Start, 0.001), new(Start.AddSeconds(1), 0.005), new(Start.AddSeconds(2), 0.003)];
 
+    private static readonly Sample[] Outlier = [new(Start, 1e6), new(Start.AddSeconds(1), 1e6 + 0.5), new(Start.AddSeconds(2), 0), new(Start.AddSeconds(3), 1e6 + 0.25)];
+
+    private static readonly Sample[] LogOutlier = [new(Start, 100), new(Start.AddSeconds(1), 100.0005), new(Start.AddSeconds(2), 0), new(Start.AddSeconds(3), 100.001)];
+
     public MusselChartPlotScaleTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
@@ -136,6 +140,55 @@ public sealed class MusselChartPlotScaleTests : BunitContext
     }
 
     [Fact]
+    public async Task PointsThatArriveWhileTheScaleIsChosenAgainKeepThePlotScaleWithinAThousand()
+    {
+        var buffer = new ChartRingBuffer<Sample>(3);
+        buffer.Push(new Sample(Start, 0));
+        buffer.Push(new Sample(Start.AddSeconds(1), 50));
+        buffer.Push(new Sample(Start.AddSeconds(2), 100));
+        var arriving = false;
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .AddChildContent<LineSeries<Sample>>(series => series
+                .Add(static p => p.Items, buffer)
+                .Add(static p => p.X, static x => x.Time)
+                .Add(static p => p.Y, x =>
+                {
+                    if (arriving)
+                    {
+                        arriving = false;
+                        foreach (var (second, value) in new[] { (6, 0.0030001), (7, 0.0030002), (8, 0.0030003) })
+                        {
+                            buffer.Push(new Sample(Start.AddSeconds(second), value));
+                        }
+                    }
+
+                    return x.Value;
+                })));
+
+        var scale = 0d;
+        List<double> drawn = [];
+        List<double> expected = [];
+        await cut.InvokeAsync(() =>
+        {
+            foreach (var (second, value) in new[] { (3, 0.001), (4, 0.005), (5, 0.003) })
+            {
+                buffer.Push(new Sample(Start.AddSeconds(second), value));
+            }
+
+            arriving = true;
+            cut.Render();
+            var matrix = Matrix(cut.Find(".mussel-plot"));
+            scale = -matrix[3];
+            drawn = Round(Points(cut.Find(".mussel-stroke path").GetAttribute("d")!).Select(x => Apply(matrix, x.X, x.Y).Y));
+            expected = Pixels(cut, 0.0030001, 0.0030002, 0.0030003);
+        });
+
+        Assert.InRange(scale, 1, 1000);
+        Assert.Equal(expected, drawn);
+    }
+
+    [Fact]
     public void ANewPointOfTheSameRangeLeavesTheWrittenChunksAlone()
     {
         var buffer = new ChartRingBuffer<Sample>(100);
@@ -176,6 +229,75 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         Assert.Equal("100", cut.Find("svg").GetAttribute("data-value-scale"));
         Assert.InRange(-Matrix(cut.Find(".mussel-plot"))[3], 1, 100);
         Assert.Equal(before, cut.Find(".mussel-stroke path").GetAttribute("d"));
+    }
+
+    [Fact]
+    public void ARangeFixedFarFromTheLowestValueMovesTheOriginToItSoSinglePrecisionKeepsThePointsInPlace()
+    {
+        var cut = RenderRange(Outlier, 1e6, 1e6 + 1, ChartScaleDistribution.Linear);
+
+        var matrix = Matrix(cut.Find(".mussel-plot"));
+        var points = Points(cut.Find(".mussel-stroke path").GetAttribute("d")!).Where(static (_, i) => i != 2).ToList();
+        Assert.Equal("1000000", cut.Find("svg").GetAttribute("data-value-base"));
+        Assert.All(points.Zip(Frame(cut, 0, 0.5, 0.25)), x => Assert.Equal(x.Second, Apply(matrix, x.First.X, x.First.Y).Y, 0.01));
+        Assert.All(points, x => Assert.Equal(Apply(matrix, x.X, x.Y).Y, Single(matrix, x.X, x.Y), 0.01));
+    }
+
+    [Fact]
+    public void ANarrowLogRangeTakesTheOriginFromTheLowestPositiveValueSoSinglePrecisionKeepsThePointsInPlace()
+    {
+        var cut = RenderRange(LogOutlier, 100, 100.001, ChartScaleDistribution.Log);
+
+        var matrix = Matrix(cut.Find(".mussel-plot"));
+        var points = Points(cut.Find(".mussel-stroke path").GetAttribute("d")!).Where(static (_, i) => i != 2).ToList();
+        var fractions = new[] { 100, 100.0005, 100.001 }.Select(static x => (Math.Log10(x) - 2) / (Math.Log10(100.001) - 2)).ToArray();
+        Assert.Equal("2", cut.Find("svg").GetAttribute("data-value-base"));
+        Assert.All(points.Zip(Frame(cut, fractions)), x => Assert.Equal(x.Second, Apply(matrix, x.First.X, x.First.Y).Y, 0.01));
+        Assert.All(points, x => Assert.Equal(Apply(matrix, x.X, x.Y).Y, Single(matrix, x.X, x.Y), 0.01));
+    }
+
+    [Theory]
+    [InlineData(ChartScaleDistribution.Linear)]
+    [InlineData(ChartScaleDistribution.Log)]
+    public void PointsFarOutsideANarrowRangeStopWithinTheReachOfTheBrowsersAndKeepTheirValues(ChartScaleDistribution distribution)
+    {
+        var cut = distribution == ChartScaleDistribution.Log ? RenderRange(LogOutlier, 100, 100.001, distribution) : RenderRange(Outlier, 1e6, 1e6 + 1, distribution);
+
+        var matrix = Matrix(cut.Find(".mussel-plot"));
+        var line = cut.Find(".mussel-stroke path");
+        var (x, y) = Points(line.GetAttribute("d")!).ElementAt(2);
+        Assert.InRange(Apply(matrix, x, y).Y - Frame(cut, 0)[0], 1e6, 8e6);
+        Assert.Equal("0", line.GetAttribute("data-values")!.Split(' ')[2]);
+    }
+
+    [Fact]
+    public void WideningTheRangeAgainDrawsTheFarPointWhereItIs()
+    {
+        var cut = RenderRange(Outlier, 1e6, 1e6 + 1, ChartScaleDistribution.Linear);
+
+        cut.FindComponent<NumericAxis>().Render(static parameters => parameters.Add(static p => p.Minimum, 0).Add(static p => p.Maximum, 2e6));
+
+        var matrix = Matrix(cut.Find(".mussel-plot"));
+        var line = cut.Find(".mussel-stroke path");
+        var (x, y) = Points(line.GetAttribute("d")!).ElementAt(2);
+        Assert.Equal(Frame(cut, 0)[0], Apply(matrix, x, y).Y, 0.01);
+        Assert.Null(line.GetAttribute("data-values"));
+    }
+
+    [Fact]
+    public void ALiveChartMovesItsOriginToANarrowRangeAndKeepsItForTheNextPoints()
+    {
+        var buffer = new ChartRingBuffer<Sample>(10);
+        buffer.Push(new Sample(Start, 0));
+        buffer.Push(new Sample(Start.AddSeconds(1), 1e6));
+        var cut = RenderRange(buffer, 1e6, 1e6 + 1, ChartScaleDistribution.Linear);
+        var before = cut.Find(".mussel-stroke path").GetAttribute("d");
+
+        buffer.Push(new Sample(Start.AddSeconds(2), 1e6 + 0.5));
+        cut.Render();
+
+        Assert.Equal("1000000", cut.Find("svg").GetAttribute("data-value-base"));
+        Assert.Equal(before + " 2,0.5", cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
 
     [Fact]
@@ -237,8 +359,21 @@ public sealed class MusselChartPlotScaleTests : BunitContext
             .Add(static p => p.X, static x => x.Time)
             .Add(static p => p.Y, static x => x.Value);
 
+    private static List<double> Frame(IRenderedComponent<MusselChartView> cut, params double[] fractions)
+    {
+        var labels = cut.FindAll(".mussel-axis:not([data-axis]) text[text-anchor='end']").Select(static x => Number(x, "y")).ToList();
+        var (bottom, top) = (labels.Max(), labels.Min());
+        return [.. fractions.Select(x => bottom + (x * (top - bottom)))];
+    }
+
     private static Sample[] StackItems(double factor) =>
         [new(Start, 0, 0.001 * factor), new(Start.AddSeconds(1), 0.002 * factor, 0.001 * factor), new(Start.AddSeconds(2), 0.001 * factor, 0.001 * factor)];
+
+    private IRenderedComponent<MusselChartView> RenderRange(IReadOnlyList<Sample> items, double minimum, double maximum, ChartScaleDistribution distribution) =>
+        Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .AddChildContent<NumericAxis>(axis => axis.Add(static p => p.Minimum, minimum).Add(static p => p.Maximum, maximum).Add(static p => p.ScaleDistribution, distribution))
+            .AddChildContent<LineSeries<Sample>>(series => Line(series, items)));
 
     private IRenderedComponent<MusselChartView> RenderStackedBars(double factor)
     {
@@ -292,6 +427,8 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         [.. element.GetAttribute("transform")!["matrix(".Length..^1].Split(' ').Select(static x => Double.Parse(x, CultureInfo.InvariantCulture))];
 
     private static (double X, double Y) Apply(double[] m, double x, double y) => ((m[0] * x) + (m[2] * y) + m[4], (m[1] * x) + (m[3] * y) + m[5]);
+
+    private static double Single(double[] m, double x, double y) => ((float)m[1] * (float)x) + ((float)m[3] * (float)y) + (float)m[5];
 
     private static double Number(IElement element, string name) => Double.Parse(element.GetAttribute(name)!, CultureInfo.InvariantCulture);
 }

@@ -809,14 +809,7 @@ internal sealed class HeatmapLayout
         }
 
         monthCulture = culture;
-        var format = culture.DateTimeFormat;
-        if ((format.Calendar is not GregorianCalendar) && (culture.OptionalCalendars.OfType<GregorianCalendar>().FirstOrDefault() is { } gregorian))
-        {
-            format = (DateTimeFormatInfo)format.Clone();
-            format.Calendar = gregorian;
-        }
-
-        monthFormat = format;
-        return format;
+        monthFormat = ChartCulture.Gregorian(culture).DateTimeFormat;
+        return monthFormat;
     }
 }

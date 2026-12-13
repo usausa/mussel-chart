@@ -62,6 +62,16 @@ public sealed partial class MusselChartView
 
     private const double MinPlotScale = 1;
 
+    private const double MaxOriginDistance = 1e5;
+
+    private const double MinFarDistance = 1e6;
+
+    private const double FarDistance = 3e6;
+
+    private const double MaxFarDistance = 8e6;
+
+    private const int MaxScalePasses = 3;
+
     private const string SecondaryName = "secondary";
 
     private static readonly bool[] NoLegendSections = [];
@@ -414,11 +424,13 @@ public sealed partial class MusselChartView
         axis.MarkerTransform = axis.Map.Translation;
     }
 
-    private bool Rescale()
+    private bool Refit()
     {
         var primaryScale = FitValueScale(valueScale, primary.Map.ScaleV);
         var secondaryScale = hasSecondaryAxis ? FitValueScale(secondaryValueScale, secondary.Map.ScaleV) : secondaryValueScale;
-        if (primaryScale.Equals(valueScale) && secondaryScale.Equals(secondaryValueScale))
+        var reframed = primary.Reframe(hasValueBase ? valueBase : null);
+        reframed = (hasSecondaryAxis && secondary.Reframe(hasSecondaryValueBase ? secondaryValueBase : null)) || reframed;
+        if (primaryScale.Equals(valueScale) && secondaryScale.Equals(secondaryValueScale) && !reframed)
         {
             return false;
         }
@@ -844,7 +856,7 @@ public sealed partial class MusselChartView
         var dayFirst = ChartFormat.IsDayFirst(culture);
         foreach (var (utc, local) in zoneTicks)
         {
-            var text = ChartFormat.Time(ChartDateTime.FromTicks(local), axis?.LabelFormat, axis?.LabelFormatter, interval.GetTickFormat(local, dayFirst), culture);
+            var text = ChartFormat.Time(ChartDateTime.FromTicks(local), axis?.LabelFormat, axis?.LabelFormatter, interval.GetTickFormat(local, dayFirst), timeCulture);
             positionTicks.Add(((utc - start) / span, text));
         }
     }
@@ -857,7 +869,7 @@ public sealed partial class MusselChartView
             return widths;
         }
 
-        var measured = ChartText.Measure(ChartFormat.Time(SampleTime, axis.LabelFormat, axis.LabelFormatter, string.Empty, culture), LabelFontSize);
+        var measured = ChartText.Measure(ChartFormat.Time(SampleTime, axis.LabelFormat, axis.LabelFormatter, string.Empty, timeCulture), LabelFontSize);
         return new TimeLabelWidths(Math.Max(widths.Second, measured), Math.Max(widths.Minute, measured), Math.Max(widths.Day, measured), Math.Max(widths.Month, measured));
     }
 
@@ -1554,6 +1566,16 @@ public sealed partial class MusselChartView
 
     private sealed class ValueAxisState
     {
+        private double readLow = Double.PositiveInfinity;
+
+        private double readHigh = Double.NegativeInfinity;
+
+        private double farLow = Double.NegativeInfinity;
+
+        private double farHigh = Double.PositiveInfinity;
+
+        private double? pinnedOrigin;
+
         public ValueAxisState(string? name)
         {
             Name = name;
@@ -1597,6 +1619,8 @@ public sealed partial class MusselChartView
 
         public string MarkerTransform { get; set; } = string.Empty;
 
+        public bool Clamps => !Double.IsNegativeInfinity(farLow) || !Double.IsPositiveInfinity(farHigh);
+
         public void Prepare(NumericAxis? axis, bool log)
         {
             Axis = axis;
@@ -1622,5 +1646,65 @@ public sealed partial class MusselChartView
             minimum = Math.Min(minimum, value);
             maximum = Math.Max(maximum, value);
         }
+
+        public double Fit(double coordinate)
+        {
+            readLow = Math.Min(readLow, coordinate);
+            readHigh = Math.Max(readHigh, coordinate);
+            return Math.Min(Math.Max(coordinate, farLow), farHigh);
+        }
+
+        public void ClearReads()
+        {
+            readLow = Double.PositiveInfinity;
+            readHigh = Double.NegativeInfinity;
+        }
+
+        public void ClearFrame()
+        {
+            pinnedOrigin = null;
+            farLow = Double.NegativeInfinity;
+            farHigh = Double.PositiveInfinity;
+        }
+
+        public double ResolveOrigin(double origin) => pinnedOrigin ?? origin;
+
+        public bool Reframe(double? origin)
+        {
+            var scaleV = Map.ScaleV;
+            if (!(scaleV > 0) || Double.IsInfinity(scaleV))
+            {
+                return false;
+            }
+
+            var low = Scale.Minimum;
+            var high = Scale.Maximum;
+            var changed = false;
+            if ((origin is { } value) && (Math.Max(Math.Abs(low - value), Math.Abs(high - value)) * scaleV > MaxOriginDistance))
+            {
+                pinnedOrigin = low;
+                changed = true;
+            }
+
+            var lowClamped = readLow < farLow;
+            if (!lowClamped || !IsWithinFar((low - farLow) * scaleV))
+            {
+                var needed = (low - readLow) * scaleV > MaxFarDistance;
+                changed = changed || lowClamped || needed;
+                farLow = needed ? low - (FarDistance / scaleV) : Double.NegativeInfinity;
+            }
+
+            var highClamped = readHigh > farHigh;
+            if (!highClamped || !IsWithinFar((farHigh - high) * scaleV))
+            {
+                var needed = (readHigh - high) * scaleV > MaxFarDistance;
+                changed = changed || highClamped || needed;
+                farHigh = needed ? high + (FarDistance / scaleV) : Double.PositiveInfinity;
+            }
+
+            return changed;
+        }
+
+        private static bool IsWithinFar(double distance) => (distance >= MinFarDistance) && (distance <= MaxFarDistance);
     }
 }

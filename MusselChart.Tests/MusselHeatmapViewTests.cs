@@ -280,14 +280,17 @@ public sealed class MusselHeatmapViewTests : BunitContext
         Assert.Contains("Mar", labels);
     }
 
-    [Fact]
-    public void CalendarMonthsUseGregorianNames()
+    [Theory]
+    [InlineData("ar-SA")]
+    [InlineData("fa-IR")]
+    [InlineData("th-TH")]
+    public void CalendarMonthsUseGregorianNames(string name)
     {
-        var culture = CultureInfo.GetCultureInfo("ar-SA");
+        var culture = CultureInfo.GetCultureInfo(name);
         var gregorian = (CultureInfo)culture.Clone();
         gregorian.DateTimeFormat.Calendar = culture.OptionalCalendars.OfType<GregorianCalendar>().First();
         var start = new DateTime(2026, 5, 4, 0, 0, 0, DateTimeKind.Unspecified);
-        var items = Enumerable.Range(0, 20).Select(i => new DayItem(start.AddDays(i), i)).ToArray();
+        var items = Enumerable.Range(0, 70).Select(i => new DayItem(start.AddDays(i), i)).ToArray();
 
         var cut = Render<MusselHeatmapView<DayItem>>(parameters => parameters
             .Add(static p => p.Items, items)
@@ -296,17 +299,23 @@ public sealed class MusselHeatmapViewTests : BunitContext
             .Add(static p => p.Value, static x => x.Value)
             .Add(static p => p.Culture, culture));
 
-        Assert.Contains(gregorian.DateTimeFormat.GetAbbreviatedMonthName(5), cut.FindAll(".mussel-view-label").Select(static x => x.TextContent));
+        var labels = cut.FindAll(".mussel-view-label").Select(static x => x.TextContent).ToList();
+        var months = Enumerable.Range(5, 3).Select(gregorian.DateTimeFormat.GetAbbreviatedMonthName).ToList();
+        Assert.All(months, x => Assert.Contains(x, labels));
+        Assert.All(items.Select(x => culture.DateTimeFormat.GetAbbreviatedMonthName(culture.Calendar.GetMonth(x.Date))).Distinct().Except(months), x => Assert.DoesNotContain(x, labels));
     }
 
-    [Fact]
-    public void CalendarTipsUseGregorianDates()
+    [Theory]
+    [InlineData("ar-SA")]
+    [InlineData("fa-IR")]
+    [InlineData("th-TH")]
+    public void CalendarTipsUseGregorianDates(string name)
     {
-        var culture = CultureInfo.GetCultureInfo("ar-SA");
+        var culture = CultureInfo.GetCultureInfo(name);
         var gregorian = (CultureInfo)culture.Clone();
         gregorian.DateTimeFormat.Calendar = culture.OptionalCalendars.OfType<GregorianCalendar>().First();
         var start = new DateTime(2026, 5, 4, 0, 0, 0, DateTimeKind.Unspecified);
-        var items = Enumerable.Range(0, 20).Select(i => new DayItem(start.AddDays(i), i)).ToArray();
+        var items = Enumerable.Range(0, 70).Select(i => new DayItem(start.AddDays(i), i)).ToArray();
 
         var cut = Render<MusselHeatmapView<DayItem>>(parameters => parameters
             .Add(static p => p.Items, items)
@@ -315,8 +324,8 @@ public sealed class MusselHeatmapViewTests : BunitContext
             .Add(static p => p.Value, static x => x.Value)
             .Add(static p => p.Culture, culture));
 
-        var titles = cut.FindAll(".mussel-heat-cells rect[data-tip]").Select(static x => JsonSerializer.Deserialize<JsonElement>(x.GetAttribute("data-tip")!).GetProperty("t").GetString()).ToArray();
-        Assert.Contains(start.ToString("d", gregorian) + " (" + gregorian.DateTimeFormat.GetAbbreviatedDayName(start.DayOfWeek) + ")", titles);
+        var titles = cut.FindAll(".mussel-heat-cells rect[data-tip]").Select(static x => JsonSerializer.Deserialize<JsonElement>(x.GetAttribute("data-tip")!).GetProperty("t").GetString()).Order(StringComparer.Ordinal);
+        Assert.Equal(items.Select(x => x.Date.ToString("d", gregorian) + " (" + gregorian.DateTimeFormat.GetAbbreviatedDayName(x.Date.DayOfWeek) + ")").Order(StringComparer.Ordinal), titles);
     }
 
     [Fact]

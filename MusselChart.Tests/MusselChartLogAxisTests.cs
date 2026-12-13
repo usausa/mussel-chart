@@ -30,7 +30,8 @@ public sealed class MusselChartLogAxisTests : BunitContext
         var cut = RenderLine([0, -5, 0.01, 10]);
 
         var line = cut.Find(".mussel-stroke path");
-        Assert.Equal("M0,-400 1,-400 2,-2 3,1", line.GetAttribute("d"));
+        Assert.Equal("-2", cut.Find("svg").GetAttribute("data-value-base"));
+        Assert.Equal("M0,-398 1,-398 2,0 3,3", line.GetAttribute("d"));
         Assert.Equal("0 -5 0.01 10", line.GetAttribute("data-values"));
         Assert.Equal(["0.01", "0.1", "1", "10"], AxisTexts(cut));
     }
@@ -215,10 +216,11 @@ public sealed class MusselChartLogAxisTests : BunitContext
             .AddChildContent<LineSeries<CategoryItem>>(series => series.Add(static p => p.Items, [new("A", 50), new("B", 50), new("C", 50)]).Add(static p => p.Category, static x => x.Name).Add(static p => p.Y, static x => x.Value).Add(static p => p.ShowMarkers, ChartVisibilityMode.Always).Add(static p => p.MarkerShape, ChartMarkerShape.Diamond)));
 
         var bars = cut.FindAll(".mussel-bars rect").ToList();
+        var origin = Number(cut.Find("svg"), "data-value-base");
         Assert.Equal(3, bars.Count);
-        Assert.Equal("0", bars[0].GetAttribute("y"));
+        Assert.Equal(0, origin + Number(bars[0], "y"), 6);
         Assert.Equal(Math.Log10(5), Number(bars[0], "height"), 6);
-        Assert.Equal("0", bars[1].GetAttribute("y"));
+        Assert.Equal(0, origin + Number(bars[1], "y"), 6);
         Assert.Equal(Math.Log10(500), Number(bars[1], "height"), 6);
         Assert.Equal("0", bars[2].GetAttribute("height"));
         Assert.Equal("500", bars[1].GetAttribute("data-v"));
@@ -233,7 +235,8 @@ public sealed class MusselChartLogAxisTests : BunitContext
             .AddChildContent<RangeBarSeries<CategoryItem>>(series => series.Add(static p => p.Items, [new("A", 0, 100), new("B", 10, 1000), new("C", -5, 20)]).Add(static p => p.Category, static x => x.Name).Add(static p => p.Low, static x => x.Value).Add(static p => p.High, static x => x.Other)));
 
         var bars = cut.FindAll(".mussel-bars rect").ToList();
-        Assert.Equal(["1", "1", "1"], bars.Select(static x => x.GetAttribute("y")));
+        var origin = Number(cut.Find("svg"), "data-value-base");
+        Assert.All(bars, x => Assert.Equal(1, origin + Number(x, "y"), 6));
         Assert.Equal(1, Number(bars[0], "height"), 6);
         Assert.Equal(2, Number(bars[1], "height"), 6);
         Assert.Equal(Math.Log10(20) - 1, Number(bars[2], "height"), 6);
@@ -249,9 +252,10 @@ public sealed class MusselChartLogAxisTests : BunitContext
             .AddChildContent<BarSeries<CategoryItem>>(series => series.Add(static p => p.Items, [new("A", 90)]).Add(static p => p.Category, static x => x.Name).Add(static p => p.Y, static x => x.Value).Add(static p => p.StackGroup, "s")));
 
         var bars = cut.FindAll(".mussel-bars rect").ToList();
-        Assert.Equal(2, Number(bars[1], "y") + Number(bars[1], "height"), 6);
-        Assert.True(Number(bars[0], "y") + Number(bars[0], "height") < 1);
-        Assert.True(Number(bars[1], "y") > 1);
+        var origin = Number(cut.Find("svg"), "data-value-base");
+        Assert.Equal(2, origin + Number(bars[1], "y") + Number(bars[1], "height"), 6);
+        Assert.True(origin + Number(bars[0], "y") + Number(bars[0], "height") < 1);
+        Assert.True(origin + Number(bars[1], "y") > 1);
     }
 
     [Fact]
@@ -262,7 +266,8 @@ public sealed class MusselChartLogAxisTests : BunitContext
             .AddChildContent<RangeBarSeries<CategoryItem>>(series => series.Add(static p => p.Items, [new("A", 0, 100), new("B", 10, 1000)]).Add(static p => p.Category, static x => x.Name).Add(static p => p.Low, static x => x.Value).Add(static p => p.High, static x => x.Other)));
 
         var bars = cut.FindAll(".mussel-bars rect").ToList();
-        Assert.Equal(["2", "3"], bars.Select(static x => x.GetAttribute("data-y")));
+        var origin = Number(cut.Find("svg"), "data-value-base");
+        Assert.Equal([2d, 3d], bars.Select(x => Math.Round(origin + Number(x, "data-y"), 6)));
         Assert.Equal(["0", "10"], bars.Select(static x => x.GetAttribute("data-low")));
         Assert.Equal(["100", "1000"], bars.Select(static x => x.GetAttribute("data-v")));
 
@@ -280,8 +285,9 @@ public sealed class MusselChartLogAxisTests : BunitContext
             .AddChildContent<ScatterSeries<PointItem>>(series => series.Add(static p => p.Items, [new(1, 100), new(2, 0.5)]).Add(static p => p.XValue, static x => x.X).Add(static p => p.Y, static x => x.Y)));
 
         var markers = cut.FindAll(".mussel-markers circle").OrderBy(static x => Number(x, "data-x")).ToList();
-        Assert.Equal("2", markers[0].GetAttribute("data-y"));
-        Assert.Equal(Math.Log10(0.5), Number(markers[1], "data-y"), 8);
+        var valueBase = Number(cut.Find("svg"), "data-value-base");
+        Assert.Equal(2, valueBase + Number(markers[0], "data-y"), 8);
+        Assert.Equal(Math.Log10(0.5), valueBase + Number(markers[1], "data-y"), 8);
         Assert.Equal(["100", "0.5"], markers.Select(static x => x.GetAttribute("data-v")));
         var origin = Double.Parse(cut.Find(".mussel-markers").GetAttribute("transform")!.Split(' ')[1].TrimEnd(')'), CultureInfo.InvariantCulture);
         var labels = cut.FindAll(".mussel-axis:not([data-axis]) text[text-anchor='end']").ToDictionary(static x => x.TextContent, static x => Number(x, "y"));
@@ -349,7 +355,7 @@ public sealed class MusselChartLogAxisTests : BunitContext
         var cut = RenderLine([0, 2, 100], chart: static p => p.Add(static x => x.DataLabelsMode, ChartDataLabelsMode.All), shape: ChartMarkerShape.Diamond);
 
         Assert.Equal(["100", "2"], cut.FindAll(".mussel-data-label").Select(static x => x.TextContent).Order(StringComparer.Ordinal));
-        Assert.Equal(["translate:1px 0.301029996px", "translate:2px 2px"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("style")));
+        Assert.Equal(["translate:1px 0px", "translate:2px 1.69897px"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("style")));
     }
 
     [Fact]

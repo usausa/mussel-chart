@@ -287,6 +287,23 @@ public sealed class MusselPieChartSelectionTests : BunitContext
     }
 
     [Fact]
+    public async Task TheParentPassingTheSameEntryAgainKeepsTheTapAndPassingTheTappedEntryFirstTakesItBack()
+    {
+        var selected = new List<ChartEntry?>();
+        var cut = RenderPie(Entries, selected, static parameters => parameters.Add(static p => p.SelectedItem, Entries[0]));
+
+        await Tap(cut, Label(cut, 1));
+        cut.Render(static parameters => parameters.Add(static p => p.SelectedItem, Entries[0]));
+        var kept = cut.FindAll("path.mussel-slice").Select(static x => x.GetAttribute("class")).ToList();
+        cut.Render(static parameters => parameters.Add(static p => p.SelectedItem, Entries[1]));
+        cut.Render(static parameters => parameters.Add(static p => p.SelectedItem, Entries[0]));
+
+        Assert.Equal([Entries[1]], selected);
+        Assert.Equal(["mussel-slice mussel-dimmed", "mussel-slice", "mussel-slice mussel-dimmed"], kept);
+        Assert.Equal(["mussel-slice", "mussel-slice mussel-dimmed", "mussel-slice mussel-dimmed"], cut.FindAll("path.mussel-slice").Select(static x => x.GetAttribute("class")));
+    }
+
+    [Fact]
     public async Task HoverDimmingRestsWhileASliceIsSelected()
     {
         var cut = RenderPie(Entries, []);

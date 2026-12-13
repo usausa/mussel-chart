@@ -564,11 +564,9 @@ public sealed partial class MusselChartView
         }
 
         var log = IsLogOf(state);
-        var scale = ValueScaleOf(state);
-        var origin = ValueBaseOf(state);
         var text = FormatX(point.X);
-        var top = (CoordinateOf(point.Top, log) - origin) * scale;
-        var entry = new ChunkPoint(point.Sequence, text, xKind == ChartXKind.Number ? point.X - numberBase : point.X, top, (CoordinateOf(point.Bottom, log) - origin) * scale, point.Value)
+        var (top, bottom) = Place(state, point.Top, point.Bottom, log);
+        var entry = new ChunkPoint(point.Sequence, text, xKind == ChartXKind.Number ? point.X - numberBase : point.X, top, bottom, point.Value)
         {
             Owner = point.Owner,
             Thinned = true

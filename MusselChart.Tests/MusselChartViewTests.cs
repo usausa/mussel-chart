@@ -1643,6 +1643,9 @@ public sealed class MusselChartViewTests : BunitContext
     [Theory]
     [InlineData("de-DE", "^[0-9]+/7$", "d/M")]
     [InlineData("en-US", "^7/[0-9]+$", "M/d")]
+    [InlineData("ar-SA", "^[0-9]+/7$", "d/M")]
+    [InlineData("fa-IR", "^7/[0-9]+$", "M/d")]
+    [InlineData("th-TH", "^[0-9]+/7$", "d/M")]
     public void DefaultTimeLabelsFollowTheOrderOfTheCultureWithTheSeparatorsOfTheTooltip(string culture, string pattern, string format)
     {
         var items = Enumerable.Range(0, 7).Select(static x => new Sample(new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(x), x + 1)).ToArray();
@@ -1659,6 +1662,33 @@ public sealed class MusselChartViewTests : BunitContext
         Assert.NotEmpty(dates);
         Assert.All(dates, x => Assert.Matches(pattern, x));
         Assert.Equal(format, cut.Find(".mussel-chart").GetAttribute("data-time-format"));
+    }
+
+    [Theory]
+    [InlineData("ar-SA")]
+    [InlineData("fa-IR")]
+    [InlineData("th-TH")]
+    public void TimeLabelsOfALabelFormatUseTheGregorianCalendarOfTheCulture(string name)
+    {
+        var culture = CultureInfo.GetCultureInfo(name);
+        var gregorian = (CultureInfo)culture.Clone();
+        gregorian.DateTimeFormat.Calendar = culture.OptionalCalendars.OfType<GregorianCalendar>().First();
+        var first = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc);
+        var items = Enumerable.Range(0, 7).Select(x => new Sample(first.AddDays(x), x + 1)).ToArray();
+
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .Add(static p => p.Culture, culture)
+            .AddChildContent<DateTimeAxis>(static axis => axis.Add(static p => p.LabelFormat, "yyyy MMM d"))
+            .AddChildContent<LineSeries<Sample>>(series => series
+                .Add(static p => p.Items, items)
+                .Add(static p => p.X, static x => x.Time)
+                .Add(static p => p.Y, static x => x.Value)));
+
+        var days = Enumerable.Range(-1, 10).Select(x => first.AddDays(x).ToString("yyyy MMM d", gregorian)).ToList();
+        var dates = cut.FindAll(".mussel-axis text").Select(static x => x.TextContent).Where(static x => x.Contains(' ', StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(dates);
+        Assert.All(dates, x => Assert.Contains(x, days));
     }
 
     [Fact]
