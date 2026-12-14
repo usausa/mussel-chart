@@ -35,9 +35,9 @@ public sealed partial class ScriptBridgeTests
     }
 
     [Fact]
-    public void EveryDataNameTheScriptReadsIsWrittenByAView()
+    public void EveryDataNameTheScriptsReadIsWrittenByAView()
     {
-        var script = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselChart", "wwwroot", "MusselChart.js"));
+        var script = String.Concat(Directory.GetFiles(Path.Combine(TestPaths.Root, "MusselChart", "wwwroot"), "*.js").Select(File.ReadAllText));
         var markup = String.Concat(Directory.GetFiles(Path.Combine(TestPaths.Root, "MusselChart"), "*.razor", SearchOption.AllDirectories).Select(File.ReadAllText));
         var written = DataAttributes().Matches(markup).Select(static x => Dash().Replace(x.Groups["name"].Value, static y => y.Groups["letter"].Value.ToUpperInvariant())).ToHashSet(StringComparer.Ordinal);
         var names = DataNames().Matches(script).Select(static x => x.Groups["name"].Value).Where(static x => x != "attached").Distinct().ToList();

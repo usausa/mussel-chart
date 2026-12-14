@@ -7,6 +7,7 @@
     <Project Path="MusselChart/MusselChart.csproj" />
   </Folder>
   <Folder Name="/Tests/">
+    <Project Path="MusselChart.E2ETests/MusselChart.E2ETests.csproj" />
     <Project Path="MusselChart.Tests/MusselChart.Tests.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">

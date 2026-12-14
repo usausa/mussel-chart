@@ -302,6 +302,22 @@ The bar of `Basic`, its fill and the line at its end, moves to a new length over
 Every view watches items that implement `INotifyCollectionChanged`, such as this buffer and `ObservableCollection`, and draws again by itself when they change.  
 Series of one chart that share a buffer read the same items, and items pushed while the chart reads show at the next update.  
 
+## 🖼️ Export
+
+Every view has `ExportSvgAsync(options, cancellationToken)` and `ExportImageAsync(options, cancellationToken)`, which return a `ChartExportResult`: `Content` (a `Stream` at its start that the app disposes, or `null` when nothing was exported) and `Error` (`ChartExportError.TooLarge` for an image larger than the canvas of the browser allows). A view that takes no space on the page, such as one inside `display: none`, returns neither.  
+Before the browser has measured the width of the view (for `MusselStatView`, `MusselSparklineView` and `MusselBarGaugeView`, before their first interactive render) and after the view is disposed, both throw `InvalidOperationException`. An export still running when the view is disposed returns a result without `Content` and `Error`.  
+The view is exported as it is shown, with the selection and the series hidden from the legend. Tooltips, the crosshair and the other marks of the pointer, and the band of a range drag are left out, the live point is drawn without its pulse, and animations, such as the length of bar gauges, are drawn at their end.  
+The image has the size of the view on the page, widened by the text and marks that stick out of the view by more than a pixel, as they show on the page. For an image of a fixed size, export a view with the same settings in a container of that size.  
+Classes, styles and `data-*` attributes are not exported: colors, lines and text formats are written as attributes, positions in pixels, the gradients of rings as thin arcs, and the HTML of legends, tiles and bar gauges as SVG text and shapes, so the SVG looks the same without the CSS and in apps such as Word.  
+
+| `ChartSvgExportOptions` | Default | Description |
+|---|---|---|
+| `IncludeLegend` | `true` | The legend, as a list or a table. Without it, the image is the rest of the view |
+| `Background` | `Theme` | `ChartExportBackground`: `Theme` (the color behind the view on the page) or `Transparent` |
+| `EmbedFonts` | `false` | Embeds the fonts the page loaded with `@font-face` and the view uses |
+
+`ChartImageExportOptions` has the same members except `EmbedFonts` (fonts are always embedded), and also `Format` (`ChartImageFormat`: `Png` or `Jpeg`, `Png` by default), `Scale` (`1`) and `Quality` (`0.92`, JPEG only). A `Scale` that is not a finite number above 0 counts as `1`, and a `Quality` that is not a number from 0 to 1 counts as `0.92`. JPEG always uses the `Theme` background.  
+
 ## 🎨 Theme
 
 Link `_content/MusselChart/MusselChart.css` in the page head. Colors come from CSS variables, which an app changes from any selector and in any file order. `mussel-dark` on a container or on the view itself switches to the dark values, the same class as the other Mussel libraries. A value an app sets on the element with `mussel-dark`, or on an element inside it, is used in both themes, so include `.mussel-dark` in the selector to change a dark value. A shared color set above that element, such as on `:root`, gives way to the dark values.  

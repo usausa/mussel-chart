@@ -136,7 +136,7 @@ public sealed partial class MusselChartView
     {
         if (firstRender)
         {
-            await AttachAsync(element).ConfigureAwait(true);
+            await AttachAsync(element, element).ConfigureAwait(true);
         }
 
         await NotifySelectionAsync().ConfigureAwait(true);

@@ -3,7 +3,7 @@
     Prepare();
 }
 
-<div @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass(rootClass, AdditionalAttributes)">
+<div @ref="root" @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass(rootClass, AdditionalAttributes)">
     @if (ColorMode == ChartStatColorMode.Background)
     {
         <svg class="mussel-stat-background" width="100%" height="100%">

@@ -39,6 +39,21 @@
     line-height: 22px;
 }
 
+.export-menu {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.export-menu .mud-button-root {
+    padding-block: 0;
+    line-height: 22px;
+}
+
+.export-stat {
+    height: 120px;
+}
+
 .tiles {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));

@@ -84,7 +84,7 @@ The other chart types are views of their own.
 <MusselStateTimelineView Items="States" Row="static x => x.Server" Start="static x => x.Start" State="static x => x.State" Maximum="Now" ValueMappings="Mappings" />
 ```
 
-The `Example` project shows a monitoring dashboard and a page for each kind of chart on Server and WebAssembly.  
+The `Example` project shows a monitoring dashboard, a page for each kind of chart and a page that exports every view, on Server and WebAssembly.  
 
 ## 🎨 Look
 
@@ -108,6 +108,7 @@ The `Example` project shows a monitoring dashboard and a page for each kind of c
 | **Legend** | A list with the series of the second value axis on the right, or a table with last, minimum, maximum and mean that sorts by a header, and values and sides of the legend of other views |
 | **Data labels** | Values of the last point, the largest and the smallest, or every point of bars, range bars, lines and areas, left out where they would overlap |
 | **Screen readers** | A sentence for each chart with the title, the number of points and the largest and smallest values of each series, in Japanese or English |
+| **Export** | SVG, PNG and JPEG of every view as it is shown, with or without the legend, as SVG that looks the same in apps such as Word |
 | **Hosting** | Interactive Server, WebAssembly (also trimmed) and Auto |
 
 ## 📖 API

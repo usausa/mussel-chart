@@ -6,6 +6,8 @@ public sealed partial class ChartFrame
 {
     private ElementReference plot;
 
+    private ElementReference root;
+
     [Parameter]
     [EditorRequired]
     public ChartViewBase Owner { get; set; } = default!;
@@ -51,7 +53,7 @@ public sealed partial class ChartFrame
     {
         if (firstRender)
         {
-            await Owner.AttachAsync(plot).ConfigureAwait(true);
+            await Owner.AttachAsync(plot, root).ConfigureAwait(true);
         }
     }
 }

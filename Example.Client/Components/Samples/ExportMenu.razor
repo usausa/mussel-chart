@@ -1,0 +1,11 @@
+<div class="export-menu">
+    @if (message is not null)
+    {
+        <MudText Typo="Typo.caption" Color="Color.Error">@message</MudText>
+    }
+    <MudMenu Label="Export" Size="Size.Small" Variant="Variant.Outlined" EndIcon="@Icons.Material.Filled.ArrowDropDown" data-action="export" data-view="@Name">
+        <MudMenuItem Label="SVG" data-action="export-svg" OnClick="ExportSvgAsync" />
+        <MudMenuItem Label="PNG" data-action="export-png" OnClick="@(() => ExportImageAsync(ChartImageFormat.Png))" />
+        <MudMenuItem Label="JPEG" data-action="export-jpeg" OnClick="@(() => ExportImageAsync(ChartImageFormat.Jpeg))" />
+    </MudMenu>
+</div>

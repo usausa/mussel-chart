@@ -114,7 +114,7 @@ public sealed partial class MusselHeatmapView<TItem>
     {
         var culture = Culture ?? CultureInfo.CurrentCulture;
         WatchSource(Items);
-        ApplySources();
+        BeginRender();
         if (!IsPaletteCurrent())
         {
             paletteStops.Clear();

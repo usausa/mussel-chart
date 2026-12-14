@@ -3,6 +3,7 @@ namespace MusselChart;
 using System.Globalization;
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 
 using MusselChart.Internal;
 
@@ -28,6 +29,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
     private readonly ChartSourceWatcher sources;
 
+    private readonly ChartExporter exporter;
+
     private string rootClass = string.Empty;
 
     private string barHeight = string.Empty;
@@ -44,10 +47,18 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
     private bool vertical;
 
+    private ElementReference root;
+
+    private bool shown;
+
     public MusselBarGaugeView()
     {
         sources = new ChartSourceWatcher(InvokeAsync, StateHasChanged);
+        exporter = new ChartExporter(StateHasChanged);
     }
+
+    [Inject]
+    private IJSRuntime Runtime { get; set; } = default!;
 
     [Parameter]
     public IReadOnlyList<ChartEntry>? Items { get; set; }
@@ -106,13 +117,24 @@ public sealed partial class MusselBarGaugeView : IDisposable
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
-    public void Dispose() => sources.Clear();
+    public void Dispose()
+    {
+        sources.Clear();
+        exporter.Dispose();
+    }
+
+    public Task<ChartExportResult> ExportSvgAsync(ChartSvgExportOptions? options = null, CancellationToken cancellationToken = default) =>
+        exporter.ExportSvgAsync(Runtime, shown ? root : null, options, cancellationToken);
+
+    public Task<ChartExportResult> ExportImageAsync(ChartImageExportOptions? options = null, CancellationToken cancellationToken = default) =>
+        exporter.ExportImageAsync(Runtime, shown ? root : null, options, cancellationToken);
 
     private void Prepare()
     {
         var culture = Culture ?? CultureInfo.CurrentCulture;
         sources.Add(Items);
         sources.Apply();
+        exporter.Building();
         var fallback = Color ?? ChartColor.At(Palette ?? ChartPalettes.DefaultLight, 0);
         vertical = Orientation == ChartOrientation.Vertical;
         rootClass = vertical ? "mussel-gauge mussel-gauge-vertical" : LabelPosition == ChartBarGaugeLabelPosition.Left ? "mussel-gauge mussel-gauge-left" : "mussel-gauge";
@@ -214,6 +236,12 @@ public sealed partial class MusselBarGaugeView : IDisposable
     {
         sources.Rendered();
         return true;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        shown = true;
+        exporter.Rendered();
     }
 
     private sealed record GaugeStop(string Offset, string Color);

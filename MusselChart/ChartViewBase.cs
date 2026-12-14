@@ -15,11 +15,15 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
 
     private readonly ChartSourceWatcher sources;
 
+    private readonly ChartExporter exporter;
+
     private IJSObjectReference? module;
 
     private DotNetObjectReference<ChartScriptBridge>? self;
 
     private IJSObjectReference? instance;
+
+    private ElementReference root;
 
     private double viewBoxWidth;
 
@@ -30,6 +34,7 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
     protected ChartViewBase()
     {
         sources = new ChartSourceWatcher(InvokeAsync, StateHasChanged);
+        exporter = new ChartExporter(StateHasChanged);
     }
 
     [Inject]
@@ -89,11 +94,18 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         IsDisposed = true;
+        exporter.Dispose();
         sources.Clear();
         await ReleaseAsync().ConfigureAwait(true);
         self?.Dispose();
         GC.SuppressFinalize(this);
     }
+
+    public Task<ChartExportResult> ExportSvgAsync(ChartSvgExportOptions? options = null, CancellationToken cancellationToken = default) =>
+        exporter.ExportSvgAsync(Runtime, Measured ? root : null, options, cancellationToken);
+
+    public Task<ChartExportResult> ExportImageAsync(ChartImageExportOptions? options = null, CancellationToken cancellationToken = default) =>
+        exporter.ExportImageAsync(Runtime, Measured ? root : null, options, cancellationToken);
 
     public override Task SetParametersAsync(ParameterView parameters)
     {
@@ -142,8 +154,9 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
         }
     }
 
-    internal async Task AttachAsync(ElementReference element)
+    internal async Task AttachAsync(ElementReference element, ElementReference container)
     {
+        root = container;
         try
         {
             module = await Runtime.InvokeAsync<IJSObjectReference>("import", ModulePath).ConfigureAwait(true);
@@ -170,6 +183,8 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
         sources.Rendered();
         return true;
     }
+
+    protected sealed override void OnAfterRender(bool firstRender) => exporter.Rendered();
 
     private async Task ReleaseAsync()
     {
@@ -213,7 +228,11 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
 
     private protected void WatchSource(object? source) => sources.Add(source);
 
-    private protected void ApplySources() => sources.Apply();
+    private protected void BeginRender()
+    {
+        sources.Apply();
+        exporter.Building();
+    }
 
     private protected void StartChildren() => collecting = true;
 

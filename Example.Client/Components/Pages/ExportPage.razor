@@ -1,0 +1,92 @@
+@page "/export"
+
+<PageTitle>Export - MusselChart</PageTitle>
+
+<div class="board-header mt-2 mb-2">
+    <MudText Typo="Typo.h6" HtmlTag="h1">Export</MudText>
+    <MudSwitch @bind-Value="legend" Color="Color.Primary" Label="Legend" data-action="legend" />
+</div>
+<div class="grid">
+    <SampleCard Title="Temperature with thresholds and a legend table">
+        <Actions>
+            <ExportMenu Name="chart" IncludeLegend="legend" Background="BackgroundMode" Scale="ImageScale" Svg="x => chart.ExportSvgAsync(x)" Image="x => chart.ExportImageAsync(x)" />
+        </Actions>
+        <ChildContent>
+            <MusselChartView @ref="chart" Height="240" Palette="ChartPalettes.GrafanaLight" Thresholds="TemperatureThresholds" ThresholdsMode="ChartThresholdsMode.Lines | ChartThresholdsMode.Bands" LegendMode="ChartLegendMode.Table" LegendValues="ChartLegendValues.Min | ChartLegendValues.Max | ChartLegendValues.Mean">
+                <DateTimeAxis />
+                <NumericAxis SoftMinimum="18" SoftMaximum="34" />
+                <LineSeries Items="Weather" X="static x => x.Time" Y="static x => x.Tokyo" Title="Tokyo" ValueFormat="{0:N1} °C" />
+                <LineSeries Items="Weather" X="static x => x.Time" Y="static x => x.Osaka" Title="Osaka" MarkerShape="ChartMarkerShape.Diamond" ValueFormat="{0:N1} °C" />
+            </MusselChartView>
+        </ChildContent>
+    </SampleCard>
+    <SampleCard Title="Donut with a total">
+        <Actions>
+            <ExportMenu Name="pie" IncludeLegend="legend" Background="BackgroundMode" Scale="ImageScale" Svg="x => pie.ExportSvgAsync(x)" Image="x => pie.ExportImageAsync(x)" />
+        </Actions>
+        <ChildContent>
+            <MusselPieChartView @ref="pie" Height="240" Items="Expenses" CenterLabel="Total" LegendValueMode="ChartLegendValueMode.Percent" LegendToggleEnabled="true" />
+        </ChildContent>
+    </SampleCard>
+    <SampleCard Title="Gauge with a gradient and glow">
+        <Actions>
+            <ExportMenu Name="radial" IncludeLegend="legend" Background="BackgroundMode" Scale="ImageScale" Svg="x => radial.ExportSvgAsync(x)" Image="x => radial.ExportImageAsync(x)" />
+        </Actions>
+        <ChildContent>
+            <MusselRadialBarView @ref="radial" Height="240" Items="Cpu" StartAngle="250" SweepAngle="220" FillMode="ChartFillMode.Gradient" Thresholds="LoadThresholds" ThresholdMarkersVisible="true" BarGlow="true" />
+        </ChildContent>
+    </SampleCard>
+    <SampleCard Title="Polygon grid">
+        <Actions>
+            <ExportMenu Name="radar" IncludeLegend="legend" Background="BackgroundMode" Scale="ImageScale" Svg="x => radar.ExportSvgAsync(x)" Image="x => radar.ExportImageAsync(x)" />
+        </Actions>
+        <ChildContent>
+            <MusselRadarChartView @ref="radar" Height="240" Minimum="0" Maximum="100" LegendToggleEnabled="true">
+                <RadarSeries Items="ProductA" Category="static x => x.Name" Y="static x => x.Score" Title="Product A" ValueFormat="N0" />
+                <RadarSeries Items="ProductB" Category="static x => x.Name" Y="static x => x.Score" Title="Product B" ValueFormat="N0" />
+            </MusselRadarChartView>
+        </ChildContent>
+    </SampleCard>
+    <SampleCard Title="Load by server and hour">
+        <Actions>
+            <ExportMenu Name="heatmap" IncludeLegend="legend" Background="BackgroundMode" Scale="ImageScale" Svg="x => heatmap.ExportSvgAsync(x)" Image="x => heatmap.ExportImageAsync(x)" />
+        </Actions>
+        <ChildContent>
+            <MusselHeatmapView @ref="heatmap" Height="240" Items="Loads" Row="static x => x.Server" Column="static x => x.Hour" Value="static x => x.Load" ColorScale="ChartPalettes.OrangesLight" CellGap="2" ValueFormat="{0:N0}%" Minimum="0" Maximum="100" />
+        </ChildContent>
+    </SampleCard>
+    <SampleCard Title="Server states">
+        <Actions>
+            <ExportMenu Name="timeline" IncludeLegend="legend" Background="BackgroundMode" Scale="ImageScale" Svg="x => timeline.ExportSvgAsync(x)" Image="x => timeline.ExportImageAsync(x)" />
+        </Actions>
+        <ChildContent>
+            <MusselStateTimelineView @ref="timeline" Height="240" Items="States" Row="static x => x.Server" Start="static x => x.Start" State="static x => x.State" Maximum="Closing" ValueMappings="Mappings" />
+        </ChildContent>
+    </SampleCard>
+    <SampleCard Title="Requests on a gradient">
+        <Actions>
+            <ExportMenu Name="stat" IncludeLegend="legend" Background="BackgroundMode" Scale="ImageScale" Svg="x => stat.ExportSvgAsync(x)" Image="x => stat.ExportImageAsync(x)" />
+        </Actions>
+        <ChildContent>
+            <div class="export-stat">
+                <MusselStatView @ref="stat" Title="Requests" Value="12840" Unit=" req" ValueFormat="N0" ColorMode="ChartStatColorMode.Background" FillMode="ChartFillMode.Gradient" Fill="#5794F2" TrendValues="Trend" TrendPlacement="ChartTrendPlacement.Background" />
+            </div>
+        </ChildContent>
+    </SampleCard>
+    <SampleCard Title="Disks in segments">
+        <Actions>
+            <ExportMenu Name="gauge" IncludeLegend="legend" Background="BackgroundMode" Scale="ImageScale" Svg="x => gauge.ExportSvgAsync(x)" Image="x => gauge.ExportImageAsync(x)" />
+        </Actions>
+        <ChildContent>
+            <MusselBarGaugeView @ref="gauge" Items="Disks" DisplayMode="ChartBarGaugeMode.Segmented" LabelPosition="ChartBarGaugeLabelPosition.Left" BarThickness="12" Thresholds="LoadThresholds" />
+        </ChildContent>
+    </SampleCard>
+    <SampleCard Title="Area sparkline">
+        <Actions>
+            <ExportMenu Name="sparkline" IncludeLegend="legend" Background="BackgroundMode" Scale="ImageScale" Svg="x => sparkline.ExportSvgAsync(x)" Image="x => sparkline.ExportImageAsync(x)" />
+        </Actions>
+        <ChildContent>
+            <MusselSparklineView @ref="sparkline" Values="Trend" Kind="ChartSparklineKind.Area" Color="#B877D9" Height="48" />
+        </ChildContent>
+    </SampleCard>
+</div>

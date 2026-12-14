@@ -130,7 +130,7 @@ public sealed partial class MusselRadarChartView
             WatchSource(series.Source);
         }
 
-        ApplySources();
+        BeginRender();
         for (var s = 0; s < seriesList.Count; s++)
         {
             points[s].Clear();

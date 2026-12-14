@@ -30,7 +30,7 @@
                         }
                         @if (ring.Sweep is { } sweep)
                         {
-                            <foreignObject class="mussel-radial-sweep" x="@sweep.X" y="@sweep.Y" width="@sweep.Size" height="@sweep.Size"><div style="@sweep.Style"></div></foreignObject>
+                            <foreignObject class="mussel-radial-sweep" x="@sweep.X" y="@sweep.Y" width="@sweep.Size" height="@sweep.Size" data-sweep="@sweep.Shape" data-stops="@sweep.Stops"><div style="@sweep.Style"></div></foreignObject>
                         }
                         @foreach (var cap in ring.Caps)
                         {
@@ -44,7 +44,7 @@
                 }
                 @if (markerSweep is { } markerGlow)
                 {
-                    <foreignObject class="mussel-radial-sweep" x="@markerGlow.X" y="@markerGlow.Y" width="@markerGlow.Size" height="@markerGlow.Size"><div style="@markerGlow.Style"></div></foreignObject>
+                    <foreignObject class="mussel-radial-sweep" x="@markerGlow.X" y="@markerGlow.Y" width="@markerGlow.Size" height="@markerGlow.Size" data-sweep="@markerGlow.Shape" data-stops="@markerGlow.Stops"><div style="@markerGlow.Style"></div></foreignObject>
                 }
             </g>
         }
@@ -58,7 +58,7 @@
                     }
                     @if (ring.Sweep is { } sweep)
                     {
-                        <foreignObject class="mussel-radial-sweep" x="@sweep.X" y="@sweep.Y" width="@sweep.Size" height="@sweep.Size"><div style="@sweep.Style"></div></foreignObject>
+                        <foreignObject class="mussel-radial-sweep" x="@sweep.X" y="@sweep.Y" width="@sweep.Size" height="@sweep.Size" data-sweep="@sweep.Shape" data-stops="@sweep.Stops"><div style="@sweep.Style"></div></foreignObject>
                     }
                     @foreach (var cap in ring.Caps)
                     {
@@ -78,7 +78,7 @@
             }
             @if (markerSweep is { } markerRing)
             {
-                <foreignObject class="mussel-radial-sweep" x="@markerRing.X" y="@markerRing.Y" width="@markerRing.Size" height="@markerRing.Size"><div style="@markerRing.Style"></div></foreignObject>
+                <foreignObject class="mussel-radial-sweep" x="@markerRing.X" y="@markerRing.Y" width="@markerRing.Size" height="@markerRing.Size" data-sweep="@markerRing.Shape" data-stops="@markerRing.Stops"><div style="@markerRing.Style"></div></foreignObject>
             }
         </g>
         @if (layout.Center is { } center)

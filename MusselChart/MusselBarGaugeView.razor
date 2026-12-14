@@ -3,7 +3,7 @@
     Prepare();
 }
 
-<div @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass(rootClass, AdditionalAttributes)">
+<div @ref="root" @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass(rootClass, AdditionalAttributes)">
     @foreach (var row in rows)
     {
         <div class="mussel-gauge-row" style="@columnStyle">

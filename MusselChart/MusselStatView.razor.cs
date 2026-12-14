@@ -3,6 +3,7 @@ namespace MusselChart;
 using System.Globalization;
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 
 using MusselChart.Internal;
 
@@ -13,6 +14,8 @@ public sealed partial class MusselStatView : IDisposable
     private readonly string gradientId = "mussel-" + Guid.NewGuid().ToString("N")[..12];
 
     private readonly ChartSourceWatcher sources;
+
+    private readonly ChartExporter exporter;
 
     private readonly List<double> copied = [];
 
@@ -40,10 +43,18 @@ public sealed partial class MusselStatView : IDisposable
 
     private string trendStroke = string.Empty;
 
+    private ElementReference root;
+
+    private bool shown;
+
     public MusselStatView()
     {
         sources = new ChartSourceWatcher(InvokeAsync, StateHasChanged);
+        exporter = new ChartExporter(StateHasChanged);
     }
+
+    [Inject]
+    private IJSRuntime Runtime { get; set; } = default!;
 
     [Parameter]
     public string? Title { get; set; }
@@ -93,7 +104,17 @@ public sealed partial class MusselStatView : IDisposable
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
-    public void Dispose() => sources.Clear();
+    public void Dispose()
+    {
+        sources.Clear();
+        exporter.Dispose();
+    }
+
+    public Task<ChartExportResult> ExportSvgAsync(ChartSvgExportOptions? options = null, CancellationToken cancellationToken = default) =>
+        exporter.ExportSvgAsync(Runtime, shown ? root : null, options, cancellationToken);
+
+    public Task<ChartExportResult> ExportImageAsync(ChartImageExportOptions? options = null, CancellationToken cancellationToken = default) =>
+        exporter.ExportImageAsync(Runtime, shown ? root : null, options, cancellationToken);
 
     private void Prepare()
     {
@@ -101,6 +122,7 @@ public sealed partial class MusselStatView : IDisposable
         var trended = TrendPlacement != ChartTrendPlacement.None;
         sources.Add(trended ? TrendValues : null);
         sources.Apply();
+        exporter.Building();
         var value = Double.IsFinite(Value) ? Value : Double.NaN;
         var threshold = ChartFormat.FindThreshold(Thresholds, value);
         tileColor = ChartColor.IsSafe(Fill) ? Fill : ChartColor.SafeThreshold(threshold, ChartColor.SafeAt(Palette ?? ChartPalettes.DefaultLight, 0));
@@ -146,5 +168,11 @@ public sealed partial class MusselStatView : IDisposable
     {
         sources.Rendered();
         return true;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        shown = true;
+        exporter.Rendered();
     }
 }

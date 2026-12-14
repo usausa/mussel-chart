@@ -3,7 +3,7 @@
     Prepare();
 }
 
-<svg @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass("mussel-sparkline", AdditionalAttributes)" width="100%" height="@ChartFormat.Pixel(Height)" viewBox="@path.ViewBox(bars)" preserveAspectRatio="none">
+<svg @ref="root" @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass("mussel-sparkline", AdditionalAttributes)" width="100%" height="@ChartFormat.Pixel(Height)" viewBox="@path.ViewBox(bars)" preserveAspectRatio="none">
     @if (bars)
     {
         foreach (var bar in path.Bars)

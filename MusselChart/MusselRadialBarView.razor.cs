@@ -176,7 +176,7 @@ public sealed partial class MusselRadialBarView
     {
         var culture = Culture ?? CultureInfo.CurrentCulture;
         WatchSource(Items);
-        ApplySources();
+        BeginRender();
         var items = ReadItems();
         selection.Resolve(Selectable, items);
         ChartFormat.SortThresholds(Thresholds, sorted);
@@ -371,6 +371,7 @@ public sealed partial class MusselRadialBarView
         var inner = Math.Max(0, radius - (thickness / 2));
         var end = Sweep * drawn;
         var open = end < 360 - SweepEdge;
+        var last = RadialBarGradient.GetColorAt(colors, positions, drawn);
         var builder = ChartStringBuilder.Rent();
         builder.Append("background:conic-gradient(from ").AppendNumber(ChartGeometry.Normalize(StartAngle)).Append("deg");
         if (open)
@@ -387,7 +388,7 @@ public sealed partial class MusselRadialBarView
             }
         }
 
-        builder.Append(',').Append(RadialBarGradient.GetColorAt(colors, positions, drawn)).Append(' ').AppendNumber(end).Append("deg");
+        builder.Append(',').Append(last).Append(' ').AppendNumber(end).Append("deg");
         if (open)
         {
             builder.Append(",transparent ").AppendNumber(end + SweepEdge).Append("deg");
@@ -397,7 +398,22 @@ public sealed partial class MusselRadialBarView
         AppendSweepMask(builder, inner, outer);
         builder.Append(";mask:");
         AppendSweepMask(builder, inner, outer);
-        return new SweepView(ChartGeometry.Text(layout.CenterX - outer), ChartGeometry.Text(layout.CenterY - outer), ChartGeometry.Text(outer * 2), ChartStringBuilder.ToStringAndReturn(builder));
+        var style = ChartStringBuilder.ToStringAndReturn(builder);
+        var shape = ChartStringBuilder.Rent();
+        shape.AppendNumber(layout.CenterX).Append(' ').AppendNumber(layout.CenterY).Append(' ').AppendNumber(radius).Append(' ').AppendNumber(thickness).Append(' ').AppendNumber(ChartGeometry.Normalize(StartAngle));
+        var outline = ChartStringBuilder.ToStringAndReturn(shape);
+        var stops = ChartStringBuilder.Rent();
+        for (var i = 0; i < positions.Length; i++)
+        {
+            var angle = Sweep * positions[i];
+            if (angle < end)
+            {
+                stops.AppendNumber(angle).Append(' ').Append(colors[i]).Append(';');
+            }
+        }
+
+        stops.AppendNumber(end).Append(' ').Append(last);
+        return new SweepView(ChartGeometry.Text(layout.CenterX - outer), ChartGeometry.Text(layout.CenterY - outer), ChartGeometry.Text(outer * 2), style, outline, ChartStringBuilder.ToStringAndReturn(stops));
     }
 
     private static void AppendSweepMask(StringBuilder builder, double inner, double outer)
@@ -449,7 +465,7 @@ public sealed partial class MusselRadialBarView
 
     private readonly record struct CapView(string X, string Y, string Color);
 
-    private readonly record struct SweepView(string X, string Y, string Size, string Style);
+    private readonly record struct SweepView(string X, string Y, string Size, string Style, string Shape, string Stops);
 
     private sealed record RingView(int Key, string? Tip, List<ArcView> Arcs, List<CapView> Caps, SweepView? Sweep, ArcView? Wrap, bool Dimmed);
 }

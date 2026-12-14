@@ -152,7 +152,7 @@ public sealed partial class MusselPieChartView
     {
         var culture = Culture ?? CultureInfo.CurrentCulture;
         WatchSource(Items);
-        ApplySources();
+        BeginRender();
         var togglable = LegendToggleEnabled && (LegendVisible ?? true);
         if (!togglable)
         {

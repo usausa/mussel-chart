@@ -91,7 +91,7 @@ public sealed partial class MusselChartView
             ordered.Add(state);
         }
 
-        ApplySources();
+        BeginRender();
         var kind = ResolveXKind();
         if ((kind != xKind) || (stackMode != StackMode))
         {

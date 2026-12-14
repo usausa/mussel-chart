@@ -381,6 +381,31 @@ public sealed class MusselRadialBarViewTests : BunitContext
     }
 
     [Fact]
+    public void AGradientTellsTheExportItsRingAndTheAnglesOfItsColors()
+    {
+        var cut = Render<MusselRadialBarView>(parameters => parameters
+            .Add(static p => p.Items, [new ChartEntry("A", 50)])
+            .Add(static p => p.FillMode, ChartFillMode.Gradient)
+            .Add(static p => p.Thresholds, Levels)
+            .Add(static p => p.StartAngle, 400));
+
+        var sweep = cut.Find(".mussel-radial-sweep");
+        var shape = sweep.GetAttribute("data-sweep")!.Split(' ').Select(static x => Double.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+        var outer = Double.Parse(sweep.GetAttribute("width")!, CultureInfo.InvariantCulture) / 2;
+        Assert.Equal(5, shape.Length);
+        Assert.Equal(Double.Parse(sweep.GetAttribute("x")!, CultureInfo.InvariantCulture) + outer, shape[0], 0.02);
+        Assert.Equal(Double.Parse(sweep.GetAttribute("y")!, CultureInfo.InvariantCulture) + outer, shape[1], 0.02);
+        Assert.Equal(outer, shape[2] + (shape[3] / 2), 0.02);
+        Assert.Equal(40, shape[4]);
+
+        var stops = sweep.GetAttribute("data-stops")!.Split(';').Select(static x => x.Split(' ')).ToArray();
+        var style = sweep.QuerySelector("div")!.GetAttribute("style")!;
+        var gradient = style[..style.IndexOf(");", StringComparison.Ordinal)];
+        Assert.Equal(Regex.Matches(gradient, "#[0-9A-Fa-f]{6}").Select(static x => x.Value), stops.Select(static x => x[1]));
+        Assert.Equal(("0", "180"), (stops[0][0], stops[^1][0]));
+    }
+
+    [Fact]
     public void ThresholdsOfTheSameValueTakeTheLaterOneEverywhere()
     {
         ChartThreshold[] thresholds =
