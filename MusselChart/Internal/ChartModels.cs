@@ -63,6 +63,8 @@ internal sealed record SeriesOptions(
     public ChartVisibilityMode ShowMarkers { get; init; }
 
     public double MarkerSize { get; init; }
+
+    public bool Tracked { get; init; }
 }
 
 internal static class ChartTime

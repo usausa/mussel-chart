@@ -1,5 +1,7 @@
 namespace MusselChart;
 
+using System.Collections.ObjectModel;
+
 public sealed class MusselChartMarkerTests : BunitContext
 {
     private const string Diamond = "M0 -5.66L5.66 0L0 5.66L-5.66 0Z";
@@ -111,6 +113,69 @@ public sealed class MusselChartMarkerTests : BunitContext
     }
 
     [Fact]
+    public async Task APointBetweenGapsStreamedInIsMarked()
+    {
+        var items = new ObservableCollection<Sample>(Dense(200));
+        var cut = RenderLine(items);
+        var unmarked = cut.FindAll(".mussel-point-markers").Count == 0;
+
+        await cut.InvokeAsync(() =>
+        {
+            items.Add(new Sample(Start.AddSeconds(200), Double.NaN));
+            items.Add(new Sample(Start.AddSeconds(201), 1));
+            items.Add(new Sample(Start.AddSeconds(202), Double.NaN));
+        });
+        await cut.WaitForAssertionAsync(() => Assert.Equal(["M201,0h0"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d"))));
+
+        Assert.True(unmarked);
+    }
+
+    [Fact]
+    public async Task PointsBetweenGapsStayMarkedWhenPointsLeaveTheFront()
+    {
+        var items = new ObservableCollection<Sample>(Isolated());
+        var cut = RenderLine(items);
+        var renders = cut.RenderCount;
+
+        await cut.InvokeAsync(() =>
+        {
+            items.RemoveAt(0);
+            items.RemoveAt(0);
+            items.RemoveAt(0);
+        });
+        await cut.WaitForAssertionAsync(() => Assert.True(cut.RenderCount > renders));
+
+        Assert.Equal(["M101,0h0M199,0h0"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d")));
+    }
+
+    [Fact]
+    public async Task APointBeforeALastItemReplacedByAGapIsMarkedUntilTheGapIsFilled()
+    {
+        var items = new ObservableCollection<Sample>(Dense(200));
+        items[197] = items[197] with { Value = Double.NaN };
+        var cut = RenderLine(items);
+        var unmarked = cut.FindAll(".mussel-point-markers").Count == 0;
+
+        await cut.InvokeAsync(() => items[199] = items[199] with { Value = Double.NaN });
+        await cut.WaitForAssertionAsync(() => Assert.Equal(["M198,0h0"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d"))));
+        await cut.InvokeAsync(() => items[199] = items[199] with { Value = 1 });
+        await cut.WaitForAssertionAsync(() => Assert.Empty(cut.FindAll(".mussel-point-markers")));
+
+        Assert.True(unmarked);
+    }
+
+    [Fact]
+    public void ASingleGapStillMarksThePointItLeavesAlone()
+    {
+        var items = Dense(200);
+        items[198] = items[198] with { Value = Double.NaN };
+
+        var cut = RenderLine(items);
+
+        Assert.Equal(["M199,0h0"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d")));
+    }
+
+    [Fact]
     public void IsolatedDiamondsAreShapesOfTheirOwn()
     {
         var cut = RenderLine(Isolated(), static series => series.Add(static p => p.MarkerShape, ChartMarkerShape.Diamond));
@@ -145,6 +210,20 @@ public sealed class MusselChartMarkerTests : BunitContext
         var cut = RenderLine(Dense(33), series => series.Add(static p => p.Thickness, thickness));
 
         Assert.Equal(expected, cut.FindAll(".mussel-point-markers path").Sum(static x => Marks(x.GetAttribute("d")!)));
+    }
+
+    [Fact]
+    public void WhetherEveryPointIsMarkedDoesNotDependOnTheirOrder()
+    {
+        for (var count = 30; count <= 60; count++)
+        {
+            var items = Dense(count);
+
+            var sorted = RenderLine(items).FindAll(".mussel-point-markers path").Sum(static x => Marks(x.GetAttribute("d")!));
+            var reversed = RenderLine([.. items.Reverse()]).FindAll(".mussel-point-markers path").Sum(static x => Marks(x.GetAttribute("d")!));
+
+            Assert.Equal(sorted, reversed);
+        }
     }
 
     [Fact]

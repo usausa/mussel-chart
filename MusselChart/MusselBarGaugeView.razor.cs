@@ -21,6 +21,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
     private readonly List<ChartEntry> copied = [];
 
+    private readonly ChartReadGate gate = new();
+
     private readonly List<ChartThreshold> sorted = [];
 
     private readonly Dictionary<string, List<GaugeStop>> stops = new(StringComparer.Ordinal);
@@ -50,6 +52,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
     private ElementReference root;
 
     private bool shown;
+
+    private bool disposed;
 
     public MusselBarGaugeView()
     {
@@ -119,9 +123,21 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
     public void Dispose()
     {
+        disposed = true;
         sources.Clear();
         exporter.Dispose();
     }
+
+    public Task RefreshAsync() => InvokeAsync(() =>
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        gate.Invalidate();
+        StateHasChanged();
+    });
 
     public Task<ChartExportResult> ExportSvgAsync(ChartSvgExportOptions? options = null, CancellationToken cancellationToken = default) =>
         exporter.ExportSvgAsync(Runtime, shown ? root : null, options, cancellationToken);
@@ -148,7 +164,7 @@ public sealed partial class MusselBarGaugeView : IDisposable
         ChartFormat.SortThresholds(Thresholds, sorted);
 
         stops.Clear();
-        var items = Items is ChartRingBuffer<ChartEntry> buffer ? buffer.CopyTo(copied) : Items ?? [];
+        var items = ReadItems();
         var longest = 0;
         for (var i = 0; i < items.Count; i++)
         {
@@ -195,6 +211,27 @@ public sealed partial class MusselBarGaugeView : IDisposable
         }
 
         valueWidth = ChartFormat.Pixel(Math.Max(longest, 3) * ValueCharWidth);
+    }
+
+    private List<ChartEntry> ReadItems()
+    {
+        if (!gate.Check(Items, sources.LogOf(Items)))
+        {
+            return copied;
+        }
+
+        if (Items is ChartRingBuffer<ChartEntry> buffer)
+        {
+            return buffer.CopyTo(copied);
+        }
+
+        copied.Clear();
+        if (Items is not null)
+        {
+            copied.AddRange(Items);
+        }
+
+        return copied;
     }
 
     private string FormatValue(double value, CultureInfo culture) => ChartFormat.Value(value, ValueFormat, ValueFormatter, culture);

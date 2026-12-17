@@ -287,10 +287,13 @@ public sealed class MusselPieChartSelectionTests : BunitContext
     }
 
     [Fact]
-    public async Task TheParentPassingTheSameEntryAgainKeepsTheTapAndPassingTheTappedEntryFirstTakesItBack()
+    public async Task TheParentPassingTheSameEntryAgainWithoutTheEventKeepsTheTapAndPassingTheTappedEntryFirstTakesItBack()
     {
-        var selected = new List<ChartEntry?>();
-        var cut = RenderPie(Entries, selected, static parameters => parameters.Add(static p => p.SelectedItem, Entries[0]));
+        var cut = Render<MusselPieChartView>(static parameters => parameters
+            .Add(static p => p.Items, Entries)
+            .Add(static p => p.LabelsMode, ChartPieLabelsMode.Inside)
+            .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
+            .Add(static p => p.SelectedItem, Entries[0]));
 
         await Tap(cut, Label(cut, 1));
         cut.Render(static parameters => parameters.Add(static p => p.SelectedItem, Entries[0]));
@@ -298,7 +301,6 @@ public sealed class MusselPieChartSelectionTests : BunitContext
         cut.Render(static parameters => parameters.Add(static p => p.SelectedItem, Entries[1]));
         cut.Render(static parameters => parameters.Add(static p => p.SelectedItem, Entries[0]));
 
-        Assert.Equal([Entries[1]], selected);
         Assert.Equal(["mussel-slice mussel-dimmed", "mussel-slice", "mussel-slice mussel-dimmed"], kept);
         Assert.Equal(["mussel-slice", "mussel-slice mussel-dimmed", "mussel-slice mussel-dimmed"], cut.FindAll("path.mussel-slice").Select(static x => x.GetAttribute("class")));
     }

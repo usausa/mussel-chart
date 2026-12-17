@@ -437,7 +437,7 @@ public sealed class MusselRadarChartViewTests : BunitContext
     }
 
     [Fact]
-    public void SeriesThatShareABufferReadTheSameItems()
+    public async Task SeriesThatShareABufferReadTheSameItems()
     {
         var buffer = new ChartRingBuffer<ChartEntry>(8);
         foreach (var entry in First)
@@ -446,7 +446,7 @@ public sealed class MusselRadarChartViewTests : BunitContext
         }
 
         var (first, second, pushed) = (0, 0, false);
-        Render<MusselRadarChartView>(parameters => parameters
+        var cut = Render<MusselRadarChartView>(parameters => parameters
             .AddChildContent<RadarSeries<ChartEntry>>(series => series
                 .Add(static p => p.Items, buffer)
                 .Add(p => p.Y, x =>
@@ -468,6 +468,7 @@ public sealed class MusselRadarChartViewTests : BunitContext
                     return x.Value;
                 })));
 
+        await cut.WaitForAssertionAsync(() => Assert.Equal(9, first));
         Assert.Equal(first, second);
     }
 

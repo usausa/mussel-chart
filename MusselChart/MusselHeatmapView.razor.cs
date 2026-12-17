@@ -28,15 +28,27 @@ public sealed partial class MusselHeatmapView<TItem>
 
     private readonly List<string> paletteStops = [];
 
+    private readonly ChartReadGate gate = new();
+
+    private readonly ChartItemWatcher watcher;
+
     private string[] palette = [];
 
     private string emptyText = string.Empty;
 
     private CellView? selectedCell;
 
+    public MusselHeatmapView()
+    {
+        watcher = new ChartItemWatcher(RequestDataRender);
+    }
+
     [Parameter]
     [EditorRequired]
     public IReadOnlyList<TItem>? Items { get; set; }
+
+    [Parameter]
+    public bool TrackItemChanges { get; set; } = true;
 
     [Parameter]
     public Func<TItem, string?>? Row { get; set; }
@@ -102,6 +114,7 @@ public sealed partial class MusselHeatmapView<TItem>
         var cell = layout.FindCell(x, y);
         var source = cell >= 0 ? layout.GetSource(cell) : -1;
         var changed = (source >= 0) && (source < copied.Count) ? selection.Toggle(source, copied[source]) : selection.Clear();
+        selection.FollowAnswer(IsBound(SelectedItemChanged, nameof(SelectedItem)));
         if (changed)
         {
             StateHasChanged();
@@ -109,6 +122,10 @@ public sealed partial class MusselHeatmapView<TItem>
 
         await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
     }
+
+    private protected override void Refresh() => gate.Invalidate();
+
+    private protected override void ForgetItems() => watcher.Clear();
 
     private void Prepare()
     {
@@ -164,6 +181,17 @@ public sealed partial class MusselHeatmapView<TItem>
 
     private List<HeatmapEntry> ReadEntries()
     {
+        var tracked = TrackItemChanges && ChartItemWatcher.Notifies<TItem>() && (Items is not ChartRingBuffer<TItem>);
+        if ((tracked != watcher.Watching) || (watcher.Take().Count > 0))
+        {
+            gate.Invalidate();
+        }
+
+        if (!gate.Check(Items, LogOf(Items), Row, Column, Date, Value))
+        {
+            return entries;
+        }
+
         entries.Clear();
         if (Items is ChartRingBuffer<TItem> buffer)
         {
@@ -176,6 +204,15 @@ public sealed partial class MusselHeatmapView<TItem>
             {
                 copied.AddRange(Items);
             }
+        }
+
+        if (tracked)
+        {
+            watcher.Reset(copied);
+        }
+        else
+        {
+            watcher.Clear();
         }
 
         foreach (var item in copied)

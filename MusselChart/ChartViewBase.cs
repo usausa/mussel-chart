@@ -17,6 +17,8 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
 
     private readonly ChartExporter exporter;
 
+    private readonly HashSet<string> givenParameters = new(StringComparer.Ordinal);
+
     private IJSObjectReference? module;
 
     private DotNetObjectReference<ChartScriptBridge>? self;
@@ -96,6 +98,7 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
         IsDisposed = true;
         exporter.Dispose();
         sources.Clear();
+        ForgetItems();
         await ReleaseAsync().ConfigureAwait(true);
         self?.Dispose();
         GC.SuppressFinalize(this);
@@ -107,9 +110,25 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
     public Task<ChartExportResult> ExportImageAsync(ChartImageExportOptions? options = null, CancellationToken cancellationToken = default) =>
         exporter.ExportImageAsync(Runtime, Measured ? root : null, options, cancellationToken);
 
+    public Task RefreshAsync() => InvokeAsync(() =>
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        Refresh();
+        StateHasChanged();
+    });
+
     public override Task SetParametersAsync(ParameterView parameters)
     {
         ChildVersion++;
+        foreach (var parameter in parameters)
+        {
+            givenParameters.Add(parameter.Name);
+        }
+
         return base.SetParametersAsync(parameters);
     }
 
@@ -125,6 +144,8 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
         Width = rounded;
         StateHasChanged();
     }
+
+    internal void RequestDataRender() => sources.Request();
 
     internal virtual Task OnTapAsync(double x, double y) => Task.CompletedTask;
 
@@ -226,7 +247,15 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
         }
     }
 
+    private protected abstract void Refresh();
+
+    private protected virtual void ForgetItems()
+    {
+    }
+
     private protected void WatchSource(object? source) => sources.Add(source);
+
+    private protected ChartSourceLog? LogOf(object? source) => sources.LogOf(source);
 
     private protected void BeginRender()
     {
@@ -245,4 +274,6 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
             StateHasChanged();
         }
     }
+
+    private protected bool IsBound<T>(EventCallback<T> changed, string name) => changed.HasDelegate && givenParameters.Contains(name);
 }

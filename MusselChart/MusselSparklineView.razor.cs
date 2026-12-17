@@ -13,7 +13,11 @@ public sealed partial class MusselSparklineView : IDisposable
 
     private readonly List<double> copied = [];
 
+    private readonly ChartReadGate gate = new();
+
     private TrendPath path = TrendPath.Empty;
+
+    private (ChartSparklineKind Kind, double? Minimum, double? Maximum, double Height) shape;
 
     private bool bars;
 
@@ -24,6 +28,8 @@ public sealed partial class MusselSparklineView : IDisposable
     private ElementReference root;
 
     private bool shown;
+
+    private bool disposed;
 
     public MusselSparklineView()
     {
@@ -66,9 +72,21 @@ public sealed partial class MusselSparklineView : IDisposable
 
     public void Dispose()
     {
+        disposed = true;
         sources.Clear();
         exporter.Dispose();
     }
+
+    public Task RefreshAsync() => InvokeAsync(() =>
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        gate.Invalidate();
+        StateHasChanged();
+    });
 
     public Task<ChartExportResult> ExportSvgAsync(ChartSvgExportOptions? options = null, CancellationToken cancellationToken = default) =>
         exporter.ExportSvgAsync(Runtime, shown ? root : null, options, cancellationToken);
@@ -82,7 +100,18 @@ public sealed partial class MusselSparklineView : IDisposable
         sources.Apply();
         exporter.Building();
         bars = Kind is ChartSparklineKind.Bar or ChartSparklineKind.WinLoss;
-        path = Kind == ChartSparklineKind.WinLoss ? TrendPath.CreateWinLoss(Values, copied, Height) : TrendPath.Create(Values, copied, Minimum, Maximum, bars, bars ? 0 : 4);
+        var read = gate.Check(Values, sources.LogOf(Values));
+        if (read)
+        {
+            TrendPath.Read(Values, copied);
+        }
+
+        var current = (Kind, Minimum, Maximum, Height);
+        if (read || (current != shape))
+        {
+            shape = current;
+            path = Kind == ChartSparklineKind.WinLoss ? TrendPath.CreateWinLoss(copied, Height) : TrendPath.Create(copied, Minimum, Maximum, bars, bars ? 0 : 4);
+        }
         color = Color ?? ChartColor.At(Palette ?? ChartPalettes.DefaultLight, 0);
         negative = NegativeColor ?? (Kind == ChartSparklineKind.WinLoss ? null : color);
     }

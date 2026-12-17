@@ -106,8 +106,9 @@ public sealed partial class MusselChartView
         if (IsBarKind(view.Kind))
         {
             var range = view.Kind == ChartSeriesKind.RangeBar;
-            foreach (var bar in state.Bars)
+            for (var b = state.BarStart; b < state.BarEnd; b++)
             {
+                var bar = state.Bars[b];
                 if ((bar.X < position.Start) || (bar.X > position.End))
                 {
                     continue;
@@ -123,8 +124,11 @@ public sealed partial class MusselChartView
         }
         else
         {
-            foreach (var point in state.Points)
+            var points = state.Points;
+            var (from, to) = state.FindPoints(position.Start, position.End);
+            for (var i = from; i < to; i++)
             {
+                var point = points[i];
                 if (!Double.IsFinite(point.Value) || (point.X < position.Start) || (point.X > position.End))
                 {
                     continue;

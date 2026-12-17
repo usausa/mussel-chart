@@ -32,7 +32,8 @@ export async function exportView(root, format, legend, background, fonts, scale,
     const view = viewBoxOf(state, root, frame);
     const fill = background ? themeColor(root, state) : null;
     const css = fonts ? await embedFonts(state.families, new Map()) : '';
-    const text = compose(state, view, fill, css);
+    const language = root.closest('[lang]')?.getAttribute('lang') ?? '';
+    const text = compose(state, view, fill, css, language);
     let blob;
     if (format === 'svg') {
         blob = new Blob([text], { type: 'image/svg+xml' });
@@ -559,10 +560,11 @@ function ancestorClip(root, state) {
     return clip;
 }
 
-function compose(state, view, fill, css) {
+function compose(state, view, fill, css, language) {
     const box = `${view.x} ${view.y} ${view.width} ${view.height}`;
     const defs = (css ? `<style>${escapeXml(css)}</style>` : '') + state.defs.join('');
-    let text = `<svg xmlns="${SVG_NS}" width="${view.width}" height="${view.height}" viewBox="${box}">`;
+    const lang = language === '' ? '' : ` xml:lang="${escapeXml(language)}"`;
+    let text = `<svg xmlns="${SVG_NS}"${lang} width="${view.width}" height="${view.height}" viewBox="${box}">`;
     if (defs !== '') {
         text += `<defs>${defs}</defs>`;
     }

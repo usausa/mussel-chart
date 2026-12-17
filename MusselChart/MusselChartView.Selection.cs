@@ -38,6 +38,8 @@ public sealed partial class MusselChartView
 
     private bool itemNotice;
 
+    private bool tapped;
+
     private bool picking;
 
     private SeriesState? pickedState;
@@ -82,6 +84,7 @@ public sealed partial class MusselChartView
             ClearSelection();
         }
 
+        tapped = true;
         if (!ReferenceEquals(previousState, selectedState) || (previousSequence != selectedSequence) || seriesNotice || itemNotice)
         {
             StateHasChanged();
@@ -131,17 +134,29 @@ public sealed partial class MusselChartView
     {
         var series = seriesNotice;
         var item = itemNotice;
+        var byTap = tapped;
         var seriesValue = selectedSeries;
         var itemValue = selectedItem;
         seriesNotice = false;
         itemNotice = false;
+        tapped = false;
         if (series)
         {
+            if (byTap && IsBound(SelectedSeriesChanged, nameof(SelectedSeries)))
+            {
+                givenSelectedSeries = seriesValue;
+            }
+
             await SelectedSeriesChanged.InvokeAsync(seriesValue).ConfigureAwait(true);
         }
 
         if (item)
         {
+            if (byTap && IsBound(SelectedItemChanged, nameof(SelectedItem)))
+            {
+                givenSelectedItem = itemValue;
+            }
+
             await SelectedItemChanged.InvokeAsync(itemValue).ConfigureAwait(true);
         }
     }

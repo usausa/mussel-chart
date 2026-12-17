@@ -24,6 +24,8 @@ public sealed partial class MusselPieChartView
 
     private readonly List<ChartEntry> copied = [];
 
+    private readonly ChartReadGate gate = new();
+
     private readonly List<SliceView> sliceViews = [];
 
     private readonly List<InsideLabel> insideLabels = [];
@@ -140,6 +142,7 @@ public sealed partial class MusselPieChartView
         }
 
         var changed = (slice is not null) && (slice.DataIndex < copied.Count) ? selection.Toggle(slice.DataIndex, copied[slice.DataIndex]) : selection.Clear();
+        selection.FollowAnswer(IsBound(SelectedItemChanged, nameof(SelectedItem)));
         if (changed)
         {
             StateHasChanged();
@@ -147,6 +150,8 @@ public sealed partial class MusselPieChartView
 
         await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
     }
+
+    private protected override void Refresh() => gate.Invalidate();
 
     private void Prepare()
     {
@@ -260,6 +265,11 @@ public sealed partial class MusselPieChartView
 
     private List<ChartEntry> ReadItems()
     {
+        if (!gate.Check(Items, LogOf(Items)))
+        {
+            return copied;
+        }
+
         if (Items is ChartRingBuffer<ChartEntry> buffer)
         {
             return buffer.CopyTo(copied);
@@ -300,6 +310,7 @@ public sealed partial class MusselPieChartView
             selection.Toggle(index, copied[index]);
         }
 
+        selection.FollowAnswer(IsBound(SelectedItemChanged, nameof(SelectedItem)));
         await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
     }
 

@@ -43,6 +43,7 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
     public async Task EveryViewIsWrittenAsAPlainSvgOfItsFrameAndTheLabelsThatStickOut(string mode)
     {
         var sample = await OpenAsync(string.Empty, mode);
+        var language = await sample.Page.EvaluateAsync<string>("() => document.documentElement.lang");
         var problems = new List<string>();
 
         foreach (var (view, texts) in Views)
@@ -51,7 +52,7 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
             var text = await SvgAsync(sample, view);
 
             var written = SvgSize(text);
-            if (!text.StartsWith("<svg xmlns=\"http://www.w3.org/2000/svg\" ", StringComparison.Ordinal) || !written.SequenceEqual(size))
+            if (!text.StartsWith($"<svg xmlns=\"http://www.w3.org/2000/svg\" xml:lang=\"{language}\" ", StringComparison.Ordinal) || !written.SequenceEqual(size))
             {
                 problems.Add($"{view}: {size[0]}x{size[1]} {written[0]}x{written[1]}");
             }

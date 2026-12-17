@@ -41,6 +41,9 @@ public abstract class RadarSeriesBase : ComponentBase, IDisposable
     [Parameter]
     public double FillOpacity { get; set; } = 0.15;
 
+    [Parameter]
+    public bool TrackItemChanges { get; set; } = true;
+
     internal abstract object? Source { get; }
 
     public void Dispose()
@@ -64,7 +67,7 @@ public abstract class RadarSeriesBase : ComponentBase, IDisposable
 
     protected override void OnParametersSet()
     {
-        var current = new SeriesOptions(Title, Color, IsVisible, LegendVisible, ValueFormat, ValueFormatter, Source, ChartXKind.Category, Thickness, FillOpacity, null, false);
+        var current = new SeriesOptions(Title, Color, IsVisible, LegendVisible, ValueFormat, ValueFormatter, Source, ChartXKind.Category, Thickness, FillOpacity, null, false) { Tracked = TrackItemChanges };
         if ((options is not null) && !current.Equals(options))
         {
             Chart?.InvalidateSeries();
@@ -73,7 +76,9 @@ public abstract class RadarSeriesBase : ComponentBase, IDisposable
         options = current;
     }
 
-    internal abstract void ReadPoints(List<RadarPoint> destination, Dictionary<object, object> copies);
+    private protected void RequestRender() => Chart?.RequestDataRender();
+
+    internal abstract void ReadPoints(List<RadarPoint> destination, Dictionary<object, object> copies, ChartSourceLog? log, long version, bool refresh);
 
     internal abstract bool TryGetItem(int source, out object? item);
 
@@ -84,7 +89,18 @@ public sealed class RadarSeries<TItem> : RadarSeriesBase
 {
     private readonly List<TItem> listed = [];
 
+    private readonly List<RadarPoint> read = [];
+
+    private readonly ChartReadGate gate = new();
+
+    private readonly ChartItemWatcher watcher;
+
     private IReadOnlyList<TItem> shown = [];
+
+    public RadarSeries()
+    {
+        watcher = new ChartItemWatcher(RequestRender);
+    }
 
     [Parameter]
     [EditorRequired]
@@ -98,35 +114,20 @@ public sealed class RadarSeries<TItem> : RadarSeriesBase
 
     internal override object? Source => Items;
 
-    internal override void ReadPoints(List<RadarPoint> destination, Dictionary<object, object> copies)
+    internal override void ReadPoints(List<RadarPoint> destination, Dictionary<object, object> copies, ChartSourceLog? log, long version, bool refresh)
     {
-        listed.Clear();
-        if (Items is ChartRingBuffer<TItem> buffer)
+        var tracked = TrackItemChanges && ChartItemWatcher.Notifies<TItem>() && (Items is not ChartRingBuffer<TItem>);
+        if ((watcher.Take().Count > 0) || refresh || (tracked != watcher.Watching))
         {
-            shown = CopyOf(buffer, copies);
-        }
-        else
-        {
-            if (Items is not null)
-            {
-                listed.AddRange(Items);
-            }
-
-            shown = listed;
+            gate.Invalidate();
         }
 
-        for (var i = 0; i < shown.Count; i++)
+        if (gate.Check(Items, log, version, Category, Y))
         {
-            var item = shown[i];
-            if (item is ChartEntry entry)
-            {
-                destination.Add(new RadarPoint(Category is null ? entry.Label : Category(item), Y?.Invoke(item) ?? entry.Value, i));
-            }
-            else if (Y is not null)
-            {
-                destination.Add(new RadarPoint(Category?.Invoke(item), Y(item), i));
-            }
+            Read(copies, tracked);
         }
+
+        destination.AddRange(read);
     }
 
     internal override bool TryGetItem(int source, out object? item)
@@ -163,6 +164,57 @@ public sealed class RadarSeries<TItem> : RadarSeriesBase
         }
 
         return -1;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            watcher.Clear();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private void Read(Dictionary<object, object> copies, bool tracked)
+    {
+        listed.Clear();
+        read.Clear();
+        if (Items is ChartRingBuffer<TItem> buffer)
+        {
+            shown = CopyOf(buffer, copies);
+        }
+        else
+        {
+            if (Items is not null)
+            {
+                listed.AddRange(Items);
+            }
+
+            shown = listed;
+        }
+
+        if (tracked)
+        {
+            watcher.Reset(listed);
+        }
+        else
+        {
+            watcher.Clear();
+        }
+
+        for (var i = 0; i < shown.Count; i++)
+        {
+            var item = shown[i];
+            if (item is ChartEntry entry)
+            {
+                read.Add(new RadarPoint(Category is null ? entry.Label : Category(item), Y?.Invoke(item) ?? entry.Value, i));
+            }
+            else if (Y is not null)
+            {
+                read.Add(new RadarPoint(Category?.Invoke(item), Y(item), i));
+            }
+        }
     }
 
     private static TItem[] CopyOf(ChartRingBuffer<TItem> buffer, Dictionary<object, object> copies)

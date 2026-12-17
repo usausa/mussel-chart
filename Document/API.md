@@ -14,7 +14,7 @@ Axes and series are written as child components, and every component passes othe
 | `LegendVisible` | `bool?` | `null` | `null` shows the legend for two or more series with a title |
 | `LegendMode`, `LegendValues` | `ChartLegendMode`, `ChartLegendValues` | `List`, `None` | A list, or a table with `Last`, `Min`, `Max` and `Mean` of the points in view; the list puts the series of the second value axis in a group on the right |
 | `LegendToggleEnabled` | `bool` | `false` | Clicking a legend item hides or shows its series; the last visible series stays. Hidden series show again when this is turned off, when the legend is hidden, or when a series leaves the legend |
-| `LegendSortEnabled`, `LegendSortBy`, `LegendSortMode` | `bool`, `ChartLegendSortKey`, `ChartSortMode` | `false`, `Name`, `None` | Rows of the legend table in the order of a column shown in it. With `LegendSortEnabled`, clicking a header sorts by it descending, then ascending, then in the order of the series, and another header starts descending; bind `LegendSortBy` and `LegendSortMode` to set or save the order; they are taken only when they differ from the values passed before, as `SelectedItem` is (see Selection). Names compare their numbers as numbers and ignore case and accents, rows without values in view are the smallest, and equal rows keep the order of the series |
+| `LegendSortEnabled`, `LegendSortBy`, `LegendSortMode` | `bool`, `ChartLegendSortKey`, `ChartSortMode` | `false`, `Name`, `None` | Rows of the legend table in the order of a column shown in it. With `LegendSortEnabled`, clicking a header sorts by it descending, then ascending, then in the order of the series, and another header starts descending; bind `LegendSortBy` and `LegendSortMode` to set or save the order; they are taken as `SelectedItem` is (see Selection). Names compare their numbers as numbers and ignore case and accents, rows without values in view are the smallest, and equal rows keep the order of the series |
 | `DataLabelsMode` | `ChartDataLabelsMode` | `None` | Values beside the points in view: `Last` (the last point of each series), `MinMax` (the largest and the smallest) or `All`; scatter and bubble series get none |
 | `TrackballMode` | `ChartTrackballMode` | `Hover` | `None` turns the crosshair and the tooltip off for the pointer over this chart; a chart in a `TrackingGroup` still follows the others |
 | `TooltipVisible` | `bool` | `true` | `false` keeps only the crosshair and the points |
@@ -55,7 +55,7 @@ Categories merge the names of all series in order of appearance, hidden series i
 
 | Series | Parameters |
 |---|---|
-| All | `Items`, one of `X` (`DateTime`), `XValue` (`double`) or `Category` (`string`), `Y`, `Title`, `Color`, `IsVisible`, `LegendVisible`, `ValueFormat`, `ValueFormatter`, `YAxis` (`Primary` or `Secondary`) |
+| All | `Items`, one of `X` (`DateTime`), `XValue` (`double`) or `Category` (`string`), `Y`, `Title`, `Color`, `IsVisible`, `LegendVisible`, `ValueFormat`, `ValueFormatter`, `YAxis` (`Primary` or `Secondary`), `TrackItemChanges` (`true`) |
 | `LineSeries` | `Thickness` (2), `Interpolation` (`Linear`, `Smooth`, `StepAfter` or `StepBefore`), `ShowMarkers` (`Auto`, `Always` or `Never`), `MarkerSize` (8), `MarkerShape` (`Circle`, `Square` or `Diamond`), `LiveIndicatorVisible` (a point on the last point, while it is inside the axes) |
 | `AreaSeries` | The line parameters, `FillOpacity` (0.1) and `StackGroup` |
 | `BarSeries` | `BarWidthRatio` (0.6), `MaxBarWidth` (24) and `StackGroup` |
@@ -77,7 +77,7 @@ The compact number format writes a value below 1 with three significant digits w
 | Range bars | A bar from the low to the high value; swapped values are drawn from the smaller one, a point without both values is skipped, the value axis does not include 0 and the tooltip shows `12 – 25` |
 | Scatter | Points filled at `FillOpacity` and outlined with the series color; a point past an end of the X axis is drawn while its shape reaches into the plot, and the crosshair and the tooltip leave it out. With only scatter and bubble series, the crosshair snaps to the nearest point inside the plot in both directions and the tooltip shows only that point |
 | Bubbles | The area grows from 0 to the largest size among the visible bubble series: 0 and below get `MinBubbleSize` and the largest value gets `MaxBubbleSize`. `SizeIncludesZero` set to `false` starts from the smallest value. A point without a size is skipped, larger bubbles are drawn first, and the automatic ends of the axes grow by the radius of the largest bubble, as does the end of a time window without `Maximum`, which keeps its length |
-| Updates | Only a time axis with absolute values appends new points, and only while every series reads a `ChartRingBuffer` and the series of each stack read the same one; with a series that reads an array, on numeric and category axes and in `Percent` stacks, every point is read again at each render. A new `TimeZone`, a new `ScaleDistribution` or a new delegate such as `Y` reads every point again; a static lambda, or one that uses only `this`, stays the same at each render, while one that captures a local variable does not. Scatter and bubble points already drawn keep their attributes when the window moves, and are written again when the scale of an axis or of the bubbles changes, as with a growing automatic time range or a new value range. Lines, areas and their markers keep their attributes when the scale changes, while a range that needs more than 1,000 pixels per unit of its values, as a range narrower than 0.2 on a plot 200 pixels high, writes the values of its axis in a unit ten or more times smaller, and every point is written again when that unit changes, as the range comes to need more than 1,000 or fewer than 1 pixel per unit; a smooth line also writes the 32 points before a new point once every 32 points, to shape the curve where they meet; while the points that leave a `ChartRingBuffer` would show in the plot, as with a window wider than the buffer, or would shape the first curve of a smooth line in it, the up to 32 points at the start of a line are also written again at each new point |
+| Updates | A series reads its `Items` again only when another list or delegate is passed, when the list raises `CollectionChanged`, when an item raises `PropertyChanged` and when `RefreshAsync()` of the chart is called, so an array or a list changed in place draws nothing until then; parameters that only change the look, such as `Color`, `Title` and the formats, draw again without reading, while `Thresholds`, `Annotations` and `Palette` are read at each render. Items added at the end and removed from the front of a `ChartRingBuffer` or an `ObservableCollection`, and the last item of an `ObservableCollection` replaced by another one, are read alone on a time axis with absolute values, while every series reads such a list and the series of each stack read the same one; other changes, numeric and category axes and `Percent` stacks read every item. `TrackItemChanges` watches the items that implement `INotifyPropertyChanged`, except those of a `ChartRingBuffer`: a change of the last item reads it alone, and of any other item every item. A new `TimeZone`, a new `ScaleDistribution` or a new delegate such as `Y` reads every point again; a static lambda, or one that uses only `this`, stays the same at each render, while one that captures a local variable does not. Scatter and bubble points already drawn keep their attributes when the window moves, and are written again when the scale of an axis or of the bubbles changes, as with a growing automatic time range or a new value range. Lines, areas and their markers keep their attributes when the scale changes, while a range that needs more than 1,000 pixels per unit of its values, as a range narrower than 0.2 on a plot 200 pixels high, writes the values of its axis in a unit ten or more times smaller, and every point is written again when that unit changes, as the range comes to need more than 1,000 or fewer than 1 pixel per unit; a smooth line also writes the 32 points before a new point once every 32 points, to shape the curve where they meet; while the points that leave a `ChartRingBuffer` would show in the plot, as with a window wider than the buffer, or would shape the first curve of a smooth line in it, the up to 32 points at the start of a line are also written again at each new point |
 
 ### Data labels
 
@@ -109,7 +109,7 @@ Thresholds mark where the state of a value changes: they take the colors of thei
 
 ### Selection
 
-A tap or a click of the primary button selects, while a press that moves 5 pixels or more does not. Tapping the selected item again, or a place with nothing to select, clears the selection. The legend does not select, and the selection is apart from the tooltip and `TrackingGroup`. The chart selects at the tap and then calls the callbacks, and takes `SelectedItem` and `SelectedSeries` only when they differ from the values passed before, so passing the same values again keeps the tap; to undo it, pass the tapped values and then, at a later render, the earlier ones.  
+A tap or a click of the primary button selects, while a press that moves 5 pixels or more does not. Tapping the selected item again, or a place with nothing to select, clears the selection. The legend does not select, and the selection is apart from the tooltip and `TrackingGroup`. The chart selects at the tap and then calls the callbacks. When `SelectedItem` or `SelectedSeries` is passed with its callback (the `@bind` form) and the app answers the callback with another value, the chart shows the value of the app, even when it equals the value passed before. A value passed without its callback is taken only when it differs from the value passed before, so passing the same value again keeps the tap; to undo it, pass the tapped value and then, at a later render, the earlier one.  
 
 | Item | Rule |
 |---|---|
@@ -128,6 +128,7 @@ A drag starts inside the plot and goes on outside it, with the band cut to the p
 
 With `Downsampling` `Auto`, a visible line or area series whose X is a time or a number in ascending order keeps the first, the lowest, the highest and the last point of each step of the X axis, so that peaks stay. Steps are powers of two of ticks, or of the unit of a numeric axis, from 0.4 to 1 pixel wide, aligned to their multiples, so that a new point changes only the last step. A point without a value is kept as a gap. The series of a stack keep the X kept by any of them, and a stack with a series that cannot be downsampled draws every point.  
 The line, the area, the markers and the tooltip use the kept points; the legend, the data labels, the screen reader summary, the selection, the live point and the range of the value axis use every point.  
+Only the steps in view and one point past each end are kept, and the points kept for the last four ranges and step widths of a series are reused, as when Reset goes back to the whole range, until the points change. Lines, areas, bars and markers are written only where they reach the plot.  
 
 ### Screen readers
 
@@ -201,7 +202,7 @@ Compares several series on axes that spread from the center, one axis per item.
 | `RadarSeries<TItem>` | Description |
 |---|---|
 | `Items`, `Category`, `Y` | Items, the name and the value; `ChartEntry` items need no delegates |
-| `Title`, `Color`, `IsVisible`, `LegendVisible`, `ValueFormat`, `ValueFormatter` | As in the other series |
+| `Title`, `Color`, `IsVisible`, `LegendVisible`, `ValueFormat`, `ValueFormatter`, `TrackItemChanges` | As in the other series |
 | `Thickness`, `FillOpacity` | Line width (2) and the opacity of the fill (0.15) |
 
 Item names become axes in the order they first appear across all the series, hidden ones included.  
@@ -217,6 +218,7 @@ The colors follow the Grafana heatmap, spread over 64 steps.
 | `Items` | `IReadOnlyList<TItem>?` | `null` | Items; `ChartEntry` items make one row without delegates |
 | `Row`, `Column`, `Value` | `Func<TItem, string?>?`, `Func<TItem, string?>?`, `Func<TItem, double>?` | `null` | Row name, column name and value of a matrix; without `Row` the matrix has one row |
 | `Date` | `Func<TItem, DateTime>?` | `null` | Date of a calendar |
+| `TrackItemChanges` | `bool` | `true` | Draws again when an item raises `PropertyChanged`, as in the series of `MusselChartView` |
 | `LayoutMode` | `ChartHeatmapLayoutMode` | `Matrix` | A `Matrix` or a `Calendar` |
 | `Height` | `double` | `240` | Height in pixels |
 | `Minimum`, `Maximum` | `double?` | `null` | Values at the two ends of the colors; `null`, or a value that is not finite, takes the smallest and the largest value, and so do both ends when `Minimum` is not below `Maximum`; an end that the values are beyond is kept with the other end 1 away, or a tenth of the end away when 1 is below its precision |
@@ -240,6 +242,7 @@ Each item is the start of a state, which lasts until the next start in its row.
 | `Items` | `IReadOnlyList<TItem>?` | `null` | Items |
 | `Row`, `Start`, `End` | `Func<TItem, string?>?`, `Func<TItem, DateTime>?`, `Func<TItem, DateTime?>?` | `null` | Row name, the start and the optional end; without `Row` everything is one row; an end that is not after the start is ignored, and the state lasts until the next start of its row |
 | `State` | `Func<TItem, object?>?` | `null` | Text or a number; `null`, `NaN` and infinities end the previous state |
+| `TrackItemChanges` | `bool` | `true` | Draws again when an item raises `PropertyChanged`, as in the series of `MusselChartView` |
 | `Height` | `double` | `240` | Height in pixels |
 | `Minimum`, `Maximum` | `DateTime?` | `null` | Time range; `null` takes the first start and the last start or end, so pass the current time as `Maximum`; a `Maximum` that is not after `Minimum` fixes neither end, and an end that the states are beyond is kept with the other end a second away |
 | `ValueMappings` | `IReadOnlyList<ChartValueMapping>?` | `null` | `Value` to match, `Text`, `Color` and `Level` of a state; numbers of the built-in types match as `double` (`1.5` matches `1.50m`, but `0.1` does not match `0.1f`), and other `IFormattable` values by their text in the invariant culture |
@@ -299,7 +302,7 @@ The bar of `Basic`, its fill and the line at its end, moves to a new length over
 | `Count`, `Capacity`, `Sequence`, `ToArray` | Items in the buffer, the size, the number of items pushed so far and a copy |
 | `CollectionChanged` | Raised as `Reset` after each `Push` and `Clear`, on the thread that called them |
 
-Every view watches items that implement `INotifyCollectionChanged`, such as this buffer and `ObservableCollection`, and draws again by itself when they change.  
+Every view watches items that implement `INotifyCollectionChanged`, such as this buffer and `ObservableCollection`, and draws again by itself when they change. Other views than `MusselChartView` read every item then. An array or a list changed in place is read again only when another one is passed or `RefreshAsync()` of the view is called, which reads all its data, watches the items again and may be called from any thread.  
 Series of one chart that share a buffer read the same items, and items pushed while the chart reads show at the next update.  
 
 ## 🖼️ Export
@@ -308,7 +311,7 @@ Every view has `ExportSvgAsync(options, cancellationToken)` and `ExportImageAsyn
 Before the browser has measured the width of the view (for `MusselStatView`, `MusselSparklineView` and `MusselBarGaugeView`, before their first interactive render) and after the view is disposed, both throw `InvalidOperationException`. An export still running when the view is disposed returns a result without `Content` and `Error`.  
 The view is exported as it is shown, with the selection and the series hidden from the legend. Tooltips, the crosshair and the other marks of the pointer, and the band of a range drag are left out, the live point is drawn without its pulse, and animations, such as the length of bar gauges, are drawn at their end.  
 The image has the size of the view on the page, widened by the text and marks that stick out of the view by more than a pixel, as they show on the page. For an image of a fixed size, export a view with the same settings in a container of that size.  
-Classes, styles and `data-*` attributes are not exported: colors, lines and text formats are written as attributes, positions in pixels, the gradients of rings as thin arcs, and the HTML of legends, tiles and bar gauges as SVG text and shapes, so the SVG looks the same without the CSS and in apps such as Word.  
+Classes, styles and `data-*` attributes are not exported: colors, lines and text formats are written as attributes, positions in pixels, the gradients of rings as thin arcs, and the HTML of legends, tiles and bar gauges as SVG text and shapes, so the SVG looks the same without the CSS and in apps such as Word. The language of the page goes in `xml:lang`, so a generic font such as `sans-serif` is the one of the page.  
 
 | `ChartSvgExportOptions` | Default | Description |
 |---|---|---|

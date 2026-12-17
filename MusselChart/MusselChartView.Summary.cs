@@ -27,46 +27,19 @@ public sealed partial class MusselChartView
                 continue;
             }
 
-            var range = series.Kind == ChartSeriesKind.RangeBar;
-            var points = state.Points;
-            var count = 0;
-            var maximum = 0;
-            var minimum = 0;
-            var high = Double.NegativeInfinity;
-            var low = Double.PositiveInfinity;
-            for (var j = 0; j < points.Count; j++)
-            {
-                var point = points[j];
-                if (!Double.IsFinite(point.Value) || (point.X < position.Start) || (point.X > position.End))
-                {
-                    continue;
-                }
-
-                count++;
-                if (point.Value > high)
-                {
-                    high = point.Value;
-                    maximum = j;
-                }
-
-                var bottom = range ? point.Bottom : point.Value;
-                if (bottom < low)
-                {
-                    low = bottom;
-                    minimum = j;
-                }
-            }
-
-            if (count == 0)
+            var statistics = state.MeasureStatistics(position.Start, position.End);
+            if (statistics.Count == 0)
             {
                 continue;
             }
 
+            var range = series.Kind == ChartSeriesKind.RangeBar;
+            var points = state.Points;
             var (format, formatter) = ValueFormatOf(series);
             text.BeginSeries(series.Title, named ? i + 1 : 0);
-            text.AddCount(count);
-            text.AddMaximum(ChartFormat.Value(high, format, formatter, culture), FormatSummaryPosition(points[maximum]));
-            text.AddMinimum(ChartFormat.Value(low, format, formatter, culture), FormatSummaryPosition(points[minimum]));
+            text.AddCount(statistics.Count);
+            text.AddMaximum(ChartFormat.Value(statistics.High, format, formatter, culture), FormatSummaryPosition(points[statistics.HighIndex]));
+            text.AddMinimum(ChartFormat.Value(range ? statistics.LowBottom : statistics.Low, format, formatter, culture), FormatSummaryPosition(points[range ? statistics.LowBottomIndex : statistics.LowIndex]));
         }
 
         summaryText = text.Build();

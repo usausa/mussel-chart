@@ -117,7 +117,7 @@ public sealed class MusselChartViewTests : BunitContext
         var buffer = new ChartRingBuffer<Sample>(100);
         var cut = Render<MusselChartView>(parameters => parameters
             .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
-            .AddChildContent<DateTimeAxis>(static axis => axis.Add(static p => p.WindowSize, TimeSpan.FromSeconds(30)))
+            .AddChildContent<DateTimeAxis>(static axis => axis.Add(static p => p.WindowSize, TimeSpan.FromSeconds(90)))
             .AddChildContent<LineSeries<Sample>>(series => series
                 .Add(static p => p.Items, buffer)
                 .Add(static p => p.X, static x => x.Time)

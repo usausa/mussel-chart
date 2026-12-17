@@ -158,11 +158,13 @@ public sealed partial class MusselChartView
         RequestChildRender();
     }
 
-    internal void InvalidateSeries()
+    internal void InvalidateSeries(bool rebuild)
     {
-        rebuildRequired = true;
+        rebuildRequired |= rebuild;
         RequestChildRender();
     }
+
+    private protected override void Refresh() => refreshRequested = true;
 
     internal void SetAxis(ChartAxis axis)
     {
@@ -244,11 +246,21 @@ public sealed partial class MusselChartView
 
         if (legendSortBy != previousKey)
         {
+            if (IsBound(LegendSortByChanged, nameof(LegendSortBy)))
+            {
+                givenLegendSortBy = legendSortBy;
+            }
+
             await LegendSortByChanged.InvokeAsync(legendSortBy).ConfigureAwait(true);
         }
 
         if (legendSortMode != previousMode)
         {
+            if (IsBound(LegendSortModeChanged, nameof(LegendSortMode)))
+            {
+                givenLegendSortMode = legendSortMode;
+            }
+
             await LegendSortModeChanged.InvokeAsync(legendSortMode).ConfigureAwait(true);
         }
     }

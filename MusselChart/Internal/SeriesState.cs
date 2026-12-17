@@ -37,6 +37,14 @@ internal readonly record struct StackTop(double Positive, double Negative)
     public long NegativeSequence { get; init; }
 }
 
+internal readonly record struct DownsampleLevel(int Shift, double? FixedStart, double? FixedEnd, double? Size, double Origin);
+
+internal readonly record struct ValueRangeKey(int Version, double Start, double End, bool Log, bool Bottom);
+
+internal readonly record struct StatisticsKey(int Version, double Start, double End);
+
+internal readonly record struct SeriesStatistics(int Count, double Last, double Sum, double Minimum, double Maximum, double High, int HighIndex, double Low, int LowIndex, double LowBottom, int LowBottomIndex);
+
 internal readonly record struct ChunkPoint(long Sequence, string XText, double X, double Top, double Bottom, double Value)
 {
     public SeriesState? Owner { get; init; }
@@ -50,7 +58,7 @@ internal readonly record struct ChunkPoint(long Sequence, string XText, double X
 
 internal sealed class SeriesChunk
 {
-    private readonly List<ChunkPoint> points = [];
+    private readonly List<ChunkPoint> points;
 
     private readonly ChartLineInterpolation interpolation;
 
@@ -68,9 +76,10 @@ internal sealed class SeriesChunk
 
     private bool continued;
 
-    public SeriesChunk(long key, ChartLineInterpolation interpolation, bool area, bool stacked, bool keepsValues, bool timeX)
+    public SeriesChunk(long key, int capacity, ChartLineInterpolation interpolation, bool area, bool stacked, bool keepsValues, bool timeX)
     {
         Key = key;
+        points = new List<ChunkPoint>(capacity);
         this.interpolation = interpolation;
         this.area = area;
         this.stacked = stacked;
@@ -144,6 +153,20 @@ internal sealed class SeriesChunk
     {
         points.RemoveRange(points.Count - count, count);
         Invalidate();
+    }
+
+    public void RemoveFrom(long sequence)
+    {
+        var count = points.Count;
+        while ((count > 0) && (points[count - 1].Sequence >= sequence))
+        {
+            count--;
+        }
+
+        if (count < points.Count)
+        {
+            RemoveLast(points.Count - count);
+        }
     }
 
     public void Reopen()
@@ -370,7 +393,15 @@ internal sealed class SeriesChunk
 
 internal sealed class SeriesState
 {
+    private const int MaxLevels = 4;
+
+    private readonly List<DrawnLevel> levels = [];
+
     private SeriesOptions? options;
+
+    private int drawnVersion = -1;
+
+    private int levelsVersion;
 
     private long oldestSequence;
 
@@ -390,6 +421,16 @@ internal sealed class SeriesState
 
     private bool provisionalReopens;
 
+    private ValueRangeKey valueRangeKey = new(-1, Double.NaN, Double.NaN, false, false);
+
+    private double valueRangeMinimum;
+
+    private double valueRangeMaximum;
+
+    private StatisticsKey statisticsKey = new(-1, Double.NaN, Double.NaN);
+
+    private SeriesStatistics statistics;
+
     public SeriesState(ChartSeries series)
     {
         Series = series;
@@ -398,6 +439,12 @@ internal sealed class SeriesState
     public ChartSeries Series { get; }
 
     public object? Source { get; set; }
+
+    public List<ChartPointData> Data { get; } = [];
+
+    public bool Stale { get; set; } = true;
+
+    public int DataVersion { get; set; }
 
     public long Sequence { get; set; } = -1;
 
@@ -437,9 +484,23 @@ internal sealed class SeriesState
 
     public List<SeriesPoint> Points { get; } = [];
 
-    public List<SeriesChunk> Chunks { get; } = [];
+    public bool Ascending { get; private set; } = true;
+
+    public int PointsVersion { get; private set; }
+
+    public int NonFinite { get; private set; }
+
+    public List<SeriesChunk> Chunks { get; private set; } = [];
+
+    public int ChunkStart { get; private set; }
+
+    public int ChunkEnd { get; private set; }
 
     public List<SeriesBar> Bars { get; } = [];
+
+    public int BarStart { get; private set; }
+
+    public int BarEnd { get; private set; }
 
     public List<SeriesMarker> Markers { get; } = [];
 
@@ -447,7 +508,7 @@ internal sealed class SeriesState
 
     public List<MarkerView> MarkerViews { get; } = [];
 
-    public List<PointMark> PointMarks { get; } = [];
+    public List<PointMark> PointMarks { get; private set; } = [];
 
     public List<PointMark> PointMarkViews { get; } = [];
 
@@ -509,6 +570,250 @@ internal sealed class SeriesState
         BarTransform = String.Create(CultureInfo.InvariantCulture, $"translate({(position ? ChartFormat.Position(offset - (width / 2)) : ChartFormat.Coordinate(offset - (width / 2)))} 0)");
     }
 
+    public void AddPoint(in SeriesPoint point)
+    {
+        Ascending = Ascending && !Double.IsNaN(point.X) && ((Points.Count == 0) || (point.X >= Points[^1].X));
+        Points.Add(point);
+        PointsVersion++;
+        NonFinite += Double.IsFinite(point.Value) ? 0 : 1;
+    }
+
+    public (int From, int To) FindPoints(double start, double end) =>
+        Ascending ? (FindX(start, false), FindX(end, true)) : (0, Points.Count);
+
+    public (double Minimum, double Maximum) MeasureValueRange(double start, double end, bool log, bool bottom)
+    {
+        var key = new ValueRangeKey(PointsVersion, start, end, log, bottom);
+        if (key == valueRangeKey)
+        {
+            return (valueRangeMinimum, valueRangeMaximum);
+        }
+
+        var minimum = Double.PositiveInfinity;
+        var maximum = Double.NegativeInfinity;
+        var (from, to) = FindPoints(start, end);
+        for (var i = from; i < to; i++)
+        {
+            var point = Points[i];
+            if (Double.IsFinite(point.Value) && (point.X >= start) && (point.X <= end))
+            {
+                LogScale.Include(point.Top, log, ref minimum, ref maximum);
+                if (bottom)
+                {
+                    LogScale.Include(point.Bottom, log, ref minimum, ref maximum);
+                }
+            }
+        }
+
+        valueRangeKey = key;
+        valueRangeMinimum = minimum;
+        valueRangeMaximum = maximum;
+        return (minimum, maximum);
+    }
+
+    public SeriesStatistics MeasureStatistics(double start, double end)
+    {
+        var key = new StatisticsKey(PointsVersion, start, end);
+        if (key == statisticsKey)
+        {
+            return statistics;
+        }
+
+        var count = 0;
+        var last = 0d;
+        var sum = 0d;
+        var minimum = Double.PositiveInfinity;
+        var maximum = Double.NegativeInfinity;
+        var high = Double.NegativeInfinity;
+        var highIndex = 0;
+        var low = Double.PositiveInfinity;
+        var lowIndex = 0;
+        var lowBottom = Double.PositiveInfinity;
+        var lowBottomIndex = 0;
+        var (from, to) = FindPoints(start, end);
+        for (var i = from; i < to; i++)
+        {
+            var point = Points[i];
+            if (!Double.IsFinite(point.Value) || (point.X < start) || (point.X > end))
+            {
+                continue;
+            }
+
+            count++;
+            last = point.Value;
+            sum += point.Value;
+            minimum = Math.Min(minimum, point.Value);
+            maximum = Math.Max(maximum, point.Value);
+            if (point.Value > high)
+            {
+                high = point.Value;
+                highIndex = i;
+            }
+
+            if (point.Value < low)
+            {
+                low = point.Value;
+                lowIndex = i;
+            }
+
+            if (point.Bottom < lowBottom)
+            {
+                lowBottom = point.Bottom;
+                lowBottomIndex = i;
+            }
+        }
+
+        statisticsKey = key;
+        statistics = new SeriesStatistics(count, last, sum, minimum, maximum, high, highIndex, low, lowIndex, lowBottom, lowBottomIndex);
+        return statistics;
+    }
+
+    public (int First, int Last) FindFinite()
+    {
+        var first = 0;
+        while ((first < Points.Count) && !Double.IsFinite(Points[first].Value))
+        {
+            first++;
+        }
+
+        if (first == Points.Count)
+        {
+            return (-1, -1);
+        }
+
+        var last = Points.Count - 1;
+        while (!Double.IsFinite(Points[last].Value))
+        {
+            last--;
+        }
+
+        return (first, last);
+    }
+
+    public (int From, int To) FindMarkers(double start, double end)
+    {
+        var from = 0;
+        var to = Markers.Count;
+        while (from < to)
+        {
+            var middle = from + ((to - from) / 2);
+            if (Markers[middle].X < start)
+            {
+                from = middle + 1;
+            }
+            else
+            {
+                to = middle;
+            }
+        }
+
+        to = Markers.Count;
+        var low = from;
+        while (low < to)
+        {
+            var middle = low + ((to - low) / 2);
+            if (Markers[middle].X <= end)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                to = middle;
+            }
+        }
+
+        return (from, to);
+    }
+
+    public int FindPointMark(long sequence)
+    {
+        var low = 0;
+        var high = PointMarks.Count;
+        while (low < high)
+        {
+            var middle = low + ((high - low) / 2);
+            if (PointMarks[middle].Key < sequence)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low;
+    }
+
+    public void Frame(double start, double end)
+    {
+        (ChunkStart, ChunkEnd, BarStart, BarEnd) = (0, Chunks.Count, 0, Bars.Count);
+        if (!Ascending || (Points.Count == 0))
+        {
+            return;
+        }
+
+        var (from, to) = FindPoints(start, end);
+        var first = Points[Math.Max(from - 1, 0)].Sequence;
+        var last = Points[Math.Min(to, Points.Count - 1)].Sequence;
+        ChunkStart = FindChunk(first, false);
+        ChunkEnd = FindChunk(last, true);
+        BarStart = FindBar(first);
+        BarEnd = FindBar(last + 1);
+    }
+
+    public void StoreLevel(in DownsampleLevel key, in DownsampleLevel kept)
+    {
+        if ((drawnVersion != PointsVersion) || (Chunks.Count == 0))
+        {
+            return;
+        }
+
+        if (levelsVersion != PointsVersion)
+        {
+            levels.Clear();
+            levelsVersion = PointsVersion;
+        }
+
+        RetractProvisional();
+        DrawnLevel level;
+        if (levels.Count < MaxLevels)
+        {
+            level = new DrawnLevel();
+        }
+        else
+        {
+            var oldest = levels[0].Key.Equals(kept) ? 1 : 0;
+            level = levels[oldest];
+            levels.RemoveAt(oldest);
+            level.Chunks.Clear();
+            level.PointMarks.Clear();
+        }
+
+        level.Key = key;
+        (level.Chunks, Chunks) = (Chunks, level.Chunks);
+        (level.PointMarks, PointMarks) = (PointMarks, level.PointMarks);
+        level.Gap = Gap;
+        level.ScanFrom = ScanFrom;
+        levels.Add(level);
+    }
+
+    public bool HasLevel(in DownsampleLevel key) => (levelsVersion == PointsVersion) && (FindLevel(key) >= 0);
+
+    public void RestoreLevel(in DownsampleLevel key)
+    {
+        var index = FindLevel(key);
+        var level = levels[index];
+        levels.RemoveAt(index);
+        (Chunks, level.Chunks) = (level.Chunks, Chunks);
+        (PointMarks, level.PointMarks) = (level.PointMarks, PointMarks);
+        Gap = level.Gap;
+        ScanFrom = level.ScanFrom;
+        provisionalSequence = -1;
+    }
+
+    public void MarkDrawn() => drawnVersion = PointsVersion;
+
     public void Clear()
     {
         Points.Clear();
@@ -516,6 +821,11 @@ internal sealed class SeriesState
         Bars.Clear();
         Markers.Clear();
         PointMarks.Clear();
+        levels.Clear();
+        Ascending = true;
+        PointsVersion++;
+        NonFinite = 0;
+        drawnVersion = -1;
         Gap = true;
         Sequence = -1;
         ScanFrom = -1;
@@ -584,7 +894,12 @@ internal sealed class SeriesState
             points++;
         }
 
-        Points.RemoveRange(0, points);
+        if (points > 0)
+        {
+            NonFinite -= CountNonFinite(0, points);
+            Points.RemoveRange(0, points);
+            PointsVersion++;
+        }
 
         var chunks = 0;
         while ((chunks < Chunks.Count) && (Chunks[chunks].LastSequence < minimumSequence))
@@ -623,6 +938,97 @@ internal sealed class SeriesState
         Markers.RemoveRange(kept, Markers.Count - kept);
     }
 
+    private int CountNonFinite(int from, int to)
+    {
+        if (NonFinite == 0)
+        {
+            return 0;
+        }
+
+        var count = 0;
+        for (var i = from; i < to; i++)
+        {
+            count += Double.IsFinite(Points[i].Value) ? 0 : 1;
+        }
+
+        return count;
+    }
+
+    public bool Retract(long sequence)
+    {
+        var points = Points.Count;
+        while ((points > 0) && (Points[points - 1].Sequence >= sequence))
+        {
+            points--;
+        }
+
+        if (points < Points.Count)
+        {
+            NonFinite -= CountNonFinite(points, Points.Count);
+            Points.RemoveRange(points, Points.Count - points);
+            PointsVersion++;
+        }
+
+        var bars = Bars.Count;
+        while ((bars > 0) && (Bars[bars - 1].Key >= sequence))
+        {
+            bars--;
+        }
+
+        Bars.RemoveRange(bars, Bars.Count - bars);
+
+        var kept = 0;
+        for (var i = 0; i < Markers.Count; i++)
+        {
+            if (Markers[i].Key < sequence)
+            {
+                Markers[kept++] = Markers[i];
+            }
+        }
+
+        Markers.RemoveRange(kept, Markers.Count - kept);
+        if (Downsampled)
+        {
+            return sequence < ScanFrom;
+        }
+
+        var chunks = Chunks.Count;
+        while ((chunks > 0) && (Chunks[chunks - 1].Key >= sequence))
+        {
+            chunks--;
+        }
+
+        if (chunks < Chunks.Count)
+        {
+            Chunks.RemoveRange(chunks, Chunks.Count - chunks);
+            if (chunks > 0)
+            {
+                Chunks[^1].Reopen();
+            }
+        }
+
+        if (Chunks.Count > 0)
+        {
+            Chunks[^1].RemoveFrom(sequence);
+        }
+
+        var marks = PointMarks.Count;
+        while ((marks > 0) && (PointMarks[marks - 1].Key >= sequence))
+        {
+            marks--;
+        }
+
+        PointMarks.RemoveRange(marks, PointMarks.Count - marks);
+        Gap = (Chunks.Count == 0) || (Points.Count == 0) || !Double.IsFinite(Points[^1].Value);
+        return false;
+    }
+
+    public void TrimData(long minimumSequence)
+    {
+        var first = Sequence - Data.Count + 1;
+        Data.RemoveRange(0, (int)Math.Clamp(minimumSequence - first, 0, Data.Count));
+    }
+
     public int DropBefore(double limit)
     {
         var count = 0;
@@ -644,6 +1050,93 @@ internal sealed class SeriesState
         }
 
         return count;
+    }
+
+    private int FindX(double x, bool after)
+    {
+        var low = 0;
+        var high = Points.Count;
+        while (low < high)
+        {
+            var middle = low + ((high - low) / 2);
+            var value = Points[middle].X;
+            if (after ? value <= x : value < x)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low;
+    }
+
+    private int FindChunk(long sequence, bool after)
+    {
+        var low = 0;
+        var high = Chunks.Count;
+        while (low < high)
+        {
+            var middle = low + ((high - low) / 2);
+            if (after ? Chunks[middle].Key <= sequence : Chunks[middle].LastSequence < sequence)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low;
+    }
+
+    private int FindBar(long sequence)
+    {
+        var low = 0;
+        var high = Bars.Count;
+        while (low < high)
+        {
+            var middle = low + ((high - low) / 2);
+            if (Bars[middle].Key < sequence)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low;
+    }
+
+    private int FindLevel(in DownsampleLevel key)
+    {
+        for (var i = levels.Count - 1; i >= 0; i--)
+        {
+            if (levels[i].Key.Equals(key))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private sealed class DrawnLevel
+    {
+        public DownsampleLevel Key { get; set; }
+
+        public List<SeriesChunk> Chunks { get; set; } = [];
+
+        public List<PointMark> PointMarks { get; set; } = [];
+
+        public bool Gap { get; set; }
+
+        public long ScanFrom { get; set; }
     }
 }
 

@@ -111,7 +111,7 @@ public sealed class MusselChartLegendSortTests : BunitContext
     }
 
     [Fact]
-    public void TheSortGoesToTheBindingsAndStaysWhenTheParentPassesTheSameValuesAgain()
+    public void TheSortGoesToTheBindingsAndStaysWhenTheParentPassesTheReportedValues()
     {
         var keys = new List<ChartLegendSortKey>();
         var modes = new List<ChartSortMode>();
@@ -130,9 +130,9 @@ public sealed class MusselChartLegendSortTests : BunitContext
         Assert.Equal([ChartLegendSortKey.Max, ChartLegendSortKey.Name], keys);
         Assert.Equal([ChartSortMode.Descending, ChartSortMode.Ascending, ChartSortMode.Descending], modes);
 
-        cut.Render(static parameters => parameters
-            .Add(static p => p.LegendSortBy, ChartLegendSortKey.Name)
-            .Add(static p => p.LegendSortMode, ChartSortMode.None));
+        cut.Render(parameters => parameters
+            .Add(static p => p.LegendSortBy, keys[^1])
+            .Add(static p => p.LegendSortMode, modes[^1]));
 
         Assert.Equal(["C", "B", "A"], Names(cut));
 

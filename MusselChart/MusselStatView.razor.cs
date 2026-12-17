@@ -19,6 +19,8 @@ public sealed partial class MusselStatView : IDisposable
 
     private readonly List<double> copied = [];
 
+    private readonly ChartReadGate gate = new();
+
     private TrendPath trend = TrendPath.Empty;
 
     private string rootClass = string.Empty;
@@ -46,6 +48,8 @@ public sealed partial class MusselStatView : IDisposable
     private ElementReference root;
 
     private bool shown;
+
+    private bool disposed;
 
     public MusselStatView()
     {
@@ -106,9 +110,21 @@ public sealed partial class MusselStatView : IDisposable
 
     public void Dispose()
     {
+        disposed = true;
         sources.Clear();
         exporter.Dispose();
     }
+
+    public Task RefreshAsync() => InvokeAsync(() =>
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        gate.Invalidate();
+        StateHasChanged();
+    });
 
     public Task<ChartExportResult> ExportSvgAsync(ChartSvgExportOptions? options = null, CancellationToken cancellationToken = default) =>
         exporter.ExportSvgAsync(Runtime, shown ? root : null, options, cancellationToken);
@@ -120,14 +136,19 @@ public sealed partial class MusselStatView : IDisposable
     {
         var culture = Culture ?? CultureInfo.CurrentCulture;
         var trended = TrendPlacement != ChartTrendPlacement.None;
-        sources.Add(trended ? TrendValues : null);
+        var source = trended ? TrendValues : null;
+        sources.Add(source);
         sources.Apply();
         exporter.Building();
         var value = Double.IsFinite(Value) ? Value : Double.NaN;
         var threshold = ChartFormat.FindThreshold(Thresholds, value);
         tileColor = ChartColor.IsSafe(Fill) ? Fill : ChartColor.SafeThreshold(threshold, ChartColor.SafeAt(Palette ?? ChartPalettes.DefaultLight, 0));
         valueText = Double.IsNaN(value) ? EmptyText ?? "-" : ChartFormat.Value(value, ValueFormat, ValueFormatter, culture);
-        trend = trended ? TrendPath.Create(TrendValues, copied, null, null, false, 4) : TrendPath.Empty;
+        if (gate.Check(source, sources.LogOf(source)))
+        {
+            TrendPath.Read(source, copied);
+            trend = TrendPath.Create(copied, null, null, false, 4);
+        }
 
         var filled = (ColorMode == ChartStatColorMode.Background) && (FillMode == ChartFillMode.Gradient);
         if (filled)

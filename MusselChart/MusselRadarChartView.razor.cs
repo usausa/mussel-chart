@@ -22,6 +22,8 @@ public sealed partial class MusselRadarChartView
 
     private readonly Dictionary<object, object> copies = new(ReferenceEqualityComparer.Instance);
 
+    private readonly List<(ChartSourceLog? Log, long Version)> logs = [];
+
     private readonly List<ChartLegendItem> legendItems = [];
 
     private readonly List<PolygonView> polygons = [];
@@ -47,6 +49,8 @@ public sealed partial class MusselRadarChartView
     private string centerX = string.Empty;
 
     private string emptyText = string.Empty;
+
+    private bool refreshRequested;
 
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
@@ -96,6 +100,8 @@ public sealed partial class MusselRadarChartView
 
     internal void InvalidateSeries() => RequestChildRender();
 
+    private protected override void Refresh() => refreshRequested = true;
+
     private bool IsSeriesVisible(RadarSeriesBase series) => series.IsVisible && !hiddenSeries.Contains(series);
 
     private static bool IsListed(RadarSeriesBase series) => series.LegendVisible && !String.IsNullOrEmpty(series.Title);
@@ -131,14 +137,22 @@ public sealed partial class MusselRadarChartView
         }
 
         BeginRender();
+        logs.Clear();
+        foreach (var series in seriesList)
+        {
+            var log = LogOf(series.Source);
+            logs.Add((log, log?.Changes.Version ?? 0));
+        }
+
         for (var s = 0; s < seriesList.Count; s++)
         {
             points[s].Clear();
-            seriesList[s].ReadPoints(points[s], copies);
+            seriesList[s].ReadPoints(points[s], copies, logs[s].Log, logs[s].Version, refreshRequested);
             visible.Add(IsSeriesVisible(seriesList[s]));
         }
 
         copies.Clear();
+        refreshRequested = false;
         ResolveSelection();
 
         layout.Update(Width, Height, options, points, visible, RingMargin);

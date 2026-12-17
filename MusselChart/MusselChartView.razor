@@ -85,8 +85,9 @@
                                     @if (view.Kind == ChartSeriesKind.Area)
                                     {
                                         <g class="mussel-fill">
-                                            @foreach (var chunk in view.State.Chunks)
+                                            @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
                                             {
+                                                var chunk = view.State.Chunks[c];
                                                 <path @key="chunk.Key" d="@chunk.AreaPath" fill="@view.State.Color" fill-opacity="@view.State.OpacityText" />
                                             }
                                         </g>
@@ -94,8 +95,9 @@
                                     @if (view.Kind is ChartSeriesKind.Bar or ChartSeriesKind.RangeBar)
                                     {
                                         <g class="@view.BarsClass" fill="@view.State.Color" transform="@view.State.BarTransform" data-offset="@view.State.BarOffsetText">
-                                            @foreach (var bar in view.State.Bars)
+                                            @for (var b = view.State.BarStart; b < view.State.BarEnd; b++)
                                             {
+                                                var bar = view.State.Bars[b];
                                                 var extent = view.GetBarExtent(bar);
                                                 if (extent.Y is null)
                                                 {
@@ -109,16 +111,18 @@
                                     else
                                     {
                                         <g class="mussel-stroke">
-                                            @foreach (var chunk in view.State.Chunks)
+                                            @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
                                             {
+                                                var chunk = view.State.Chunks[c];
                                                 <path @key="chunk.Key" d="@chunk.LinePath" stroke="@view.State.Color" stroke-width="@view.State.ThicknessText" data-values="@chunk.Values" />
                                             }
                                         </g>
                                         @if (view.State.MarksAll)
                                         {
                                             <g class="mussel-point-markers mussel-point-caps" stroke="@view.State.Color" stroke-width="@view.State.MarkerWidthText" stroke-linecap="@view.State.MarkerCap">
-                                                @foreach (var chunk in view.State.Chunks)
+                                                @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
                                                 {
+                                                    var chunk = view.State.Chunks[c];
                                                     <path @key="chunk.Key" d="@chunk.MarkerPath" />
                                                 }
                                             </g>

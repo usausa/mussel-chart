@@ -88,7 +88,7 @@ public sealed partial class ChartsPage
 
     private static ValuePoint[] CreateSeconds()
     {
-        var start = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        var start = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Local).ToUniversalTime();
         var points = new ValuePoint[86_400];
         for (var i = 0; i < points.Length; i++)
         {

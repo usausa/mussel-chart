@@ -102,6 +102,8 @@ public sealed partial class MusselChartView
 
     private readonly List<TickMark> tickMarks = [];
 
+    private readonly List<SeriesMarker> bubbleOrder = [];
+
     private readonly List<PlotGroup> plotGroups = [];
 
     private readonly List<ThresholdLine> thresholdLines = [];
@@ -361,6 +363,13 @@ public sealed partial class MusselChartView
         ArrangeAnnotations(box, position);
 
         ArrangeBars(visible, position, scaleP);
+        var edge = Math.Max(Math.Max(markerMargin, MarkerClipMargin), live ? LiveRadius : 0);
+        foreach (var state in visible)
+        {
+            var reach = IsBarKind(state.Series.Kind) ? (edge / scaleP) + (barColumn / 2) : (edge + Math.Max(state.MarkerExtent, state.Series.Options.Thickness / 2)) / scaleP;
+            state.Frame(position.Start - reach, position.End + reach);
+        }
+
         foreach (var state in visible)
         {
             var series = state.Series;
@@ -583,12 +592,27 @@ public sealed partial class MusselChartView
             return new PositionWindow(Double.NegativeInfinity, Double.PositiveInfinity);
         }
 
+        var axisTime = xAxis as DateTimeAxis;
+        var size = axisTime?.WindowSize;
+        var (fixedStart, fixedEnd) = ChartTime.FixedEnds(size is null ? axisTime?.Minimum : null, axisTime?.Maximum, zone);
         long? earliest = null;
         long? latest = null;
-        if (hasData)
+        if (hasData && (((size is null) && (fixedStart is null)) || (fixedEnd is null)))
         {
             foreach (var state in visible)
             {
+                if (state.Ascending)
+                {
+                    var (first, last) = state.FindFinite();
+                    if (first >= 0)
+                    {
+                        earliest = Math.Min(earliest ?? Int64.MaxValue, state.Points[first].Ticks);
+                        latest = Math.Max(latest ?? Int64.MinValue, state.Points[last].Ticks);
+                    }
+
+                    continue;
+                }
+
                 foreach (var point in state.Points)
                 {
                     if (Double.IsFinite(point.Value))
@@ -600,9 +624,6 @@ public sealed partial class MusselChartView
             }
         }
 
-        var axisTime = xAxis as DateTimeAxis;
-        var size = axisTime?.WindowSize;
-        var (fixedStart, fixedEnd) = ChartTime.FixedEnds(size is null ? axisTime?.Minimum : null, axisTime?.Maximum, zone);
         var half = (long)(MeasureBarSpacing(visible) * TimeSpan.TicksPerSecond / 2);
         var end = fixedEnd ?? (latest + half) ?? DateTime.UtcNow.Ticks;
         var start = size is { } window ? end - window.Ticks : fixedStart ?? (earliest - half) ?? (end - TimeSpan.TicksPerMinute);
@@ -687,6 +708,18 @@ public sealed partial class MusselChartView
         var maximum = Double.NegativeInfinity;
         foreach (var state in visible)
         {
+            if (state.Ascending)
+            {
+                var (first, last) = state.FindFinite();
+                if (first >= 0)
+                {
+                    minimum = Math.Min(minimum, state.Points[first].X);
+                    maximum = Math.Max(maximum, state.Points[last].X);
+                }
+
+                continue;
+            }
+
             foreach (var point in state.Points)
             {
                 if (Double.IsFinite(point.Value))
@@ -734,18 +767,9 @@ public sealed partial class MusselChartView
         var maximum = Double.NegativeInfinity;
         foreach (var state in axis.Visible)
         {
-            var kind = state.Series.Kind;
-            foreach (var point in state.Points)
-            {
-                if (Double.IsFinite(point.Value) && (point.X >= window.Start) && (point.X <= window.End))
-                {
-                    axis.Include(point.Top, ref minimum, ref maximum);
-                    if (kind is not (ChartSeriesKind.Line or ChartSeriesKind.Scatter or ChartSeriesKind.Bubble))
-                    {
-                        axis.Include(point.Bottom, ref minimum, ref maximum);
-                    }
-                }
-            }
+            var (low, high) = state.MeasureValueRange(window.Start, window.End, axis.Log, state.Series.Kind is not (ChartSeriesKind.Line or ChartSeriesKind.Scatter or ChartSeriesKind.Bubble));
+            minimum = Math.Min(minimum, low);
+            maximum = Math.Max(maximum, high);
         }
 
         IncludeAnnotations(axis, ref minimum, ref maximum);
@@ -1174,16 +1198,22 @@ public sealed partial class MusselChartView
         }
 
         var points = state.Points;
-        var all = (options.ShowMarkers == ChartVisibilityMode.Always) || IsSparse(points, options.Thickness, scaleP, position);
+        var all = (options.ShowMarkers == ChartVisibilityMode.Always) || IsSparse(state, options.Thickness, scaleP, position);
         if (all && (state.MarkerCap is not null))
         {
             state.MarksAll = true;
             return true;
         }
 
+        if (!all && (state.NonFinite == 0) && (points.Count > 1))
+        {
+            return false;
+        }
+
         var reach = state.MarkerExtent / scaleP;
-        var next = 0;
-        for (var i = 0; i < points.Count; i++)
+        var (from, to) = state.FindPoints(position.Start - reach, position.End + reach);
+        var next = from < to ? state.FindPointMark(points[from].Sequence) : source.Count;
+        for (var i = from; i < to; i++)
         {
             var point = points[i];
             if (!Double.IsFinite(point.Value) || (point.X < position.Start - reach) || (point.X > position.End + reach) || (!all && !IsIsolated(points, i)))
@@ -1225,18 +1255,32 @@ public sealed partial class MusselChartView
         return marks.Count > 0;
     }
 
-    private static bool IsSparse(List<SeriesPoint> points, double thickness, double scaleP, in PositionRange position)
+    private static bool IsSparse(SeriesState state, double thickness, double scaleP, in PositionRange position)
     {
         var count = 0;
         var low = Double.PositiveInfinity;
         var high = Double.NegativeInfinity;
-        foreach (var point in points)
+        var points = state.Points;
+        if (state.Ascending)
         {
-            if ((point.X >= position.Start) && (point.X <= position.End))
+            var (from, to) = state.FindPoints(position.Start, position.End);
+            count = to - from;
+            if (count > 0)
             {
-                count++;
-                low = Math.Min(low, point.X);
-                high = Math.Max(high, point.X);
+                low = points[from].X;
+                high = points[to - 1].X;
+            }
+        }
+        else
+        {
+            foreach (var point in points)
+            {
+                if ((point.X >= position.Start) && (point.X <= position.End))
+                {
+                    count++;
+                    low = Math.Min(low, point.X);
+                    high = Math.Max(high, point.X);
+                }
             }
         }
 
@@ -1258,15 +1302,35 @@ public sealed partial class MusselChartView
         var bubble = state.Series.Kind == ChartSeriesKind.Bubble;
         var markers = state.MarkerViews;
         markers.Clear();
-        if (bubble && !state.MarkersSorted)
+        var source = state.Markers;
+        var from = 0;
+        var to = source.Count;
+        if (state.Ascending)
+        {
+            var reach = (bubble ? bubbleExtent : MarkerGeometry.Extent(options.Thickness / 2, options.Shape)) * 2 / map.ScaleP;
+            (from, to) = state.FindMarkers(position.Start - reach, position.End + reach);
+            if (bubble)
+            {
+                bubbleOrder.Clear();
+                for (var i = from; i < to; i++)
+                {
+                    bubbleOrder.Add(source[i]);
+                }
+
+                bubbleOrder.Sort(LargerBubbleFirst);
+                (source, from, to) = (bubbleOrder, 0, bubbleOrder.Count);
+            }
+        }
+        else if (bubble && !state.MarkersSorted)
         {
             state.Markers.Sort(LargerBubbleFirst);
             state.MarkersSorted = true;
         }
 
         var sharedRadius = bubble ? null : ChartGeometry.Text(options.Thickness / 2);
-        foreach (var marker in state.Markers)
+        for (var i = from; i < to; i++)
         {
+            var marker = source[i];
             var size = bubble ? GetBubbleSize(marker.Size, options) : options.Thickness;
             var radius = size / 2;
             var reach = MarkerGeometry.Extent(radius, options.Shape) / map.ScaleP;
@@ -1441,22 +1505,7 @@ public sealed partial class MusselChartView
         }
 
         var values = new List<string>(legendValueColumns.Count);
-        var count = 0;
-        var last = 0d;
-        var minimum = Double.PositiveInfinity;
-        var maximum = Double.NegativeInfinity;
-        var sum = 0d;
-        foreach (var point in state.Points)
-        {
-            if (Double.IsFinite(point.Value) && (point.X >= position.Start) && (point.X <= position.End))
-            {
-                count++;
-                last = point.Value;
-                minimum = Math.Min(minimum, point.Value);
-                maximum = Math.Max(maximum, point.Value);
-                sum += point.Value;
-            }
-        }
+        var (count, last, sum, minimum, maximum, _, _, _, _, _, _) = state.MeasureStatistics(position.Start, position.End);
 
         if (count > 0)
         {
@@ -1631,21 +1680,7 @@ public sealed partial class MusselChartView
 
         public double Coordinate(double value) => Log ? LogScale.Coordinate(value) : value;
 
-        public void Include(double value, ref double minimum, ref double maximum)
-        {
-            if (Log)
-            {
-                if (!(value > 0))
-                {
-                    return;
-                }
-
-                value = Math.Log10(value);
-            }
-
-            minimum = Math.Min(minimum, value);
-            maximum = Math.Max(maximum, value);
-        }
+        public void Include(double value, ref double minimum, ref double maximum) => LogScale.Include(value, Log, ref minimum, ref maximum);
 
         public double Fit(double coordinate)
         {

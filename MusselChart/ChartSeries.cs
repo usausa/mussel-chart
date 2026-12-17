@@ -32,6 +32,9 @@ public abstract class ChartSeries : ComponentBase, IDisposable
     [Parameter]
     public ChartAxisTarget YAxis { get; set; }
 
+    [Parameter]
+    public bool TrackItemChanges { get; set; } = true;
+
     internal abstract ChartSeriesKind Kind { get; }
 
     internal abstract ChartXKind XKind { get; }
@@ -41,6 +44,8 @@ public abstract class ChartSeries : ComponentBase, IDisposable
     internal virtual object? Source => null;
 
     internal SeriesOptions Options => options ??= CreateOptions();
+
+    internal int DataVersion { get; private set; }
 
     public void Dispose()
     {
@@ -53,6 +58,7 @@ public abstract class ChartSeries : ComponentBase, IDisposable
         if (disposing)
         {
             Chart?.RemoveSeries(this);
+            ReleaseItems();
         }
     }
 
@@ -71,15 +77,24 @@ public abstract class ChartSeries : ComponentBase, IDisposable
 
         if (options is not null)
         {
-            Chart?.InvalidateSeries();
+            if (!current.Selectors.Equals(options.Selectors) || (current.XKind != options.XKind) || (current.Tracked != options.Tracked))
+            {
+                DataVersion++;
+            }
+
+            Chart?.InvalidateSeries(!ReferenceEquals(current.Source, options.Source) || (current.XKind != options.XKind) || (current.IsVisible != options.IsVisible) || (current.YAxis != options.YAxis) || (current.Interpolation != options.Interpolation) || !String.Equals(current.Stack, options.Stack, StringComparison.Ordinal));
         }
 
         options = current;
     }
 
-    internal virtual SeriesOptions CreateOptions() => new(Title, Color, IsVisible, LegendVisible, ValueFormat, ValueFormatter, Source, XKind, 0, 0, null, false) { YAxis = YAxis };
+    internal virtual SeriesOptions CreateOptions() => new(Title, Color, IsVisible, LegendVisible, ValueFormat, ValueFormatter, Source, XKind, 0, 0, null, false) { YAxis = YAxis, Tracked = TrackItemChanges };
 
-    internal abstract ChartBufferRead ReadPoints(long afterSequence, int afterGeneration, ChartBufferMark? until, TimeZoneInfo zone, List<ChartPointData> destination);
+    private protected void RequestRender() => Chart?.RequestDataRender();
+
+    internal abstract ChartBufferRead ReadPoints(long afterSequence, int afterGeneration, ChartBufferMark? until, ChartSourceLog? log, TimeZoneInfo zone, List<ChartPointData> destination);
+
+    internal abstract void ReleaseItems();
 
     internal abstract bool TryGetItem(long sequence, int generation, out object? item);
 
@@ -88,7 +103,12 @@ public abstract class ChartSeries : ComponentBase, IDisposable
 
 public abstract class XySeries<TItem> : ChartSeries
 {
-    private readonly PointReader<TItem> reader = new();
+    private readonly PointReader<TItem> reader;
+
+    protected XySeries()
+    {
+        reader = new PointReader<TItem>(RequestRender);
+    }
 
     [Parameter]
     [EditorRequired]
@@ -113,22 +133,26 @@ public abstract class XySeries<TItem> : ChartSeries
 
     internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Selectors = new(X, XValue, Category) { Y = Y } };
 
-    internal override ChartBufferRead ReadPoints(long afterSequence, int afterGeneration, ChartBufferMark? until, TimeZoneInfo zone, List<ChartPointData> destination)
+    internal override ChartBufferRead ReadPoints(long afterSequence, int afterGeneration, ChartBufferMark? until, ChartSourceLog? log, TimeZoneInfo zone, List<ChartPointData> destination)
     {
         if ((Items is null) || (Y is null) || ((X is null) && (XValue is null) && (Category is null)))
         {
-            return default;
+            return reader.Empty(afterSequence, afterGeneration);
         }
 
-        var read = reader.Fill(Items, afterSequence, afterGeneration, until);
-        foreach (var item in reader.Items)
+        var read = reader.Fill(Items, afterSequence, afterGeneration, until, log, TrackItemChanges);
+        var items = reader.Items;
+        for (var i = reader.Start; i < items.Count; i++)
         {
+            var item = items[i];
             destination.Add(PointReader<TItem>.CreatePoint(item, X, XValue, Category, zone, Y(item), Double.NaN, ReadSize(item)));
         }
 
         reader.Release();
         return read;
     }
+
+    internal override void ReleaseItems() => reader.Forget();
 
     internal override bool TryGetItem(long sequence, int generation, out object? item) => reader.TryGet(Items, sequence, generation, out item);
 
@@ -197,7 +221,12 @@ public sealed class BarSeries<TItem> : XySeries<TItem>
 
 public sealed class RangeBarSeries<TItem> : ChartSeries
 {
-    private readonly PointReader<TItem> reader = new();
+    private readonly PointReader<TItem> reader;
+
+    public RangeBarSeries()
+    {
+        reader = new PointReader<TItem>(RequestRender);
+    }
 
     [Parameter]
     [EditorRequired]
@@ -234,22 +263,26 @@ public sealed class RangeBarSeries<TItem> : ChartSeries
 
     internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = MaxBarWidth, Opacity = BarWidthRatio, Selectors = new(X, XValue, Category) { Low = Low, High = High } };
 
-    internal override ChartBufferRead ReadPoints(long afterSequence, int afterGeneration, ChartBufferMark? until, TimeZoneInfo zone, List<ChartPointData> destination)
+    internal override ChartBufferRead ReadPoints(long afterSequence, int afterGeneration, ChartBufferMark? until, ChartSourceLog? log, TimeZoneInfo zone, List<ChartPointData> destination)
     {
         if ((Items is null) || (Low is null) || (High is null) || ((X is null) && (XValue is null) && (Category is null)))
         {
-            return default;
+            return reader.Empty(afterSequence, afterGeneration);
         }
 
-        var read = reader.Fill(Items, afterSequence, afterGeneration, until);
-        foreach (var item in reader.Items)
+        var read = reader.Fill(Items, afterSequence, afterGeneration, until, log, TrackItemChanges);
+        var items = reader.Items;
+        for (var i = reader.Start; i < items.Count; i++)
         {
+            var item = items[i];
             destination.Add(PointReader<TItem>.CreatePoint(item, X, XValue, Category, zone, High(item), Low(item), Double.NaN));
         }
 
         reader.Release();
         return read;
     }
+
+    internal override void ReleaseItems() => reader.Forget();
 
     internal override bool TryGetItem(long sequence, int generation, out object? item) => reader.TryGet(Items, sequence, generation, out item);
 

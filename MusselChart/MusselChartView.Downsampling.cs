@@ -30,6 +30,8 @@ public sealed partial class MusselChartView
 
     private DownsampleWindow downsampleWindow;
 
+    private DownsampleLevel drawnLevel;
+
     private double drawnLength;
 
     private double drawnScale;
@@ -38,7 +40,7 @@ public sealed partial class MusselChartView
     {
         foreach (var (state, _, start, count) in reads)
         {
-            if (state.Downsampled && !IsAscending(state, start, count))
+            if (state.Downsampled && !IsAscending(state, state.Data, start, count))
             {
                 return false;
             }
@@ -47,7 +49,7 @@ public sealed partial class MusselChartView
         return true;
     }
 
-    private bool IsAscending(SeriesState? appendedTo, int start, int count)
+    private bool IsAscending(SeriesState? appendedTo, List<ChartPointData> data, int start, int count)
     {
         var time = xKind == ChartXKind.Time;
         var lastTicks = Int64.MinValue;
@@ -60,7 +62,7 @@ public sealed partial class MusselChartView
 
         for (var i = start; i < start + count; i++)
         {
-            var point = reading[i];
+            var point = data[i];
             if (time)
             {
                 if (point.Ticks < lastTicks)
@@ -99,7 +101,7 @@ public sealed partial class MusselChartView
         foreach (var (state, _, start, count) in reads)
         {
             var series = state.Series;
-            state.Downsampled = state.Visible && (series.Kind is ChartSeriesKind.Line or ChartSeriesKind.Area) && (series.XKind == xKind) && IsAscending(null, start, count);
+            state.Downsampled = state.Visible && (series.Kind is ChartSeriesKind.Line or ChartSeriesKind.Area) && (series.XKind == xKind) && IsAscending(null, state.Data, start, count);
         }
 
         foreach (var state in ordered)
@@ -269,6 +271,7 @@ public sealed partial class MusselChartView
 
     private void Downsample(bool reset, in DownsampleWindow window)
     {
+        var drawn = drawnLevel;
         downsampleWindow = window;
         if ((xKind == ChartXKind.Number) && (downsampleShift != NoShift))
         {
@@ -277,6 +280,9 @@ public sealed partial class MusselChartView
             reset |= !origin.Equals(bucketOrigin);
             bucketOrigin = origin;
         }
+
+        var level = new DownsampleLevel(downsampleShift, window.FixedStart, window.FixedEnd, window.Size, bucketOrigin);
+        drawnLevel = level;
 
         var ordered = orderedStates;
         for (var i = 0; i < ordered.Count; i++)
@@ -303,13 +309,28 @@ public sealed partial class MusselChartView
 
             if (reset)
             {
+                var restored = true;
                 foreach (var member in group)
                 {
+                    member.StoreLevel(drawn, level);
                     member.ClearDrawn();
+                    restored &= member.HasLevel(level);
+                }
+
+                if (restored)
+                {
+                    foreach (var member in group)
+                    {
+                        member.RestoreLevel(level);
+                    }
                 }
             }
 
             DownsampleGroup(group, window);
+            foreach (var member in group)
+            {
+                member.MarkDrawn();
+            }
         }
     }
 

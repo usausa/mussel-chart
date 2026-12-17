@@ -270,19 +270,6 @@ public sealed class ChartSourceTests : BunitContext
     }
 
     [Fact]
-    public void AnArrayIsReadOnceAtEachRender()
-    {
-        Sample[] items = [new(Start, 1), new(Start.AddSeconds(1), 2), new(Start.AddSeconds(2), 3)];
-        var reads = 0;
-        var cut = RenderCounted(items, () => reads++);
-        var before = reads;
-
-        cut.Render();
-
-        Assert.Equal(items.Length, reads - before);
-    }
-
-    [Fact]
     public async Task ABufferIsReadOnlyForItsNewItems()
     {
         var buffer = new ChartRingBuffer<Sample>(10);

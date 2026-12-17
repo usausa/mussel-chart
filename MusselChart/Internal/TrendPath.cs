@@ -29,9 +29,23 @@ internal sealed class TrendPath
     public string ViewBox(bool bars) =>
         String.Create(CultureInfo.InvariantCulture, $"0 0 {(bars ? Count : Math.Max(Count - 1, 1))} {ViewHeight}");
 
-    public static TrendPath CreateWinLoss(IEnumerable<double>? source, List<double> copied, double height)
+    public static void Read(IEnumerable<double>? source, List<double> values)
     {
-        var values = Read(source, copied);
+        if (source is ChartRingBuffer<double> buffer)
+        {
+            buffer.CopyTo(values);
+            return;
+        }
+
+        values.Clear();
+        if (source is not null)
+        {
+            values.AddRange(source);
+        }
+    }
+
+    public static TrendPath CreateWinLoss(List<double> values, double height)
+    {
         if (values.Count == 0)
         {
             return Empty;
@@ -54,9 +68,8 @@ internal sealed class TrendPath
         return new TrendPath(values.Count, string.Empty, string.Empty, list);
     }
 
-    public static TrendPath Create(IEnumerable<double>? source, List<double> copied, double? minimum, double? maximum, bool bars, double inset)
+    public static TrendPath Create(List<double> values, double? minimum, double? maximum, bool bars, double inset)
     {
-        var values = Read(source, copied);
         if (values.Count == 0)
         {
             return Empty;
@@ -151,22 +164,5 @@ internal sealed class TrendPath
         var text = ChartStringBuilder.ToStringAndReturn(line);
         var area = first < 0 ? string.Empty : String.Create(CultureInfo.InvariantCulture, $"{first},{ViewHeight} {text} {last},{ViewHeight}");
         return new TrendPath(values.Count, text, area, []);
-    }
-
-    private static IReadOnlyList<double> Read(IEnumerable<double>? source, List<double> copied)
-    {
-        switch (source)
-        {
-            case null:
-                return [];
-            case ChartRingBuffer<double> buffer:
-                return buffer.CopyTo(copied);
-            case IReadOnlyList<double> list:
-                return list;
-            default:
-                copied.Clear();
-                copied.AddRange(source);
-                return copied;
-        }
     }
 }

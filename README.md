@@ -6,7 +6,7 @@
 ## 🐚 What is this?
 
 Charts for Blazor drawn as SVG, made for dashboards and widgets.  
-Lines, areas, bars, range bars, scatter and bubble plots, pies, radars, heatmaps, state timelines, KPI tiles, sparklines, bar gauges and radial bars follow the look of [ClamChart](https://github.com/usausa/clam-chart) and stay light on Blazor Server, where only the new points of a time series read from a `ChartRingBuffer` go over the circuit, besides every scatter and bubble point when the scale of an axis or of the bubbles changes, and every point when a range of values narrows or widens by orders of magnitude.  
+Lines, areas, bars, range bars, scatter and bubble plots, pies, radars, heatmaps, state timelines, KPI tiles, sparklines, bar gauges and radial bars follow the look of [ClamChart](https://github.com/usausa/clam-chart) and stay light on Blazor Server, where only the new points of a time series read from a `ChartRingBuffer` or an `ObservableCollection` go over the circuit, besides every scatter and bubble point when the scale of an axis or of the bubbles changes, and every point when a range of values narrows or widens by orders of magnitude.  
 
 | 🖥️ Monitoring board | 📈 Charts | 🔢 Widgets |
 |:-:|:-:|:-:|
@@ -103,7 +103,7 @@ The `Example` project shows a monitoring dashboard, a page for each kind of char
 |---|---|
 | **Charts** | Line and area series with straight, smooth or stepped lines and point markers, reference lines and bands on both axes, bar, range bar, scatter and bubble series mixed in one chart, grouped, stacked and 100% stacked bars, horizontal bars, stacked areas, pie, donut and half donut, radar with polygon or circle grids, matrix and calendar heatmaps, state timelines, KPI tiles, line, area, bar and win-loss sparklines, horizontal and vertical bar gauges and radial bars |
 | **Axes** | A date and time axis with a sliding window, category and numeric X axes, a value axis with fixed and soft ranges, linear or logarithmic of base 10 or 2, a second value axis with ticks aligned to the first or of its own, label thinning, and titles, straight or turned |
-| **Data** | Typed delegates, `ChartEntry` items, `ChartRingBuffer<T>` read incrementally on a time axis, gaps for missing values, and lines and areas of many points drawn from the first, the lowest, the highest and the last point of each pixel |
+| **Data** | Typed delegates, `ChartEntry` items, `ChartRingBuffer<T>` and `ObservableCollection<T>` read incrementally on a time axis, items that raise `PropertyChanged`, arrays read again by `RefreshAsync()`, gaps for missing values, and lines and areas of many points drawn from the first, the lowest, the highest and the last point of each pixel, only in view |
 | **Interaction** | A crosshair and a tooltip on hover or touch, shared by `TrackingGroup`, tooltips of slices, rings, cells, radar axes and state bands, legend toggles of series and slices, selection of an item or an X with a tap or a click, and the time range of a drag across a chart or a state timeline |
 | **Legend** | A list with the series of the second value axis on the right, or a table with last, minimum, maximum and mean that sorts by a header, and values and sides of the legend of other views |
 | **Data labels** | Values of the last point, the largest and the smallest, or every point of bars, range bars, lines and areas, left out where they would overlap |

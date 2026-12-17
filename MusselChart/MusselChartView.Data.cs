@@ -14,8 +14,6 @@ public sealed partial class MusselChartView
 
     private readonly List<SeriesState> orderedStates = [];
 
-    private readonly List<ChartPointData> reading = [];
-
     private readonly List<(SeriesState State, ChartBufferRead Read, int Start, int Count)> reads = [];
 
     private readonly Dictionary<IChartBuffer, ChartBufferMark> marks = [];
@@ -29,6 +27,10 @@ public sealed partial class MusselChartView
     private readonly List<string> categories = [];
 
     private bool rebuildRequired = true;
+
+    private bool refreshRequested;
+
+    private bool redrawRequired;
 
     private long baseTicks;
 
@@ -58,12 +60,10 @@ public sealed partial class MusselChartView
 
     private void SyncData()
     {
-        if (!zone.Equals(readZone))
-        {
-            readZone = zone;
-            rebuildRequired = true;
-        }
-
+        var rezoned = !zone.Equals(readZone);
+        readZone = zone;
+        var refresh = refreshRequested;
+        refreshRequested = false;
         var ordered = orderedStates;
         ordered.Clear();
         foreach (var series in seriesList)
@@ -83,9 +83,9 @@ public sealed partial class MusselChartView
                 rebuildRequired = true;
             }
 
-            if (!ReferenceEquals(state.Source, series.Source))
+            if (rezoned || refresh || (state.DataVersion != series.DataVersion) || !ReferenceEquals(state.Source, series.Source))
             {
-                rebuildRequired = true;
+                state.Stale = true;
             }
 
             ordered.Add(state);
@@ -113,8 +113,9 @@ public sealed partial class MusselChartView
             secondary.ClearFrame();
         }
 
-        var appendable = (xKind == ChartXKind.Time) && (stackMode == ChartStackMode.Normal) && ReadsOnlyBuffers(ordered) && StacksShareSources(ordered);
-        var rebuild = rebuildRequired || !appendable || !Read(ordered, false) || !AppendsInOrder();
+        var appendable = (xKind == ChartXKind.Time) && (stackMode == ChartStackMode.Normal) && StacksShareSources(ordered);
+        var appended = Read(ordered);
+        var rebuild = rebuildRequired || !appendable || !appended || !AppendsInOrder() || !CanRevise();
         if (!rebuild && (OldestVisibleTicks() is { } oldest) && (oldest - baseTicks > RebaseTicks))
         {
             rebuild = true;
@@ -122,7 +123,7 @@ public sealed partial class MusselChartView
 
         if (rebuild)
         {
-            Read(ordered, true);
+            ReadAll();
             stacks.Clear();
             totals.Clear();
             categories.Clear();
@@ -133,15 +134,18 @@ public sealed partial class MusselChartView
             }
 
             var leftmost = Double.PositiveInfinity;
-            foreach (var (state, _, start, count) in reads)
+            if (xKind != ChartXKind.Time)
             {
-                for (var i = start; i < start + count; i++)
+                foreach (var (state, _, start, count) in reads)
                 {
-                    var point = reading[i];
-                    leftmost = state.Visible && (state.Series.XKind == ChartXKind.Number) && Double.IsFinite(point.Number) ? Math.Min(leftmost, point.Number) : leftmost;
-                    if ((xKind == ChartXKind.Category) && (point.Category is { } category))
+                    for (var i = start; i < start + count; i++)
                     {
-                        AddCategory(category);
+                        var point = state.Data[i];
+                        leftmost = state.Visible && (state.Series.XKind == ChartXKind.Number) && Double.IsFinite(point.Number) ? Math.Min(leftmost, point.Number) : leftmost;
+                        if ((xKind == ChartXKind.Category) && (point.Category is { } category))
+                        {
+                            AddCategory(category);
+                        }
                     }
                 }
             }
@@ -172,6 +176,14 @@ public sealed partial class MusselChartView
             {
                 state.RetractProvisional();
             }
+
+            foreach (var (state, read, _, count) in reads)
+            {
+                if (read.Revised > 0)
+                {
+                    redrawRequired |= state.Retract(read.Sequence - count + 1);
+                }
+            }
         }
 
         if (!hasValueBase && (FindOrigin(ChartAxisTarget.Primary, primaryLog) is { } lowest))
@@ -191,15 +203,18 @@ public sealed partial class MusselChartView
         foreach (var (state, read, start, count) in reads)
         {
             var first = read.Sequence - count + 1;
+            var data = state.Data;
             for (var i = 0; i < count; i++)
             {
-                Append(state, reading[start + i], first + i, i);
+                Append(state, data[start + i], first + i, i);
             }
 
+            var kept = read.Sequence - read.Count + 1;
             state.Source = state.Series.Source;
             state.Sequence = read.Sequence;
             state.Generation = read.Generation;
-            state.Trim(read.Sequence - read.Count + 1);
+            state.Trim(kept);
+            state.TrimData(kept);
         }
 
         if (xKind == ChartXKind.Time)
@@ -207,7 +222,8 @@ public sealed partial class MusselChartView
             PruneStacks(ordered);
         }
 
-        DownsampleRead(rebuild);
+        DownsampleRead(rebuild || redrawRequired);
+        redrawRequired = false;
         rebuildRequired = false;
     }
 
@@ -237,11 +253,11 @@ public sealed partial class MusselChartView
 
     private static double CoordinateOf(double value, bool log) => log ? LogScale.Coordinate(value) : value;
 
-    private static bool ReadsOnlyBuffers(List<SeriesState> ordered)
+    private bool CanRevise()
     {
-        foreach (var state in ordered)
+        foreach (var (state, read, _, _) in reads)
         {
-            if (state.Series.Source is not IChartBuffer)
+            if ((read.Revised > 0) && state.Visible && (state.Series.StackKey is not null))
             {
                 return false;
             }
@@ -287,7 +303,7 @@ public sealed partial class MusselChartView
         return oldest;
     }
 
-    private long? FirstTicks(SeriesState state, long kept, int start, int count)
+    private static long? FirstTicks(SeriesState state, long kept, int start, int count)
     {
         foreach (var point in state.Points)
         {
@@ -297,11 +313,12 @@ public sealed partial class MusselChartView
             }
         }
 
+        var data = state.Data;
         for (var i = start; i < start + count; i++)
         {
-            if (reading[i].Ticks != 0)
+            if (data[i].Ticks != 0)
             {
-                return reading[i].Ticks;
+                return data[i].Ticks;
             }
         }
 
@@ -316,9 +333,8 @@ public sealed partial class MusselChartView
         _ => seriesList.Count > 0 ? seriesList[0].XKind : ChartXKind.Time
     };
 
-    private bool Read(List<SeriesState> ordered, bool full)
+    private bool Read(List<SeriesState> ordered)
     {
-        reading.Clear();
         reads.Clear();
         marks.Clear();
         foreach (var state in ordered)
@@ -332,11 +348,23 @@ public sealed partial class MusselChartView
         var appended = true;
         foreach (var state in ordered)
         {
-            var start = reading.Count;
-            ChartBufferMark? until = state.Series.Source is IChartBuffer buffer ? marks[buffer] : null;
-            var read = state.Series.ReadPoints(full ? -1 : state.Sequence, state.Generation, until, zone, reading);
-            appended &= read.Appended;
-            reads.Add((state, read, start, reading.Count - start));
+            var series = state.Series;
+            var data = state.Data;
+            var count = data.Count;
+            ChartBufferMark? until = series.Source is IChartBuffer buffer ? marks[buffer] : null;
+            var read = series.ReadPoints(state.Stale ? -1 : state.Sequence, state.Generation, until, LogOf(series.Source), zone, data);
+            state.Stale = false;
+            state.DataVersion = series.DataVersion;
+            if (!read.Appended)
+            {
+                data.RemoveRange(0, count);
+                appended = false;
+                reads.Add((state, read, 0, data.Count));
+                continue;
+            }
+
+            data.RemoveRange(count - read.Revised, read.Revised);
+            reads.Add((state, read, count - read.Revised, data.Count - count + read.Revised));
         }
 
         foreach (var (buffer, mark) in marks)
@@ -345,6 +373,21 @@ public sealed partial class MusselChartView
         }
 
         return appended;
+    }
+
+    private void ReadAll()
+    {
+        for (var i = 0; i < reads.Count; i++)
+        {
+            var (state, read, _, _) = reads[i];
+            var count = Math.Min(read.Count, state.Data.Count);
+            reads[i] = (state, read, state.Data.Count - count, count);
+        }
+
+        foreach (var (buffer, mark) in marks)
+        {
+            AlignOldest(buffer, mark);
+        }
     }
 
     private void AlignOldest(IChartBuffer buffer, ChartBufferMark mark)
@@ -434,7 +477,7 @@ public sealed partial class MusselChartView
             var range = state.Series.Kind == ChartSeriesKind.RangeBar;
             for (var i = start; i < start + count; i++)
             {
-                var point = reading[i];
+                var point = state.Data[i];
                 found = found || Double.IsFinite(point.Value);
                 lowest = Lower(lowest, point.Value, log);
                 lowest = range ? Lower(lowest, point.Low, log) : lowest;
@@ -475,7 +518,7 @@ public sealed partial class MusselChartView
 
             for (var i = 0; i < count; i++)
             {
-                var point = reading[start + i];
+                var point = state.Data[start + i];
                 var x = GetX(state, point, i);
                 if (!Double.IsFinite(x) || !Double.IsFinite(point.Value))
                 {
@@ -525,7 +568,7 @@ public sealed partial class MusselChartView
             (top, bottom, owner, ownerSequence) = Stack((kind, stackKey, state.Series.YAxis), slot, value, state, sequence);
         }
 
-        state.Points.Add(new SeriesPoint(sequence, point.Ticks, x, value, top, bottom) { Owner = owner });
+        state.AddPoint(new SeriesPoint(sequence, point.Ticks, x, value, top, bottom) { Owner = owner });
         if (state.Downsampled)
         {
             return;
@@ -583,7 +626,7 @@ public sealed partial class MusselChartView
         var chunk = state.Chunks.Count > 0 ? state.Chunks[^1] : null;
         if ((chunk is null) || state.Gap || (chunk.Count >= ChunkSize))
         {
-            var next = new SeriesChunk(entry.Sequence, state.Series.Options.Interpolation, state.Series.Kind == ChartSeriesKind.Area, stacked, stacked || log || AxisOf(state.Series).Clamps, xKind == ChartXKind.Time);
+            var next = new SeriesChunk(entry.Sequence, ChunkSize + 1, state.Series.Options.Interpolation, state.Series.Kind == ChartSeriesKind.Area, stacked, stacked || log || AxisOf(state.Series).Clamps, xKind == ChartXKind.Time);
             if ((chunk is not null) && !state.Gap)
             {
                 next.Continue(chunk);

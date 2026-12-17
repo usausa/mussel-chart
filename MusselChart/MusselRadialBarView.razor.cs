@@ -31,6 +31,8 @@ public sealed partial class MusselRadialBarView
 
     private readonly List<ChartEntry> copied = [];
 
+    private readonly ChartReadGate gate = new();
+
     private readonly List<ChartThreshold> sorted = [];
 
     private readonly List<RingView> ringViews = [];
@@ -164,6 +166,7 @@ public sealed partial class MusselRadialBarView
 
         var slot = layout.FindRing(x, y);
         var changed = (slot >= 0) && (slot < copied.Count) ? selection.Toggle(slot, copied[slot]) : selection.Clear();
+        selection.FollowAnswer(IsBound(SelectedItemChanged, nameof(SelectedItem)));
         if (changed)
         {
             StateHasChanged();
@@ -171,6 +174,8 @@ public sealed partial class MusselRadialBarView
 
         await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
     }
+
+    private protected override void Refresh() => gate.Invalidate();
 
     private void Prepare()
     {
@@ -306,6 +311,11 @@ public sealed partial class MusselRadialBarView
 
     private List<ChartEntry> ReadItems()
     {
+        if (!gate.Check(Items, LogOf(Items)))
+        {
+            return copied;
+        }
+
         if (Items is ChartRingBuffer<ChartEntry> buffer)
         {
             return buffer.CopyTo(copied);
@@ -325,6 +335,7 @@ public sealed partial class MusselRadialBarView
         if (Selectable && Int32.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var slot) && (slot < copied.Count))
         {
             selection.Toggle(slot, copied[slot]);
+            selection.FollowAnswer(IsBound(SelectedItemChanged, nameof(SelectedItem)));
             await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
         }
     }

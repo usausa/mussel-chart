@@ -27,6 +27,22 @@ internal static class LogScale
         _ => Floor
     };
 
+    public static void Include(double value, bool log, ref double minimum, ref double maximum)
+    {
+        if (log)
+        {
+            if (!(value > 0))
+            {
+                return;
+            }
+
+            value = Math.Log10(value);
+        }
+
+        minimum = Math.Min(minimum, value);
+        maximum = Math.Max(maximum, value);
+    }
+
     public static double Step(int logBase) => logBase == 2 ? BinaryStep : 1;
 
     public static double LabelStep(double value, int logBase)

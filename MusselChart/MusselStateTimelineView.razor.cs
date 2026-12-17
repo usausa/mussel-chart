@@ -59,6 +59,10 @@ public sealed partial class MusselStateTimelineView<TItem>
 
     private readonly List<double> times = [];
 
+    private readonly ChartReadGate gate = new();
+
+    private readonly ChartItemWatcher watcher;
+
     private string emptyText = string.Empty;
 
     private string plotTop = string.Empty;
@@ -81,9 +85,17 @@ public sealed partial class MusselStateTimelineView<TItem>
 
     private double drawnWidth;
 
+    public MusselStateTimelineView()
+    {
+        watcher = new ChartItemWatcher(RequestDataRender);
+    }
+
     [Parameter]
     [EditorRequired]
     public IReadOnlyList<TItem>? Items { get; set; }
+
+    [Parameter]
+    public bool TrackItemChanges { get; set; } = true;
 
     [Parameter]
     public Func<TItem, string?>? Row { get; set; }
@@ -152,6 +164,10 @@ public sealed partial class MusselStateTimelineView<TItem>
     internal override Task OnRangeAsync(double start, double end) =>
         RangeSelectable ? ReportTimeRangeAsync(TimeRangeSelected, TimeAt(Math.Min(start, end)), TimeAt(Math.Max(start, end))) : Task.CompletedTask;
 
+    private protected override void Refresh() => gate.Invalidate();
+
+    private protected override void ForgetItems() => watcher.Clear();
+
     private void Prepare()
     {
         var culture = Culture ?? CultureInfo.CurrentCulture;
@@ -214,16 +230,48 @@ public sealed partial class MusselStateTimelineView<TItem>
 
     private List<StateTimelineEntry> ReadEntries(TimeZoneInfo zone)
     {
-        entries.Clear();
-        if ((Items is null) || (Start is null) || (State is null))
+        var tracked = TrackItemChanges && ChartItemWatcher.Notifies<TItem>() && (Items is not ChartRingBuffer<TItem>);
+        if ((tracked != watcher.Watching) || (watcher.Take().Count > 0))
+        {
+            gate.Invalidate();
+        }
+
+        if (!gate.Check(Items, LogOf(Items), Row, Start, End, State, zone))
         {
             return entries;
         }
 
-        var items = Items is ChartRingBuffer<TItem> buffer ? buffer.CopyTo(copied) : Items;
-        for (var i = 0; i < items.Count; i++)
+        entries.Clear();
+        if (Items is ChartRingBuffer<TItem> buffer)
         {
-            var item = items[i];
+            buffer.CopyTo(copied);
+        }
+        else
+        {
+            copied.Clear();
+            if (Items is not null)
+            {
+                copied.AddRange(Items);
+            }
+        }
+
+        if (tracked)
+        {
+            watcher.Reset(copied);
+        }
+        else
+        {
+            watcher.Clear();
+        }
+
+        if ((Start is null) || (State is null))
+        {
+            return entries;
+        }
+
+        for (var i = 0; i < copied.Count; i++)
+        {
+            var item = copied[i];
             var (text, number) = StateTimelineLayout.ReadState(State(item));
             long? end = End?.Invoke(item) is { } value ? ChartTime.ToUtcTicks(value, zone) : null;
             entries.Add(new StateTimelineEntry(i, Row?.Invoke(item), ChartTime.ToUtcTicks(Start(item), zone), end, text, number));

@@ -196,7 +196,10 @@ public sealed class ChartRingBuffer<T> : IReadOnlyList<T>, IChartBuffer, INotify
     private int Position(int index) => (head - count + index + buffer.Length) % buffer.Length;
 }
 
-internal readonly record struct ChartBufferRead(bool Appended, long Sequence, int Generation, int Count);
+internal readonly record struct ChartBufferRead(bool Appended, long Sequence, int Generation, int Count)
+{
+    public int Revised { get; init; }
+}
 
 internal readonly record struct ChartBufferMark(long Sequence, int Generation);
 

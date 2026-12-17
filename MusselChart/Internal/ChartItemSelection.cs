@@ -14,6 +14,8 @@ internal sealed class ChartItemSelection<TItem>
 
     private bool notice;
 
+    private bool followAnswer;
+
     public TItem? Item { get; private set; }
 
     public int Index { get; private set; } = -1;
@@ -94,11 +96,20 @@ internal sealed class ChartItemSelection<TItem>
         return selected;
     }
 
+    public void FollowAnswer(bool bound) => followAnswer = bound;
+
     public async Task NotifyAsync(EventCallback<TItem?> changed)
     {
+        var follow = followAnswer;
+        followAnswer = false;
         if (notice)
         {
             notice = false;
+            if (follow)
+            {
+                given = Item;
+            }
+
             await changed.InvokeAsync(Item).ConfigureAwait(true);
         }
     }
