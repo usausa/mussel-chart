@@ -108,10 +108,12 @@ export function attach(element, dotnet) {
                 press.ranging = true;
                 element.classList.add('mussel-ranging');
                 window.addEventListener('keydown', state.escape, true);
+                window.addEventListener('scroll', state.scroll, true);
             }
         }
 
         if (press.ranging) {
+            press.last = { clientX: e.clientX, clientY: e.clientY };
             drawRange(element, press, e);
         }
     };
@@ -142,6 +144,12 @@ export function attach(element, dotnet) {
             e.preventDefault();
             e.stopPropagation();
             state.stop();
+        }
+    };
+    state.scroll = () => {
+        const press = state.press;
+        if (press?.ranging) {
+            drawRange(element, press, press.last);
         }
     };
     element.addEventListener('pointermove', state.move);
@@ -234,6 +242,7 @@ function endRange(element, state, press) {
     element.querySelector('.mussel-range')?.replaceChildren();
     element.classList.remove('mussel-ranging');
     window.removeEventListener('keydown', state.escape, true);
+    window.removeEventListener('scroll', state.scroll, true);
     if (element.hasPointerCapture(press.id)) {
         element.releasePointerCapture(press.id);
     }

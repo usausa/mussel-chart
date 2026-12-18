@@ -391,13 +391,15 @@ test('the nearest point is measured with the matrices of the plot of its axis', 
 function pointerChart(dataset, run) {
     const saved = [globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.cancelAnimationFrame, globalThis.DOMPoint, globalThis.document, globalThis.window, globalThis.Node];
     const keys = new Map();
+    const scrolls = new Map();
     const probes = [];
     const observers = [];
     globalThis.window = {
-        addEventListener: (name, handler, capture) => keys.set(handler, capture),
+        addEventListener: (name, handler, capture) => (name === 'scroll' ? scrolls : keys).set(handler, capture),
         removeEventListener: (name, handler, capture) => {
-            if (keys.get(handler) === capture) {
-                keys.delete(handler);
+            const map = name === 'scroll' ? scrolls : keys;
+            if (map.get(handler) === capture) {
+                map.delete(handler);
             }
         }
     };
@@ -442,7 +444,8 @@ function pointerChart(dataset, run) {
             appendChild(child) { this.children.push(child); },
             replaceChildren() { this.children = []; }
         };
-        const svg = { contains: target => target === 'plot', getScreenCTM: () => ({ inverse: () => ({ a: 2, b: 0, c: 0, d: 2, e: -10, f: -20 }) }) };
+        const ctm = { a: 2, b: 0, c: 0, d: 2, e: -10, f: -20 };
+        const svg = { contains: target => target === 'plot', getScreenCTM: () => ({ inverse: () => ctm }) };
         const element = {
             dataset,
             classList: { add: name => classes.add(name), remove: name => classes.delete(name) },
@@ -468,7 +471,8 @@ function pointerChart(dataset, run) {
             [...keys.keys()].forEach(handler => handler(e));
             return e;
         };
-        run(fire, { layer, captures, classes, keys, press, probes, observers, listeners });
+        const scroll = () => [...scrolls.keys()].forEach(handler => handler({}));
+        run(fire, { layer, captures, classes, keys, scrolls, ctm, scroll, press, probes, observers, listeners });
         attached.dispose();
         return calls;
     } finally {
@@ -768,6 +772,39 @@ test('the escape listener is added and removed in the capture phase', () => {
 
     assert.deepEqual(during, [true]);
     assert.equal(after, 0);
+});
+
+test('the scroll listener is added in the capture phase only while a band is drawn', () => {
+    let pressed = null;
+    let during = null;
+    let after = null;
+    pointerChart({ range: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        pressed = chart.scrolls.size;
+        fire('pointermove', { clientX: 130, clientY: 60 });
+        during = [...chart.scrolls.values()];
+        fire('pointerup', { clientX: 130, clientY: 60 });
+        after = chart.scrolls.size;
+    });
+
+    assert.equal(pressed, 0);
+    assert.deepEqual(during, [true]);
+    assert.equal(after, 0);
+});
+
+test('a scroll during a drag draws the band again to the last pointer and the release sends that range', () => {
+    let drawn = null;
+    const calls = pointerChart({ range: '' }, (fire, chart) => {
+        fire('pointerdown', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 130, clientY: 60 });
+        chart.ctm.e = 30;
+        chart.scroll();
+        drawn = { ...chart.layer.firstElementChild.attributes };
+        fire('pointerup', { clientX: 130, clientY: 60 });
+    });
+
+    assert.deepEqual(drawn, { x: 190.5, y: 10.5, width: 99, height: 189 });
+    assert.deepEqual(calls, [['OnRangeAsync', 190, 290]]);
 });
 
 test('a change inside the band does not make the hover look again', () => {
