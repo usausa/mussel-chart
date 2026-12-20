@@ -73,7 +73,8 @@ public sealed partial class StyleSheetTests
         var rules = Rule().Matches(css).ToDictionary(static x => x.Groups["selector"].Value.Trim(), static x => x.Groups["body"].Value.Trim(), StringComparer.Ordinal);
         var wide = WideContainer().Match(css);
 
-        Assert.Equal("container-type: size;", rules[".mussel-stat-auto"]);
+        Assert.Equal("display: grid;", rules[".mussel-stat-auto"]);
+        Assert.Equal("container-type: size;", rules[".mussel-stat-frame"]);
         Assert.True(wide.Success);
         var auto = Rule().Matches(wide.Groups["body"].Value).ToDictionary(static x => x.Groups["selector"].Value.Trim(), static x => Spaces().Replace(x.Groups["body"].Value.Trim(), " "), StringComparer.Ordinal);
         Assert.Equal(Spaces().Replace(rules[".mussel-stat-horizontal .mussel-stat-header"], " "), auto[".mussel-stat-auto .mussel-stat-header"]);

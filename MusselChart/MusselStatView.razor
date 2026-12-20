@@ -30,7 +30,20 @@
             <polyline class="mussel-stat-trend-line" points="@trend.Line" stroke="@trendStroke" />
         </svg>
     }
-    <div class="mussel-stat-content">
+    @if (LayoutMode == ChartStatLayoutMode.Auto)
+    {
+        <div class="mussel-stat-frame">
+            @ContentFragment
+        </div>
+    }
+    else
+    {
+        @ContentFragment
+    }
+</div>
+
+@code {
+    private RenderFragment ContentFragment => @<div class="mussel-stat-content">
         <div class="mussel-stat-header">
             <div class="mussel-stat-title">@Title</div>
             <div class="mussel-stat-value" style="@valueStyle">
@@ -48,5 +61,5 @@
                 <polyline class="mussel-stat-trend-line" points="@trend.Line" stroke="@trendStroke" />
             </svg>
         }
-    </div>
-</div>
+    </div>;
+}

@@ -73,7 +73,7 @@ public sealed partial class AppFixture : IAsyncLifetime
         }
     }
 
-    public async Task<SamplePage> OpenAsync(string path, string mode)
+    public async Task<SamplePage> OpenAsync(string path, string mode, bool charts = true)
     {
         if (browser is null)
         {
@@ -86,7 +86,11 @@ public sealed partial class AppFixture : IAsyncLifetime
         try
         {
             await page.Page.GotoAsync($"{BaseAddress}render-mode/{mode}?redirect={Uri.EscapeDataString($"/{path}")}").ConfigureAwait(false);
-            await page.WaitForChartsAsync().ConfigureAwait(false);
+            if (charts)
+            {
+                await page.WaitForChartsAsync().ConfigureAwait(false);
+            }
+
             return page;
         }
         catch

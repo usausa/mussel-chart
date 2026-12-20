@@ -118,6 +118,7 @@ public sealed class MusselWidgetTests : BunitContext
 
         Assert.Equal("mussel-stat mussel-stat-horizontal", cut.Find("div").ClassName);
         Assert.Equal(["mussel-stat-title", "mussel-stat-value"], cut.Find(".mussel-stat-header").Children.Select(static x => x.ClassName));
+        Assert.Empty(cut.FindAll(".mussel-stat-frame"));
     }
 
     [Fact]
@@ -130,6 +131,7 @@ public sealed class MusselWidgetTests : BunitContext
 
         Assert.Equal("mussel-stat mussel-stat-auto", cut.Find("div").ClassName);
         Assert.Equal(["mussel-stat-title", "mussel-stat-value"], cut.Find(".mussel-stat-header").Children.Select(static x => x.ClassName));
+        Assert.Equal("mussel-stat-frame", cut.Find(".mussel-stat-content").ParentElement?.ClassName);
     }
 
     [Fact]

@@ -63,6 +63,10 @@
 }
 
 .mussel-stat-auto {
+    display: grid;
+}
+
+.mussel-stat-frame {
     container-type: size;
 }
 
