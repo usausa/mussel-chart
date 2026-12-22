@@ -1,7 +1,9 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SUFFIXES = ['K', 'M', 'B', 'T'];
 const TAP_SLOP = 5;
+const NOWHERE = { x: -1e6, y: -1e6 };
 const numberFormats = new Map();
+let shiftCount = 0;
 
 export function attach(element, dotnet) {
     const state = { width: 0, frame: 0, target: null, last: null };
@@ -18,7 +20,7 @@ export function attach(element, dotnet) {
     state.observer.observe(element);
 
     state.track = e => {
-        if (element.dataset.trackball !== 'hover') {
+        if (element.dataset.trackball !== 'hover' || isScrollBar(e.target)) {
             state.leave();
             return;
         }
@@ -29,12 +31,8 @@ export function attach(element, dotnet) {
             track(element, e);
         }
     };
-    state.mutations = new MutationObserver(records => {
+    state.follow = () => {
         const last = state.last;
-        if (last === null || records.every(record => isOwn(record.target))) {
-            return;
-        }
-
         const target = document.elementFromPoint(last.clientX, last.clientY);
         if (!element.contains(target)) {
             state.leave();
@@ -47,9 +45,21 @@ export function attach(element, dotnet) {
         if ((previous !== null) && (state.target === null)) {
             hide(element);
         }
+    };
+    state.mutations = new MutationObserver(records => {
+        if (state.last !== null && !records.every(record => isOwn(record.target))) {
+            state.follow();
+        }
     });
+    state.flow = () => {
+        if (state.last === null) {
+            hide(element);
+        } else {
+            state.follow();
+        }
+    };
     state.move = e => {
-        if (element.dataset.trackball !== 'hover') {
+        if (element.dataset.trackball !== 'hover' || isShifted(element)) {
             return;
         }
 
@@ -66,34 +76,78 @@ export function attach(element, dotnet) {
         state.mutations.disconnect();
         members(element).forEach(hide);
     };
+    state.held = null;
+    state.ranges = new MutationObserver(() => state.settle());
+    state.hold = shift => {
+        const held = {};
+        state.held = held;
+        beginShift(element);
+        showShift(element, shift);
+        state.ranges.observe(element, { attributeFilter: ['data-range'] });
+        dotnet.invokeMethodAsync('OnPanAsync', shift).catch(() => { }).then(() => {
+            if (state.held === held) {
+                state.settle();
+            }
+        });
+    };
+    state.settle = () => {
+        if (state.held !== null) {
+            state.held = null;
+            state.ranges.disconnect();
+            endShift(element);
+        }
+    };
     state.press = null;
+    state.tap = null;
+    state.begin = press => {
+        press.dragging = true;
+        element.classList.add(press.drag.kind === 'pan' ? 'mussel-panning' : 'mussel-ranging');
+        window.addEventListener('keydown', state.escape, true);
+        window.addEventListener('scroll', state.scroll, true);
+    };
     state.stop = () => {
         const press = state.press;
         state.press = null;
-        if (press?.ranging) {
-            endRange(element, state, press);
+        if (press?.dragging) {
+            endDrag(element, state, press);
         }
     };
     state.down = e => {
+        state.tap = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY };
         state.stop();
+        state.settle();
         if (!e.isPrimary || e.button !== 0) {
             return;
         }
 
         const svg = element.querySelector('svg');
-        if (svg === null || !svg.contains(e.target)) {
+        const inside = svg !== null && svg.contains(e.target);
+        if (!inside && !e.target.classList?.contains('mussel-wide')) {
             return;
         }
 
         const select = element.dataset.select !== undefined;
-        const start = e.pointerType === 'touch' ? null : rangeStart(element, svg, e);
-        if (!select && start === null) {
+        const drag = state.tap === null ? null : startDrag(element, svg, e);
+        if (!select && drag === null) {
             return;
         }
 
-        state.press = { id: e.pointerId, x: e.clientX, y: e.clientY, svg, moved: false, select, start, ranging: false };
-        if (start !== null) {
+        const press = { id: e.pointerId, x: e.clientX, y: e.clientY, svg, inside, moved: false, select, drag, dragging: false };
+        state.press = press;
+        if (drag !== null) {
             element.setPointerCapture(e.pointerId);
+        }
+
+        if (drag?.kind === 'pan') {
+            state.leave();
+            state.begin(press);
+            beginShift(element);
+            state.drift(e);
+        }
+    };
+    state.mouse = e => {
+        if (e.shiftKey && state.press !== null && state.press.drag !== null) {
+            e.preventDefault();
         }
     };
     state.drift = e => {
@@ -104,17 +158,14 @@ export function attach(element, dotnet) {
 
         if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= TAP_SLOP) {
             press.moved = true;
-            if (press.start !== null) {
-                press.ranging = true;
-                element.classList.add('mussel-ranging');
-                window.addEventListener('keydown', state.escape, true);
-                window.addEventListener('scroll', state.scroll, true);
+            if (press.drag !== null) {
+                state.begin(press);
             }
         }
 
-        if (press.ranging) {
+        if (press.dragging) {
             press.last = { clientX: e.clientX, clientY: e.clientY };
-            drawRange(element, press, e);
+            drawDrag(element, press, e);
         }
     };
     state.up = e => {
@@ -123,10 +174,15 @@ export function attach(element, dotnet) {
             return;
         }
 
-        const range = press.ranging ? drawRange(element, press, e) : null;
+        const drawn = press.dragging ? drawDrag(element, press, e) : null;
         state.stop();
-        if (range !== null && range.end - range.start >= TAP_SLOP) {
-            dotnet.invokeMethodAsync('OnRangeAsync', range.start, range.end).catch(() => { });
+        if (drawn !== null && press.drag.kind === 'pan' && Math.abs(drawn) >= TAP_SLOP) {
+            state.hold(drawn);
+            return;
+        }
+
+        if (drawn !== null && press.drag.kind !== 'pan' && drawn.end - drawn.start >= TAP_SLOP) {
+            dotnet.invokeMethodAsync(press.drag.kind === 'zoom' ? 'OnValueZoomAsync' : 'OnRangeAsync', drawn.start, drawn.end).catch(() => { });
             return;
         }
 
@@ -134,13 +190,25 @@ export function attach(element, dotnet) {
             return;
         }
 
-        const point = toViewBox(press.svg, press.x, press.y);
+        const point = press.inside ? toViewBox(press.svg, press.x, press.y) : NOWHERE;
         if (point !== null) {
             dotnet.invokeMethodAsync('OnTapAsync', point.x, point.y).catch(() => { });
         }
     };
+    state.double = e => {
+        const { tap } = state;
+        const { range, zoom } = element.dataset;
+        if (tap === null || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) >= TAP_SLOP || (range === undefined && zoom !== 'in')) {
+            return;
+        }
+
+        const point = toViewBox(element.querySelector('svg'), e.clientX, e.clientY);
+        if (point !== null && isInPlot(element, point)) {
+            dotnet.invokeMethodAsync('OnDoubleTapAsync').catch(() => { });
+        }
+    };
     state.escape = e => {
-        if (e.key === 'Escape' && state.press?.ranging) {
+        if (e.key === 'Escape' && state.press?.dragging) {
             e.preventDefault();
             e.stopPropagation();
             state.stop();
@@ -148,8 +216,8 @@ export function attach(element, dotnet) {
     };
     state.scroll = () => {
         const press = state.press;
-        if (press?.ranging) {
-            drawRange(element, press, press.last);
+        if (press?.dragging) {
+            drawDrag(element, press, press.last);
         }
     };
     element.addEventListener('pointermove', state.move);
@@ -157,9 +225,22 @@ export function attach(element, dotnet) {
     element.addEventListener('pointerleave', state.leave);
     element.addEventListener('pointercancel', state.leave);
     element.addEventListener('pointerdown', state.down);
+    element.addEventListener('mousedown', state.mouse);
     element.addEventListener('pointermove', state.drift);
     element.addEventListener('pointerup', state.up);
     element.addEventListener('pointercancel', state.stop);
+    element.addEventListener('dblclick', state.double);
+    element.addEventListener('scroll', state.flow, true);
+
+    state.starts = new MutationObserver(() => state.place());
+    state.place = () => {
+        if (element.dataset.scroll === 'end') {
+            state.starts.disconnect();
+            scrollToEnd(element);
+        }
+    };
+    state.starts.observe(element, { attributeFilter: ['data-scroll'] });
+    state.place();
 
     element.dataset.attached = '';
     return { dispose: () => detach(element, state) };
@@ -168,16 +249,21 @@ export function attach(element, dotnet) {
 function detach(element, state) {
     state.observer.disconnect();
     state.mutations.disconnect();
+    state.starts.disconnect();
     cancelAnimationFrame(state.frame);
     element.removeEventListener('pointermove', state.move);
     element.removeEventListener('pointerdown', state.move);
     element.removeEventListener('pointerleave', state.leave);
     element.removeEventListener('pointercancel', state.leave);
     element.removeEventListener('pointerdown', state.down);
+    element.removeEventListener('mousedown', state.mouse);
     element.removeEventListener('pointermove', state.drift);
     element.removeEventListener('pointerup', state.up);
     element.removeEventListener('pointercancel', state.stop);
+    element.removeEventListener('dblclick', state.double);
+    element.removeEventListener('scroll', state.flow, true);
     state.stop();
+    state.settle();
 
     hide(element);
     delete element.dataset.attached;
@@ -188,24 +274,66 @@ export function toViewBox(svg, clientX, clientY) {
     return ctm ? new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse()) : null;
 }
 
-function readPlot(layer) {
-    const [left, top, right, bottom] = layer.dataset.plot.split(' ').map(Number);
+function readBox(text) {
+    const [left, top, right, bottom] = text.split(' ').map(Number);
     return { left, top, right, bottom };
 }
 
-function rangeStart(element, svg, e) {
-    const layer = element.dataset.range === undefined ? null : element.querySelector('.mussel-range');
-    const point = layer === null ? null : toViewBox(svg, e.clientX, e.clientY);
+function readPlot(layer) {
+    return readBox(layer.dataset.plot);
+}
+
+export function viewOf(chart) {
+    const scroller = chart.querySelector('.mussel-scroll');
+    if (scroller === null) {
+        return null;
+    }
+
+    const { left, top, right, bottom } = readBox(scroller.dataset.view);
+    const { scrollLeft: x, scrollTop: y } = scroller;
+    return { x, y, left: left + x, top: top + y, right: right + x, bottom: bottom + y };
+}
+
+function isScrollBar(target) {
+    return Boolean(target?.classList?.contains('mussel-scroll'));
+}
+
+function scrollToEnd(chart) {
+    const scroller = chart.querySelector('.mussel-scroll');
+    const end = chart.dataset.orientation === 'horizontal' ? { top: scroller?.scrollHeight } : { left: scroller?.scrollWidth };
+    scroller?.scrollTo({ ...end, behavior: 'instant' });
+}
+
+function isInPlot(element, point) {
+    const plot = viewOf(element) ?? readPlot(element.querySelector('.mussel-range'));
+    return point.x >= plot.left && point.x <= plot.right && point.y >= plot.top && point.y <= plot.bottom;
+}
+
+function startDrag(element, svg, e) {
+    const { range, zoom } = element.dataset;
+    const kind = e.target.closest?.('.mussel-pan-area') ? 'pan' : e.shiftKey && zoom !== undefined ? 'zoom' : range !== undefined ? 'range' : null;
+    const point = kind === null ? null : toViewBox(svg, e.clientX, e.clientY);
+    if (point === null || (kind !== 'pan' && !isInPlot(element, point))) {
+        return null;
+    }
+
+    const axis = (element.dataset.orientation === 'horizontal') === (kind === 'zoom') ? 'x' : 'y';
+    return { kind, axis, start: point[axis] };
+}
+
+function drawDrag(element, press, e) {
+    return press.drag.kind === 'pan' ? drawPan(element, press, e) : drawRange(element, press, e);
+}
+
+function drawPan(element, press, e) {
+    const point = element.dataset.range === undefined ? null : toViewBox(press.svg, e.clientX, e.clientY);
     if (point === null) {
         return null;
     }
 
-    const plot = readPlot(layer);
-    if (point.x < plot.left || point.x > plot.right || point.y < plot.top || point.y > plot.bottom) {
-        return null;
-    }
-
-    return element.dataset.orientation === 'horizontal' ? point.y : point.x;
+    const shift = point[press.drag.axis] - press.drag.start;
+    showShift(element, shift);
+    return shift;
 }
 
 function drawRange(element, press, e) {
@@ -216,11 +344,10 @@ function drawRange(element, press, e) {
     }
 
     const plot = readPlot(layer);
-    const horizontal = element.dataset.orientation === 'horizontal';
-    const low = horizontal ? plot.top : plot.left;
-    const high = horizontal ? plot.bottom : plot.right;
-    const begin = Math.min(Math.max(press.start, low), high);
-    const end = Math.min(Math.max(horizontal ? point.y : point.x, low), high);
+    const { axis, start } = press.drag;
+    const [low, high] = axis === 'x' ? [plot.left, plot.right] : [plot.top, plot.bottom];
+    const begin = Math.min(Math.max(start, low), high);
+    const end = Math.min(Math.max(point[axis], low), high);
     const range = { start: Math.min(begin, end), end: Math.max(begin, end) };
     let rect = layer.firstElementChild;
     if (rect === null) {
@@ -228,9 +355,9 @@ function drawRange(element, press, e) {
         layer.appendChild(rect);
     }
 
-    const [x, y, width, height] = horizontal
-        ? [plot.left, range.start, plot.right - plot.left, range.end - range.start]
-        : [range.start, plot.top, range.end - range.start, plot.bottom - plot.top];
+    const [x, y, width, height] = axis === 'x'
+        ? [range.start, plot.top, range.end - range.start, plot.bottom - plot.top]
+        : [plot.left, range.start, plot.right - plot.left, range.end - range.start];
     rect.setAttribute('x', x + 0.5);
     rect.setAttribute('y', y + 0.5);
     rect.setAttribute('width', Math.max(width - 1, 0));
@@ -238,14 +365,76 @@ function drawRange(element, press, e) {
     return range;
 }
 
-function endRange(element, state, press) {
-    element.querySelector('.mussel-range')?.replaceChildren();
-    element.classList.remove('mussel-ranging');
+function endDrag(element, state, press) {
+    if (press.drag.kind === 'pan') {
+        endShift(element);
+        element.classList.remove('mussel-panning');
+    } else {
+        element.querySelector('.mussel-range')?.replaceChildren();
+        element.classList.remove('mussel-ranging');
+    }
+
     window.removeEventListener('keydown', state.escape, true);
     window.removeEventListener('scroll', state.scroll, true);
     if (element.hasPointerCapture(press.id)) {
         element.releasePointerCapture(press.id);
     }
+}
+
+function isShifted(element) {
+    return element.classList.contains('mussel-shifted');
+}
+
+function beginShift(element) {
+    const layer = element.querySelector('.mussel-range');
+    const outline = shiftOutline(element, layer);
+    const clip = document.createElementNS(SVG_NS, 'clipPath');
+    const path = document.createElementNS(SVG_NS, 'path');
+    const id = `mussel-pan-${++shiftCount}`;
+    path.setAttribute('d', outline);
+    clip.setAttribute('id', id);
+    clip.appendChild(path);
+    layer.replaceChildren(clip);
+    for (const part of element.querySelectorAll('.mussel-pan')) {
+        if (!part.parentNode.hasAttribute('clip-path')) {
+            part.parentNode.style.clipPath = `url(#${id})`;
+        }
+    }
+
+    element.classList.add('mussel-shifted');
+}
+
+function shiftOutline(element, layer) {
+    const plot = readPlot(layer);
+    const edge = element.querySelector('clipPath rect') === null ? plot : clipBounds(element);
+    const { width, height } = element.querySelector('svg').viewBox.baseVal;
+    const labels = element.querySelector('.mussel-pan-axis').getBBox();
+    if (element.dataset.orientation === 'horizontal') {
+        const top = Math.min(plot.top, labels.y);
+        const bottom = Math.max(plot.bottom, labels.y + labels.height);
+        return `M${plot.left} ${edge.top}H${width}V${edge.bottom}H${plot.left}ZM0 ${top}H${plot.left}V${bottom}H0Z`;
+    }
+
+    const left = Math.min(plot.left, labels.x);
+    const right = Math.max(plot.right, labels.x + labels.width);
+    return `M${edge.left} 0H${edge.right}V${plot.bottom}H${edge.left}ZM${left} ${plot.bottom}H${right}V${height}H${left}Z`;
+}
+
+function showShift(element, shift) {
+    const translate = element.dataset.orientation === 'horizontal' ? `0px ${shift}px` : `${shift}px 0px`;
+    for (const part of element.querySelectorAll('.mussel-pan')) {
+        part.style.translate = translate;
+    }
+}
+
+function endShift(element) {
+    for (const { style } of element.querySelectorAll('g[style]')) {
+        style.translate = '';
+        style.clipPath = '';
+    }
+
+    element.classList.remove('mussel-shifted');
+    element.querySelector('.mussel-range')?.replaceChildren();
 }
 
 function isOwn(node) {
@@ -275,10 +464,21 @@ function track(element, event) {
     }
 
     const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse());
-    const position = toPosition(element, point.x);
+    const position = toPosition(element, inView(element, point.x));
     for (const chart of members(element)) {
         show(chart, position, chart === element);
     }
+}
+
+export function inView(chart, x) {
+    const view = viewOf(chart);
+    const matrix = view === null ? null : plotMatrix(chart.querySelector('.mussel-plot'));
+    if (matrix === null) {
+        return x;
+    }
+
+    const [low, high, origin, scale] = chart.dataset.orientation === 'horizontal' ? [view.top, view.bottom, matrix.f, matrix.b] : [view.left, view.right, matrix.e, matrix.a];
+    return Math.max(Math.min(x, (high - 0.5 - origin) / scale), (low + 0.5 - origin) / scale);
 }
 
 function isPoints(item) {
@@ -400,7 +600,7 @@ function nearest(series, x) {
 function show(chart, position, active) {
     const matrix = plotMatrix(chart.querySelector('.mussel-plot'));
     const series = readSeries(chart);
-    if (!matrix || series.length === 0 || (chart.dataset.xKind ?? 'time') !== position.kind || series.every(isPoints)) {
+    if (isShifted(chart) || !matrix || series.length === 0 || (chart.dataset.xKind ?? 'time') !== position.kind || series.every(isPoints)) {
         hide(chart);
         return;
     }
@@ -409,9 +609,12 @@ function show(chart, position, active) {
     const x = nearest(series, target);
     const horizontal = chart.dataset.orientation === 'horizontal';
     const bounds = clipBounds(chart);
+    const view = viewOf(chart);
+    const seen = seenBounds(bounds, view);
+    const reach = view !== null && active ? Math.abs(horizontal ? matrix.b : matrix.a) / 2 : 0;
     const along = horizontal ? (matrix.b * x) + matrix.f : (matrix.a * x) + matrix.e;
     const tolerance = position.kind === 'category' ? 0 : spacing(series);
-    if (x === null || !within(along, horizontal ? bounds.top : bounds.left, horizontal ? bounds.bottom : bounds.right) || (!active && Math.abs(x - target) > tolerance)) {
+    if (x === null || !within(along, (horizontal ? seen.top : seen.left) - reach, (horizontal ? seen.bottom : seen.right) + reach) || (!active && Math.abs(x - target) > tolerance)) {
         hide(chart);
         return;
     }
@@ -434,11 +637,12 @@ function show(chart, position, active) {
     fillTooltip(tooltip, formatPosition(chart, x), rows);
     const svg = chart.querySelector('svg');
     const scale = svg.getBoundingClientRect().width / Number(svg.getAttribute('width') || 1);
+    const place = (along - (view === null ? 0 : horizontal ? view.y : view.x)) * scale;
     if (horizontal) {
         const height = chart.getBoundingClientRect().height;
-        let top = (along * scale) + 12;
+        let top = place + 12;
         if (top + tooltip.offsetHeight > height) {
-            top = (along * scale) - 12 - tooltip.offsetHeight;
+            top = place - 12 - tooltip.offsetHeight;
         }
 
         tooltip.style.left = `${horizontalTooltipLeft(Number(chart.querySelector('.mussel-cross-across').getAttribute('x1')), scale, chart.getBoundingClientRect().width, tooltip.offsetWidth)}px`;
@@ -447,9 +651,9 @@ function show(chart, position, active) {
     }
 
     const width = chart.getBoundingClientRect().width;
-    let left = (along * scale) + 12;
+    let left = place + 12;
     if (left + tooltip.offsetWidth > width) {
-        left = (along * scale) - 12 - tooltip.offsetWidth;
+        left = place - 12 - tooltip.offsetWidth;
     }
 
     tooltip.style.left = `${Math.max(left, 0)}px`;
@@ -512,6 +716,15 @@ export function clipBounds(chart) {
     return { left, top, right: left + Number(rect.getAttribute('width')), bottom: top + Number(rect.getAttribute('height')) };
 }
 
+export function seenBounds(bounds, view) {
+    return view === null ? bounds : {
+        left: Math.max(bounds.left, view.left),
+        top: Math.max(bounds.top, view.top),
+        right: Math.min(bounds.right, view.right),
+        bottom: Math.min(bounds.bottom, view.bottom)
+    };
+}
+
 function within(value, low, high) {
     return value >= low - 1 && value <= high + 1;
 }
@@ -522,7 +735,8 @@ function contains(bounds, x, y) {
 
 function showPoint(chart, series, ctm, event) {
     const matrix = plotMatrix(chart.querySelector('.mussel-plot'));
-    const best = matrix ? nearestMarker(series, ctm, matrix, clipBounds(chart), event.clientX, event.clientY) : null;
+    const view = viewOf(chart);
+    const best = matrix ? nearestMarker(series, ctm, matrix, seenBounds(clipBounds(chart), view), event.clientX, event.clientY) : null;
     if (best === null) {
         hide(chart);
         return;
@@ -545,7 +759,7 @@ function showPoint(chart, series, ctm, event) {
     fillTooltip(tooltip, formatPosition(chart, best.x), [[best.item.color, best.item.title, formatEntry(best.item, markerEntry(best.marker, best.item.base, best.item.scale), chart.dataset.culture)]]);
     const svg = chart.querySelector('svg');
     const scale = svg.getBoundingClientRect().width / Number(svg.getAttribute('width') || 1);
-    placeTooltip(chart, tooltip, px * scale, py * scale);
+    placeTooltip(chart, tooltip, (px - (view?.x ?? 0)) * scale, (py - (view?.y ?? 0)) * scale);
 }
 
 function placeCross(chart, x, y) {
@@ -608,7 +822,7 @@ function spacing(series) {
 }
 
 function trackItem(element, state, event) {
-    const captured = state.press !== null && state.press.start !== null;
+    const captured = state.press !== null && state.press.drag !== null;
     const hit = event.pointerType === 'touch' || captured ? document.elementFromPoint(event.clientX, event.clientY) : event.target;
     const target = hit?.closest?.('[data-tip]') ?? null;
     if (target === null || !element.contains(target)) {

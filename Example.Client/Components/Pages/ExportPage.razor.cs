@@ -87,6 +87,8 @@ public sealed partial class ExportPage
         new("F: Backup", 91, null, 100)
     ];
 
+    private static readonly ChartEntry[] Servers = [.. Enumerable.Range(1, 40).Select(static i => new ChartEntry($"web-{i:00}", Math.Round(45 + (35 * Math.Sin(i * 1.7)))))];
+
     private bool legend = true;
 
     private MusselChartView chart = default!;
@@ -106,6 +108,8 @@ public sealed partial class ExportPage
     private MusselBarGaugeView gauge = default!;
 
     private MusselSparklineView sparkline = default!;
+
+    private MusselChartView bars = default!;
 
     [SupplyParameterFromQuery(Name = "scale")]
     public double? Scale { get; set; }

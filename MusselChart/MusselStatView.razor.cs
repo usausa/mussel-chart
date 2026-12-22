@@ -23,11 +23,21 @@ public sealed partial class MusselStatView : IDisposable
 
     private TrendPath trend = TrendPath.Empty;
 
+    private StatDelta change;
+
     private string rootClass = string.Empty;
 
     private string valueText = string.Empty;
 
     private string? valueStyle;
+
+    private string changeClass = string.Empty;
+
+    private bool deltaBeside;
+
+    private bool deltaBelow;
+
+    private bool trendBelow;
 
     private string tileColor = string.Empty;
 
@@ -74,6 +84,27 @@ public sealed partial class MusselStatView : IDisposable
 
     [Parameter]
     public string? Unit { get; set; }
+
+    [Parameter]
+    public double? PreviousValue { get; set; }
+
+    [Parameter]
+    public double? Delta { get; set; }
+
+    [Parameter]
+    public ChartDeltaMode DeltaMode { get; set; }
+
+    [Parameter]
+    public string? DeltaFormat { get; set; }
+
+    [Parameter]
+    public string? DeltaCaption { get; set; }
+
+    [Parameter]
+    public ChartDeltaPlacement DeltaPlacement { get; set; }
+
+    [Parameter]
+    public bool IncreaseIsGood { get; set; } = true;
 
     [Parameter]
     public IEnumerable<double>? TrendValues { get; set; }
@@ -144,11 +175,29 @@ public sealed partial class MusselStatView : IDisposable
         var threshold = ChartFormat.FindThreshold(Thresholds, value);
         tileColor = ChartColor.IsSafe(Fill) ? Fill : ChartColor.SafeThreshold(threshold, ChartColor.SafeAt(Palette ?? ChartPalettes.DefaultLight, 0));
         valueText = Double.IsNaN(value) ? EmptyText ?? "-" : ChartFormat.Value(value, ValueFormat, ValueFormatter, culture);
+        change = StatDelta.Create(value, PreviousValue, Delta, DeltaMode, DeltaFormat, IncreaseIsGood, culture);
+        changeClass = change.Tone switch
+        {
+            StatDeltaTone.Good => "mussel-stat-delta mussel-stat-good",
+            StatDeltaTone.Bad => "mussel-stat-delta mussel-stat-bad",
+            _ => "mussel-stat-delta"
+        };
+        var both = (DeltaPlacement == ChartDeltaPlacement.Auto) && (LayoutMode == ChartStatLayoutMode.Auto);
+        var beside = DeltaPlacement switch
+        {
+            ChartDeltaPlacement.Right => true,
+            ChartDeltaPlacement.Auto => LayoutMode == ChartStatLayoutMode.Horizontal,
+            _ => false
+        };
+        deltaBeside = change.IsVisible && (both || beside);
+        deltaBelow = change.IsVisible && (both || !beside);
         if (gate.Check(source, sources.LogOf(source)))
         {
             TrendPath.Read(source, copied);
             trend = TrendPath.Create(copied, null, null, false, 4);
         }
+
+        trendBelow = (trend.Count > 1) && (TrendPlacement == ChartTrendPlacement.Bottom);
 
         var filled = (ColorMode == ChartStatColorMode.Background) && (FillMode == ChartFillMode.Gradient);
         if (filled)

@@ -77,6 +77,12 @@ public sealed partial class MusselStateTimelineView<TItem>
 
     private string rangePlot = string.Empty;
 
+    private string panX = string.Empty;
+
+    private string panWidth = string.Empty;
+
+    private string panHeight = string.Empty;
+
     private long drawnStart;
 
     private long drawnEnd;
@@ -164,6 +170,12 @@ public sealed partial class MusselStateTimelineView<TItem>
     internal override Task OnRangeAsync(double start, double end) =>
         RangeSelectable ? ReportTimeRangeAsync(TimeRangeSelected, TimeAt(Math.Min(start, end)), TimeAt(Math.Max(start, end))) : Task.CompletedTask;
 
+    internal override Task OnPanAsync(double shift) =>
+        RangeSelectable ? ReportPannedRangeAsync(TimeRangeSelected, drawnStart, drawnEnd, shift / drawnWidth * (drawnEnd - drawnStart)) : Task.CompletedTask;
+
+    internal override Task OnDoubleTapAsync() =>
+        RangeSelectable ? ReportWidenedRangeAsync(TimeRangeSelected, drawnStart, drawnEnd) : Task.CompletedTask;
+
     private protected override void Refresh() => gate.Invalidate();
 
     private protected override void ForgetItems() => watcher.Clear();
@@ -205,7 +217,7 @@ public sealed partial class MusselStateTimelineView<TItem>
         plotBottom = ChartFormat.Pixel(bottom);
         axisY = ChartFormat.Pixel(Height - 6);
         (drawnStart, drawnEnd, drawnLeft, drawnWidth) = (start, end, left, plotWidth);
-        rangePlot = RangeSelectable ? ChartFormat.Pixel(left) + " " + plotTop + " " + ChartFormat.Pixel(left + plotWidth) + " " + plotBottom : string.Empty;
+        ArrangeRange(left, plotWidth, bottom);
 
         var rows = layout.RowNames.Count;
         var ratio = Math.Clamp(RowHeight, 0, 1);
@@ -226,6 +238,20 @@ public sealed partial class MusselStateTimelineView<TItem>
                 legendItems.Add(new ChartLegendItem(text, text, color));
             }
         }
+    }
+
+    private void ArrangeRange(double left, double plotWidth, double bottom)
+    {
+        TrackRange(Minimum, Maximum, null);
+        if (!RangeSelectable)
+        {
+            return;
+        }
+
+        panX = ChartFormat.Pixel(left);
+        panWidth = ChartFormat.Pixel(plotWidth);
+        panHeight = ChartFormat.Pixel(Height - bottom);
+        rangePlot = panX + " " + plotTop + " " + ChartFormat.Pixel(left + plotWidth) + " " + plotBottom;
     }
 
     private List<StateTimelineEntry> ReadEntries(TimeZoneInfo zone)

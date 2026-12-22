@@ -1,5 +1,7 @@
 .mussel-stat {
     position: relative;
+    display: flex;
+    flex-direction: column;
     box-sizing: border-box;
     height: 100%;
     min-height: 86px;
@@ -29,7 +31,16 @@
 
 .mussel-stat-content {
     position: relative;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 0;
     padding: 8px 12px;
+}
+
+.mussel-stat-header {
+    flex: none;
 }
 
 .mussel-stat-title {
@@ -49,6 +60,104 @@
     font-size: 14px;
 }
 
+.mussel-stat-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    box-sizing: border-box;
+    height: calc(1.2em + 4px);
+    margin: 4px -12px -4px 0;
+    padding: 0 12px 4px 0;
+    row-gap: 8px;
+    overflow: hidden;
+    font-size: 28px;
+    line-height: 1.2;
+}
+
+.mussel-stat-delta, .mussel-stat-caption {
+    flex: none;
+    color: var(--mussel-secondary-text, #52514E);
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.mussel-stat-good {
+    color: var(--mussel-good, #56A64B);
+}
+
+.mussel-stat-bad {
+    color: var(--mussel-critical, #E02F44);
+}
+
+.mussel-stat-arrow {
+    display: inline-block;
+    margin-right: 3px;
+    vertical-align: 0.11em;
+    fill: currentColor;
+}
+
+.mussel-stat-caption {
+    margin-left: 6px;
+}
+
+.mussel-stat-rest {
+    display: flex;
+    flex: 1 1 auto;
+    flex-flow: column wrap;
+    align-content: flex-start;
+    min-height: 0;
+    margin-bottom: -8px;
+    column-gap: 12px;
+    overflow: hidden;
+}
+
+.mussel-stat-rest::before {
+    width: 100%;
+    content: '';
+}
+
+.mussel-stat-rest::after {
+    flex: none;
+    width: 100%;
+    height: 8px;
+    content: '';
+}
+
+.mussel-stat-below {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    box-sizing: border-box;
+    width: 100%;
+    height: calc(1.2em + 2px);
+    margin-top: 2px;
+    margin-bottom: -2px;
+    padding-bottom: 2px;
+    row-gap: 4px;
+    overflow: hidden;
+    font-size: 12px;
+}
+
+.mussel-stat-below::before {
+    height: 100%;
+    content: '';
+}
+
+.mussel-stat-below .mussel-stat-caption {
+    flex: 1 1 12px;
+    max-width: max-content;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mussel-stat-trend {
+    display: block;
+    flex: none;
+    margin-top: 4px;
+}
+
 .mussel-stat-horizontal .mussel-stat-header {
     display: flex;
     align-items: flex-start;
@@ -58,8 +167,22 @@
 
 .mussel-stat-horizontal .mussel-stat-value {
     margin-top: 0;
+    margin-left: auto;
     text-align: right;
     white-space: nowrap;
+}
+
+.mussel-stat-horizontal .mussel-stat-below {
+    justify-content: flex-end;
+}
+
+.mussel-stat-horizontal .mussel-stat-beside {
+    display: grid;
+    grid-template-columns: fit-content(40%) minmax(0, 1fr);
+}
+
+.mussel-stat-horizontal .mussel-stat-row {
+    margin-top: 0;
 }
 
 .mussel-stat-auto {
@@ -68,6 +191,10 @@
 
 .mussel-stat-frame {
     container-type: size;
+}
+
+.mussel-stat-wide {
+    display: none;
 }
 
 @container (min-aspect-ratio: 5 / 2) {
@@ -80,21 +207,68 @@
 
     .mussel-stat-auto .mussel-stat-value {
         margin-top: 0;
+        margin-left: auto;
         text-align: right;
         white-space: nowrap;
     }
+
+    .mussel-stat-auto .mussel-stat-below {
+        justify-content: flex-end;
+    }
+
+    .mussel-stat-auto .mussel-stat-beside {
+        display: grid;
+        grid-template-columns: fit-content(40%) minmax(0, 1fr);
+    }
+
+    .mussel-stat-auto .mussel-stat-row {
+        margin-top: 0;
+    }
+
+    .mussel-stat-auto .mussel-stat-tall {
+        display: none;
+    }
 }
 
-.mussel-stat-trend {
-    display: block;
-    margin-top: 4px;
+.mussel-stat-row .mussel-stat-value {
+    box-sizing: border-box;
+    height: calc(1.2em + 4px);
+    margin-top: 0;
+    margin-right: -12px;
+    margin-bottom: -4px;
+    padding: 0 12px 4px 0;
+    overflow: hidden;
+    white-space: normal;
 }
 
-.mussel-stat-light-text, .mussel-stat-light-text .mussel-stat-title {
+.mussel-stat-row:first-child {
+    grid-column: 1 / -1;
+}
+
+.mussel-stat-row:first-child .mussel-stat-value {
+    margin-left: 0;
+    text-align: inherit;
+}
+
+.mussel-stat-row .mussel-stat-number {
+    white-space: nowrap;
+}
+
+.mussel-stat-row .mussel-stat-unit {
+    display: inline-block;
+    white-space: pre;
+}
+
+.mussel-stat-row .mussel-stat-delta {
+    margin-left: auto;
+    padding-left: 8px;
+}
+
+.mussel-stat-light-text, .mussel-stat-light-text .mussel-stat-title, .mussel-stat-light-text .mussel-stat-delta, .mussel-stat-light-text .mussel-stat-caption {
     color: #F7F8FA;
 }
 
-.mussel-stat-dark-text, .mussel-stat-dark-text .mussel-stat-title {
+.mussel-stat-dark-text, .mussel-stat-dark-text .mussel-stat-title, .mussel-stat-dark-text .mussel-stat-delta, .mussel-stat-dark-text .mussel-stat-caption {
     color: #202226;
 }
 

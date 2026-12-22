@@ -57,7 +57,7 @@
             <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="dayRange is null" OnClick="ResetDay">Reset</MudButton>
         </Actions>
         <ChildContent>
-            <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" TimeRangeSelected="ZoomDay">
+            <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" TimeRangeSelected="ZoomDay" ValueZoomEnabled="true">
                 <DateTimeAxis Minimum="dayRange?.Start" Maximum="dayRange?.End" />
                 <LineSeries Items="Seconds" X="static x => x.Time" Y="static x => x.Value" Title="Requests" ValueFormat="{0:N1}" />
             </MusselChartView>

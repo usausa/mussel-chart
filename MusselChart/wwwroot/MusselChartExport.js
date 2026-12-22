@@ -1,5 +1,5 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const TRANSIENT = '.mussel-tooltip, .mussel-cross, .mussel-hover, .mussel-range, .mussel-live-ring';
+const TRANSIENT = '.mussel-tooltip, .mussel-cross, .mussel-hover, .mussel-range, .mussel-pan-area, .mussel-live-ring';
 const LEGEND = '.mussel-legend, .mussel-legend-table, .mussel-view-legend';
 const CONTAINERS = new Set(['svg', 'g', 'a', 'switch']);
 const SHAPES = new Set(['rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path']);
@@ -10,6 +10,7 @@ const NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/y;
 const REFERENCE = /url\(\s*(['"]?)[^'")]*#([^'")]+)\1\s*\)/;
 const ELLIPSIS = String.fromCharCode(0x2026);
 const IDENTITY = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+const NOWHERE = { left: 0, top: 0, right: 0, bottom: 0 };
 const OBJECT_BOUNDING_BOX = 2;
 const SWEEP_STEP = 2;
 const SWEEP_OVERLAP = 0.5;
@@ -22,13 +23,24 @@ export async function exportView(root, format, legend, background, fonts, scale,
     }
 
     finishAnimations(root);
-    const frame = frameOf(root, legend);
-    if (frame === null) {
+    const shown = frameOf(root, legend);
+    if (shown === null) {
         return 0;
     }
 
-    const state = createState(frame, legend);
-    walk(root, state);
+    const layout = unrolledLayout(root);
+    const frame = { ...shown, right: shown.right + layout.right, bottom: shown.bottom + layout.bottom };
+    const state = createState(frame, legend, layout);
+    const shifted = stripShift(root);
+    try {
+        walk(root, state);
+    } finally {
+        for (const [style, translate, holder, clip] of shifted) {
+            style.translate = translate;
+            holder.clipPath = clip;
+        }
+    }
+
     const view = viewBoxOf(state, root, frame);
     const fill = background ? themeColor(root, state) : null;
     const css = fonts ? await embedFonts(state.families, new Map()) : '';
@@ -488,6 +500,49 @@ function finishAnimations(root) {
     }
 }
 
+function stripShift(root) {
+    const shifted = [];
+    for (const { style, parentNode } of root.querySelectorAll('.mussel-shifted .mussel-pan')) {
+        shifted.push([style, style.translate, parentNode.style, parentNode.style.clipPath]);
+        style.translate = '';
+        parentNode.style.clipPath = '';
+    }
+
+    return shifted;
+}
+
+export function unrolledLayout(root) {
+    const scroller = root.querySelector('.mussel-scroll');
+    const layout = { root, scroller, right: 0, bottom: 0, moves: new Map() };
+    if (scroller === null) {
+        return layout;
+    }
+
+    const horizontal = root.dataset.orientation === 'horizontal';
+    const drawing = scroller.firstElementChild;
+    const shown = scroller.getBoundingClientRect();
+    const whole = drawing.getBoundingClientRect();
+    const scale = whole.width / drawing.width.baseVal.value;
+    const height = parseFloat(scroller.style.height);
+    const bar = horizontal ? 0 : (height - drawing.height.baseVal.value) * scale;
+    const x = horizontal ? 0 : (drawing.width.baseVal.value - scroller.nextElementSibling.width.baseVal.value) * scale;
+    const y = horizontal ? (drawing.height.baseVal.value - height) * scale : 0;
+    layout.right = x;
+    layout.bottom = y - bar;
+    const move = (parts, right, down) => {
+        for (const part of parts) {
+            layout.moves.set(part, { x: right, y: down });
+        }
+    };
+    const parts = [...root.children];
+    move(parts.slice(parts.indexOf(scroller.parentElement) + 1), 0, layout.bottom);
+    move([drawing], shown.left - whole.left, shown.top - whole.top);
+    move(root.querySelectorAll('.mussel-at-end'), x, y);
+    move(root.querySelectorAll('.mussel-at-middle'), x / 2, (y / 2) - bar);
+    move(root.querySelectorAll('.mussel-legend-right'), x, 0);
+    return layout;
+}
+
 function frameOf(root, legend) {
     let frame = null;
     if (!legend && [...root.children].some(child => child.matches(LEGEND))) {
@@ -507,8 +562,9 @@ function frameOf(root, legend) {
     return ((frame.right - frame.left) >= 1) && ((frame.bottom - frame.top) >= 1) ? frame : null;
 }
 
-function createState(frame, legend) {
+function createState(frame, legend, layout) {
     return {
+        ...layout,
         x: frame.left,
         y: frame.top,
         legend,
@@ -518,6 +574,7 @@ function createState(frame, legend) {
         prefix: `mussel-${Math.random().toString(36).slice(2, 8)}-`,
         count: 0,
         stack: [{ bounds: null }],
+        clip: null,
         families: new Set(),
         ascents: new Map(),
         shifts: new Map(),
@@ -605,6 +662,13 @@ function themeColor(root, state) {
 }
 
 function walk(node, state) {
+    const { x, y } = state;
+    const move = state.moves.get(node);
+    if (move) {
+        state.x = x - move.x;
+        state.y = y - move.y;
+    }
+
     if (node instanceof SVGElement) {
         if (node.ownerSVGElement === null) {
             walkOuterSvg(node, state);
@@ -614,6 +678,9 @@ function walk(node, state) {
     } else if (node instanceof HTMLElement) {
         walkHtml(node, state);
     }
+
+    state.x = x;
+    state.y = y;
 }
 
 function skipped(element, state) {
@@ -632,10 +699,21 @@ function walkHtml(element, state) {
     }
 
     const rect = outputRect(element.getBoundingClientRect(), state);
+    if (element === state.root) {
+        rect.right += state.right;
+        rect.bottom += state.bottom;
+    }
+
     const visible = style.visibility === 'visible';
     const index = open(state);
-    if (visible && (style.display !== 'contents')) {
+    if (visible && (style.display !== 'contents') && !clippedAway(rect, state)) {
         paintBox(state, style, rect);
+    }
+
+    const clip = (element !== state.scroller) && (style.display !== 'contents') && ((style.overflowX !== 'visible') || (style.overflowY !== 'visible')) ? { rect: insetBox(rect, style, false) } : null;
+    const outer = state.clip;
+    if (clip !== null) {
+        state.clip = outer === null ? clip.rect : intersection(outer, clip.rect) ?? NOWHERE;
     }
 
     for (const child of element.childNodes) {
@@ -648,7 +726,7 @@ function walkHtml(element, state) {
         }
     }
 
-    const clip = (style.display !== 'contents') && ((style.overflowX !== 'visible') || (style.overflowY !== 'visible')) ? { rect: insetBox(rect, style, false) } : null;
+    state.clip = outer;
     close(state, index, opacity < 1 ? ` opacity="${alpha(opacity)}"` : '', clip, null);
 }
 
@@ -664,6 +742,11 @@ function walkOuterSvg(svg, state) {
     }
 
     const rect = outputRect(svg.getBoundingClientRect(), state);
+    const clip = (style.overflowX !== 'visible') || (style.overflowY !== 'visible') ? { rect: insetBox(rect, style, true) } : null;
+    if ((clip !== null) && clippedAway(rect, state)) {
+        return;
+    }
+
     const index = open(state);
     if (style.visibility === 'visible') {
         paintBox(state, style, rect);
@@ -673,8 +756,11 @@ function walkOuterSvg(svg, state) {
         walk(child, state);
     }
 
-    const clip = (style.overflowX !== 'visible') || (style.overflowY !== 'visible') ? { rect: insetBox(rect, style, true) } : null;
     close(state, index, opacity < 1 ? ` opacity="${alpha(opacity)}"` : '', clip, null);
+}
+
+function clippedAway(rect, state) {
+    return (state.clip !== null) && (intersection(rect, state.clip) === null);
 }
 
 function walkSvg(element, state) {
@@ -898,6 +984,10 @@ function htmlText(node, element, style, state) {
     const ascent = ascentOf(style, state);
     const size = parseFloat(style.fontSize);
     for (const line of lines) {
+        if (clippedAway(outputRect(line.rect, state), state)) {
+            continue;
+        }
+
         let text = collapse(raw.slice(line.start, line.end));
         let x = line.rect.left;
         let anchor = '';

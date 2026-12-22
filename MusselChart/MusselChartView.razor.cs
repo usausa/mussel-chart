@@ -299,6 +299,8 @@ public sealed partial class MusselChartView
             Downsample(true);
             Arrange();
         }
+
+        TrackScroll();
     }
 
     private void RestoreHiddenSeries()

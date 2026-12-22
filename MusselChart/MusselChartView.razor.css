@@ -11,6 +11,36 @@
     overflow: visible;
 }
 
+.mussel-wide {
+    position: relative;
+}
+
+.mussel-scroll {
+    position: absolute;
+    left: 0;
+    max-width: 100%;
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    direction: ltr;
+    scrollbar-width: thin;
+    scrollbar-color: var(--mussel-muted-text, #898781) transparent;
+    touch-action: pan-x pan-y;
+}
+
+.mussel-chart[data-orientation="horizontal"] .mussel-scroll {
+    overflow: hidden auto;
+    touch-action: pan-y;
+}
+
+.mussel-scroll .mussel-chart-svg {
+    max-width: none;
+}
+
+.mussel-fixed {
+    position: relative;
+    pointer-events: none;
+}
+
 .mussel-unmeasured {
     visibility: hidden;
     animation: mussel-reveal 0s linear 1s forwards;
@@ -227,13 +257,24 @@
     pointer-events: none;
 }
 
-.mussel-chart[data-range] > .mussel-chart-svg {
+.mussel-chart[data-range] .mussel-chart-svg,
+.mussel-chart[data-zoom] .mussel-chart-svg {
     -webkit-user-select: none;
     user-select: none;
 }
 
 .mussel-ranging {
     cursor: zoom-in;
+}
+
+.mussel-pan-area {
+    pointer-events: all;
+    cursor: grab;
+}
+
+.mussel-panning,
+.mussel-panning .mussel-pan-area {
+    cursor: grabbing;
 }
 
 .mussel-range {

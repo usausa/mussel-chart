@@ -14,6 +14,7 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
     private static readonly (string View, string[] Texts)[] Views =
     [
         ("chart", ["Tokyo", "Osaka", "Mean"]),
+        ("bars", ["web-01", "web-40", "CPU"]),
         ("pie", ["Total", "Housing", "45%"]),
         ("radial", ["CPU"]),
         ("radar", ["Speed", "Product A"]),
@@ -135,6 +136,66 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
         Assert.Equal(IdPattern().Replace(plain, "mussel-"), IdPattern().Replace(hovered, "mussel-"));
     }
 
+    [Fact]
+    public async Task AShiftedViewIsWrittenWhereItIsDrawn()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+
+        foreach (var (view, root) in new[] { ("chart", ".mussel-chart"), ("timeline", ".mussel-view-plot") })
+        {
+            var plain = await SvgAsync(sample, view);
+            var target = sample.Card(view).Locator(root);
+            await target.EvaluateAsync(
+                """
+                x => {
+                    x.classList.add('mussel-shifted');
+                    for (const part of x.querySelectorAll('.mussel-pan')) {
+                        part.style.translate = '80px 5px';
+                        part.parentNode.style.clipPath = 'inset(20px)';
+                    }
+                }
+                """);
+            var shifted = await SvgAsync(sample, view);
+
+            Assert.Equal(IdPattern().Replace(plain, "mussel-"), IdPattern().Replace(shifted, "mussel-"));
+            Assert.Equal(["80px 5px inset(20px)"], await target.EvaluateAsync<string[]>("x => [...new Set([...x.querySelectorAll('.mussel-pan')].map(part => `${part.style.translate} ${part.parentNode.style.clipPath}`))]"));
+        }
+    }
+
+    [Fact]
+    public async Task AWideChartIsWrittenWholeWhereverItAndThePageAreScrolled()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        var scroller = sample.Card("bars").Locator(".mussel-scroll");
+        await sample.Page.EvaluateAsync("() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })");
+        var whole = await SvgAsync(sample, "bars");
+
+        await sample.Page.EvaluateAsync("() => scrollBy({ top: -60, behavior: 'instant' })");
+        await scroller.EvaluateAsync("x => { x.scrollLeft = 300; }");
+        var scrolled = await SvgAsync(sample, "bars");
+        var png = await DownloadAsync(sample, "bars", "png", "bars.png");
+
+        var last = Numbers(LastServerPattern().Match(whole))[0];
+        Assert.All(ClipPattern().Matches(whole).Select(Numbers), x => Assert.True(x[0] + x[1] > last));
+        Assert.Equal(IdPattern().Replace(whole, "mussel-"), IdPattern().Replace(scrolled, "mussel-"));
+        Assert.Equal(SvgSize(whole).Select(static x => x * 2), PngSize(png));
+        await Expect(scroller).ToHaveJSPropertyAsync("scrollLeft", 300);
+    }
+
+    [Fact]
+    public async Task TheBoxOfAWideChartIsWrittenAtItsWholeSize()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        await sample.Card("bars").Locator(".mussel-chart").EvaluateAsync("x => { x.style.cssText = 'overflow: hidden; background: #123456'; }");
+        var size = await sample.SizeAsync("bars");
+
+        var svg = await SvgAsync(sample, "bars");
+
+        Assert.Equal(size, SvgSize(svg));
+        Assert.Equal(size, BoxSize(svg));
+        Assert.Contains(">web-40<", svg, StringComparison.Ordinal);
+    }
+
     [Theory]
     [MemberData(nameof(Modes))]
     public async Task AnImageTooLargeForTheBrowserGivesTheReason(string mode)
@@ -154,11 +215,24 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
     [GeneratedRegex("mussel-[0-9a-z]+-")]
     private static partial Regex IdPattern();
 
+    [GeneratedRegex("<rect x=\"0\" y=\"0\" width=\"([0-9.]+)\" height=\"([0-9.]+)\" fill=\"#123456\"")]
+    private static partial Regex BoxPattern();
+
+    [GeneratedRegex("<clipPath[^>]*><rect x=\"([-0-9.]+)\" y=\"[-0-9.]+\" width=\"([0-9.]+)\"")]
+    private static partial Regex ClipPattern();
+
+    [GeneratedRegex("<text x=\"([0-9.]+)\"[^>]*>web-40<")]
+    private static partial Regex LastServerPattern();
+
     private static int[] SvgSize(string svg)
     {
         var match = SizePattern().Match(svg);
         return [Int32.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), Int32.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture)];
     }
+
+    private static int[] BoxSize(string svg) => [.. Numbers(BoxPattern().Match(svg)).Select(static x => (int)Math.Ceiling(x))];
+
+    private static double[] Numbers(Match match) => [.. match.Groups.Values.Skip(1).Select(static x => Double.Parse(x.Value, CultureInfo.InvariantCulture))];
 
     private static int[] PngSize(byte[] png) => [BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4)), BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4))];
 

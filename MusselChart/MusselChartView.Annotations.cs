@@ -122,7 +122,7 @@ public sealed partial class MusselChartView
         }
     }
 
-    private void ArrangeAnnotations(in LabelBox plot, in PositionRange position)
+    private void ArrangeAnnotations(in LabelBox plot, in LabelBox view, in PositionRange position)
     {
         yAnnotationBands.Clear();
         yAnnotationLines.Clear();
@@ -132,18 +132,18 @@ public sealed partial class MusselChartView
         xAnnotationLabels.Clear();
         if (primary.Shown)
         {
-            ArrangeValueAnnotations(primary, plot);
+            ArrangeValueAnnotations(primary, view);
         }
 
         if (secondary.Shown)
         {
-            ArrangeValueAnnotations(secondary, plot);
+            ArrangeValueAnnotations(secondary, view);
         }
 
         ArrangePositionAnnotations(plot, position);
     }
 
-    private void ArrangeValueAnnotations(ValueAxisState axis, in LabelBox plot)
+    private void ArrangeValueAnnotations(ValueAxisState axis, in LabelBox view)
     {
         var scale = axis.Scale;
         var map = axis.Map;
@@ -170,13 +170,13 @@ public sealed partial class MusselChartView
                 {
                     var text = ChartFormat.Pixel(x);
                     yAnnotationLines.Add(new AnnotationLine(key, text, plotTopText, text, plotBottomText, dash, line.Color));
-                    AddAnnotationLabel(yAnnotationLabels, key, ChartFormat.Pixel(x + AnnotationLabelGap), ChartFormat.Pixel(plot.Top + AnnotationLabelBaseline), "start", line.Label, line.Color, null);
+                    AddAnnotationLabel(yAnnotationLabels, key, ChartFormat.Pixel(x + AnnotationLabelGap), ChartFormat.Pixel(view.Top + AnnotationLabelBaseline), "start", line.Label, line.Color, null);
                 }
                 else
                 {
                     var text = ChartFormat.Pixel(y);
                     yAnnotationLines.Add(new AnnotationLine(key, plotLeftText, text, plotRightText, text, dash, line.Color));
-                    AddAnnotationLabel(yAnnotationLabels, key, plotRightText, ChartFormat.Pixel(y - AnnotationLabelGap), "end", line.Label, line.Color, null);
+                    AddAnnotationLabel(yAnnotationLabels, key, ChartFormat.Pixel(view.Right), ChartFormat.Pixel(y - AnnotationLabelGap), "end", line.Label, line.Color, null);
                 }
 
                 continue;
@@ -194,13 +194,13 @@ public sealed partial class MusselChartView
             {
                 var left = map.Map(0, from).X;
                 yAnnotationBands.Add(new AnnotationBand(key, $"M{ChartFormat.Pixel(left)},{plotTopText}h{ChartFormat.Pixel(size)}V{plotBottomText}H{ChartFormat.Pixel(left)}Z", annotation.Color));
-                AddAnnotationLabel(yAnnotationLabels, key, ChartFormat.Pixel(left + AnnotationLabelGap), ChartFormat.Pixel(plot.Top + AnnotationLabelBaseline), "start", Truncate(annotation.Label, size), annotation.Color, null);
+                AddAnnotationLabel(yAnnotationLabels, key, ChartFormat.Pixel(left + AnnotationLabelGap), ChartFormat.Pixel(view.Top + AnnotationLabelBaseline), "start", Truncate(annotation.Label, size), annotation.Color, null);
             }
             else
             {
                 var top = map.Map(0, to).Y;
                 yAnnotationBands.Add(new AnnotationBand(key, $"M{plotLeftText},{ChartFormat.Pixel(top)}H{plotRightText}v{ChartFormat.Pixel(size)}H{plotLeftText}Z", annotation.Color));
-                AddAnnotationLabel(yAnnotationLabels, key, ChartFormat.Pixel(plot.Left + AnnotationLabelGap), ChartFormat.Pixel(top + AnnotationLabelBaseline), "start", Truncate(annotation.Label, plot.Right - plot.Left), annotation.Color, null);
+                AddAnnotationLabel(yAnnotationLabels, key, ChartFormat.Pixel(view.Left + AnnotationLabelGap), ChartFormat.Pixel(top + AnnotationLabelBaseline), "start", Truncate(annotation.Label, view.Right - view.Left), annotation.Color, null);
             }
         }
     }

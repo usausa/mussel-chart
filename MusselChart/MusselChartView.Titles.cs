@@ -33,20 +33,20 @@ public sealed partial class MusselChartView
 
     private IReadOnlyList<string> TitleColors(ValueAxisState axis) => hasSecondaryAxis ? [.. axis.Visible.Select(static x => x.Color)] : NoTitleColors;
 
-    private void PlaceAxisTitles(in TitleAxes axes, bool horizontal, double plotLeft, double plotTop, double plotRight, double plotBottom, double rowSpace)
+    private void PlaceAxisTitles(in TitleAxes axes, bool horizontal, in LabelBox view, double rowSpace)
     {
         var both = IsRowTitle(axes.Left) && IsRowTitle(axes.Right);
         var rowWidth = Width - (PlotPadding * 2);
         var rowMax = both ? (rowWidth - LabelGap) / 2 : rowWidth;
         var rowY = (PlotPadding / 2) + (TitleHeight / 2);
-        var middle = (plotTop + plotBottom) / 2;
-        var height = plotBottom - plotTop;
+        var middle = (view.Top + view.Bottom) / 2;
+        var height = view.Bottom - view.Top;
         if (axes.Left is { } left)
         {
             var colors = horizontal ? NoTitleColors : TitleColors(primary);
             if (IsRotatedTitle(left))
             {
-                AddRotatedTitle(left.Title!, PlotPadding + (TitleHeight / 2), middle, -90, false, colors, height);
+                AddRotatedTitle(left.Title!, PlotPadding + (TitleHeight / 2), middle, -90, false, colors, height, horizontal ? ScrollAnchor.Middle : ScrollAnchor.Start);
             }
             else
             {
@@ -59,7 +59,7 @@ public sealed partial class MusselChartView
             var colors = TitleColors(secondary);
             if (IsRotatedTitle(right))
             {
-                AddRotatedTitle(right.Title!, Width - PlotPadding - (TitleHeight / 2), middle, 90, true, colors, height);
+                AddRotatedTitle(right.Title!, Width - PlotPadding - (TitleHeight / 2), middle, 90, true, colors, height, ScrollAnchor.End);
             }
             else
             {
@@ -69,12 +69,12 @@ public sealed partial class MusselChartView
 
         if (axes.Bottom is { } bottom)
         {
-            AddCenteredTitle(bottom.Title!, Height - (PlotPadding / 2) - (TitleHeight / 2), horizontal ? TitleColors(primary) : NoTitleColors, plotLeft, plotRight);
+            AddCenteredTitle(bottom.Title!, Height - (PlotPadding / 2) - (TitleHeight / 2), horizontal ? TitleColors(primary) : NoTitleColors, view, horizontal ? ScrollAnchor.End : ScrollAnchor.Middle);
         }
 
         if (axes.Top is { } top)
         {
-            AddCenteredTitle(top.Title!, rowSpace + (PlotPadding / 2) + (TitleHeight / 2), TitleColors(secondary), plotLeft, plotRight);
+            AddCenteredTitle(top.Title!, rowSpace + (PlotPadding / 2) + (TitleHeight / 2), TitleColors(secondary), view, ScrollAnchor.Start);
         }
     }
 
@@ -85,23 +85,24 @@ public sealed partial class MusselChartView
         if (end)
         {
             var textEnd = x - markers;
-            axisTitles.Add(new AxisTitleView(text, ChartFormat.Pixel(textEnd), ChartFormat.Pixel(y), "end", null, CreateTitleMarkers(colors, textEnd + TitleMarkerGap, y)));
+            axisTitles.Add(new AxisTitleView(text, ChartFormat.Pixel(textEnd), ChartFormat.Pixel(y), "end", null, CreateTitleMarkers(colors, textEnd + TitleMarkerGap, y), ScrollAnchor.End));
             return;
         }
 
-        axisTitles.Add(new AxisTitleView(text, ChartFormat.Pixel(x + markers), ChartFormat.Pixel(y), "start", null, CreateTitleMarkers(colors, x, y)));
+        axisTitles.Add(new AxisTitleView(text, ChartFormat.Pixel(x + markers), ChartFormat.Pixel(y), "start", null, CreateTitleMarkers(colors, x, y), ScrollAnchor.Start));
     }
 
-    private void AddCenteredTitle(string title, double y, IReadOnlyList<string> colors, double left, double right)
+    private void AddCenteredTitle(string title, double y, IReadOnlyList<string> colors, in LabelBox view, ScrollAnchor place)
     {
+        var (left, right) = (view.Left, view.Right);
         var markers = MarkersWidth(colors.Count);
         var text = ChartText.Truncate(title, TitleFontSize, Math.Max(right - left - markers, 0));
         var total = markers + ChartText.Measure(text, TitleFontSize);
         var start = Math.Max(left, Math.Min(((left + right) / 2) - (total / 2), right - total));
-        axisTitles.Add(new AxisTitleView(text, ChartFormat.Pixel(start + markers), ChartFormat.Pixel(y), "start", null, CreateTitleMarkers(colors, start, y)));
+        axisTitles.Add(new AxisTitleView(text, ChartFormat.Pixel(start + markers), ChartFormat.Pixel(y), "start", null, CreateTitleMarkers(colors, start, y), place));
     }
 
-    private void AddRotatedTitle(string title, double x, double y, double angle, bool textFirst, IReadOnlyList<string> colors, double length)
+    private void AddRotatedTitle(string title, double x, double y, double angle, bool textFirst, IReadOnlyList<string> colors, double length, ScrollAnchor place)
     {
         var markers = MarkersWidth(colors.Count);
         var text = ChartText.Truncate(title, TitleFontSize, Math.Max(length - markers, 0));
@@ -111,7 +112,7 @@ public sealed partial class MusselChartView
         var transform = String.Create(CultureInfo.InvariantCulture, $"translate({ChartFormat.Pixel(x)} {ChartFormat.Pixel(y)}) rotate({angle})");
         var textX = textFirst ? start : start + markers;
         var markerX = textFirst ? start + width + TitleMarkerGap : start;
-        axisTitles.Add(new AxisTitleView(text, ChartFormat.Pixel(textX), "0", "start", transform, CreateTitleMarkers(colors, markerX, 0)));
+        axisTitles.Add(new AxisTitleView(text, ChartFormat.Pixel(textX), "0", "start", transform, CreateTitleMarkers(colors, markerX, 0), place));
     }
 
     private static List<AxisTitleMarker> CreateTitleMarkers(IReadOnlyList<string> colors, double x, double y)

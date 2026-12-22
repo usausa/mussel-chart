@@ -20,7 +20,8 @@ Axes and series are written as child components, and every component passes othe
 | `TooltipVisible` | `bool` | `true` | `false` keeps only the crosshair and the points |
 | `TrackingGroup`, `TrackingGroupMode` | `string?`, `ChartTrackingGroupMode` | `null`, `Crosshair` | Charts of the same group follow the chart under the pointer; `Tooltip` also shows their tooltips |
 | `SelectionMode`, `SelectedItem`, `SelectedSeries` | `ChartSelectionMode`, `object?`, `ChartSeries?` | `None`, `null`, `null` | `Item` selects the item under a tap or a click, and `Category` the X under it; bind `SelectedItem` and `SelectedSeries` with `SelectedItemChanged` and `SelectedSeriesChanged`. See Selection |
-| `TimeRangeSelected` | `EventCallback<ChartTimeRange>` | | Reports the times of a drag across the plot of a time X axis. See Time ranges |
+| `TimeRangeSelected` | `EventCallback<ChartTimeRange>` | | Reports the range of a drag across the plot or along the labels of a time X axis, and of a double click in the plot. See Time ranges |
+| `ValueZoomEnabled` | `bool` | `false` | `true` zooms the value axes with a Shift drag across the plot. See Value zoom |
 | `Downsampling` | `ChartDownsampling` | `Auto` | `Auto` draws lines and areas of many points from the first, the lowest, the highest and the last point of each step narrower than a pixel; `None` draws every point. See Downsampling |
 | `Thresholds`, `ThresholdsMode` | `IReadOnlyList<ChartThreshold>?`, `ChartThresholdsMode` | `null`, `None` | Threshold `Lines` and `Bands` on the value axis of the `YAxis` of each threshold, in the `Color` of each threshold, the color of its `Level`, or `--mussel-secondary-text` without either; a band reaches the next threshold of the same axis, and `Secondary` without a second axis takes the value axis. Other views do not use `YAxis` |
 | `Annotations` | `IReadOnlyList<ChartAnnotation>?` | `null` | `ChartReferenceLine` and `ChartReferenceBand` items: lines and ranges of averages, targets and events, with their `Label` in the plot. See Annotations |
@@ -36,7 +37,7 @@ The pie, radial bar, radar, heatmap and state timeline views do the same.
 |---|---|
 | All | `IsVisible`, `Title`, `TitleOrientation`, `LabelsVisible`, `LabelFormat`, `MaxLabelCount`, `GridLinesVisible` |
 | `DateTimeAxis` | The X axis of `X`: `WindowSize`, `Minimum`, `Maximum`, `LabelFormatter`; `WindowSize` is the time up to `Maximum` or the last point, without `Minimum`; `Minimum` and `Maximum` stay as set, so a bar or a bubble at them is cut in half, while an end taken from the points, the end of a window included, leaves half the spacing of bars and the radius of the largest bubble beyond them; a `Maximum` that is not after `Minimum` fixes neither end, and an end that the points are beyond is kept with the other end a second away, within the range of `DateTime` |
-| `CategoryAxis` | The X axis of `Category`: `LabelPlacement` (`BetweenTicks` or `OnTicks`), `LabelMaxLength`, `LabelFormatter` |
+| `CategoryAxis` | The X axis of `Category`: `LabelPlacement` (`BetweenTicks` or `OnTicks`), `LabelMaxLength`, `LabelFormatter`, `CategoryWidth` and `InitialScrollPosition`. See Category scrolling |
 | `NumericXAxis` | The X axis of `XValue`: `Minimum`, `Maximum`, `SoftMinimum`, `SoftMaximum`, `NiceRange` and `LabelFormatter`, as on `NumericAxis` |
 | `NumericAxis` | The value axis: `Minimum`, `Maximum`, `SoftMinimum`, `SoftMaximum`, `IncludeZero`, `NiceRange`, `LabelFormatter`, `ScaleDistribution` (`Linear` or `Log`) and `LogBase` (10); `IncludeZero` unset includes 0 while a bar or an area series of the axis is visible, and with 0 included, values that are all 0 take 0 to 1; a value that is not finite is not used, a `Minimum` that is not below `Maximum` fixes neither end, and an end that the values are beyond is kept with the other end 1 away, or a tenth of the end away when 1 is below its precision |
 | `SecondaryNumericAxis` | The second value axis, for series with `YAxis` set to `Secondary`, on the right, or at the top of a horizontal chart; such a series creates it without this component. The parameters of `NumericAxis` and `TickAlignment`: `AlignToPrimary` puts the ticks at the heights of the ticks of the value axis, widening an automatic range to as many nice steps (1, 2, 2.5 or 5 times a power of ten), splitting a fixed `Minimum` and `Maximum` into them and stepping from a single fixed end, without `MaxLabelCount`; `Independent` takes ticks of its own with 4-pixel marks at the edge of the plot. `GridLinesVisible` unset leaves the grid lines to the value axis |
@@ -120,9 +121,41 @@ A tap or a click of the primary button selects, while a press that moves 5 pixel
 
 ### Time ranges
 
-With `TimeRangeSelected` set on a chart with a time X axis, dragging across the plot with the primary button of a mouse or a pen reports the times under the ends of the drag as a `ChartTimeRange`, whose `Start` and `End` are in UTC (`DateTimeKind.Utc`) and not rounded. The chart does not zoom by itself, so set `Minimum` and `Maximum` of the `DateTimeAxis` from the range.  
-A drag starts inside the plot and goes on outside it, with the band cut to the plot; a press that moves less than 5 pixels is a tap, and a range narrower than 5 pixels is not reported. The band spans the plot across the time axis in `--mussel-primary-text` at 20% with a 1-pixel line of `--mussel-secondary-text` inside, the pointer is `zoom-in` while dragging, and the tooltip and the crosshair keep following the pointer. Escape cancels the drag and goes no further. Touch does not drag, other charts of a `TrackingGroup` show no band, and the text of the chart cannot be selected.  
+With `TimeRangeSelected` set on a chart with a time X axis, a drag or a double click with the primary button of a mouse or a pen reports a `ChartTimeRange`, whose `Start` and `End` are in UTC (`DateTimeKind.Utc`) and not rounded. The chart does not change its time range by itself, so set `Minimum` and `Maximum` of the `DateTimeAxis` from the range.  
+
+| Action | Rule |
+|---|---|
+| Drag across the plot | Reports the times under the ends of the drag, which starts inside the plot and goes on outside it, with the band cut to the plot. A press that moves less than 5 pixels is a tap, and a range narrower than 5 pixels is not reported. The band spans the plot across the time axis in `--mussel-primary-text` at 20% with a 1-pixel line of `--mussel-secondary-text` inside, the pointer is `zoom-in` while dragging, and the tooltip and the crosshair keep following the pointer |
+| Drag along the axis | Reports the range in view moved by the drag, with the same length, up to the first and the last time of a `DateTime`. The drag starts from the plot to the edge of the chart, on the labels or the title of the axis, where the pointer is `grab`; an axis without labels is not dragged. What follows the time moves with the pointer from the first pixel, and a drag of less than 5 pixels moves back and is not reported. After the release the chart stays moved until it gets another `Minimum`, `Maximum` or `WindowSize`, the callback ends, or the chart is pressed. The tooltip is hidden while the chart is moved |
+| Double click in the plot | Reports the range in view widened to twice its length around its center, up to the first and the last time of a `DateTime`. While the value axes are zoomed, it ends that zoom instead. With `SelectionMode`, its two clicks select as well |
+
+Escape cancels a drag and goes no further. Touch neither drags nor double-clicks, other charts of a `TrackingGroup` neither show the band nor move, and the text of the chart cannot be selected.  
 `MusselStateTimelineView` takes `TimeRangeSelected` in the same way, along its time range.  
+
+### Value zoom
+
+With `ValueZoomEnabled`, a Shift drag across the plot along the value axis zooms the value axes to the values under the ends of the drag, on an X axis of any kind.  
+
+| Item | Rule |
+|---|---|
+| Drag | Shift is held when the primary button of a mouse or a pen is pressed inside the plot, also on a chart with `TimeRangeSelected`. The drag goes on outside the plot, with the band cut to the plot. A press that moves less than 5 pixels is a tap, and a range narrower than 5 pixels does not zoom. The band spans the plot across the value axis in the look of a time range, and Escape cancels the drag |
+| Range | Both value axes take the same part of their height, and `NiceRange` does not widen it. Thresholds and annotations follow their axis. A zoomed chart zooms further in the same way, until the values of the ends cannot be told apart |
+| End | A double click in the plot, turning `ValueZoomEnabled` off, another `StackMode`, and another `Minimum`, `Maximum`, `SoftMinimum`, `SoftMaximum`, `IncludeZero`, `NiceRange` or `ScaleDistribution` of a value axis show the whole range again. New data keeps the zoom |
+
+Touch does not drag, other charts of a `TrackingGroup` do not zoom, and the text of the chart cannot be selected.  
+
+### Category scrolling
+
+With `CategoryWidth` on the `CategoryAxis`, each category takes at least that many pixels, and a chart without room for all of them scrolls along its X axis. A chart with room for all is drawn as without `CategoryWidth`, and a `CategoryWidth` that is not a finite number above 0 is not used.  
+
+| Item | Rule |
+|---|---|
+| Parts | The plot and the labels of the categories scroll. The value axes, the titles, the legend, and the labels of thresholds and of `Y` annotations stay in view |
+| Scroll bar | The scroll bar takes 12 pixels of `Height` between the labels and the title of the X axis. A horizontal chart scrolls down within `Height`, with the scroll bar at its right edge |
+| Scrolling | Only the user scrolls: with the scroll bar, Shift and the wheel, a touchpad or a finger, and on a horizontal chart with the wheel alone. New categories, another `SelectedItem` and the pointer in another chart of a `TrackingGroup` do not scroll |
+| First position | `InitialScrollPosition` is `Start` (default) or `End`, and applies once, when the chart first has something to scroll. After that the position is kept, so a chart at its end does not follow new categories |
+| Crosshair and tooltip | They show the categories in view: beside the plot, the category at the edge of the view is taken, and after a scroll the one under the pointer is taken again. Other charts of a `TrackingGroup` show a category while its center is in view |
+| Touch | A swipe along the X axis scrolls, and hides the crosshair and the tooltip |
 
 ### Downsampling
 
@@ -253,7 +286,7 @@ Each item is the start of a state, which lasts until the next start in its row.
 | `ValueFormat`, `ValueFormatter`, `Culture`, `TimeZone` | | | Format of numeric states and the zone of the times; as in the main chart, the times use `/` and `:`, the order of the day and the month follows the culture, and the tooltip adds the date when the view or the band crosses midnight, and the year when the view crosses a year |
 | `LegendVisible`, `LegendPosition` | `bool?`, `ChartLegendPosition` | `null`, `Bottom` | The states or the threshold steps; `null` shows them |
 | `TrackballMode`, `TooltipVisible`, `EmptyText` | | `Hover`, `true`, `null` | The tooltip shows the start and the end, the state and the duration (`2h 30m`); an end beyond the range is shown as the end of the range, and the duration stops there |
-| `TimeRangeSelected` | `EventCallback<ChartTimeRange>` | | Reports the times of a drag across the plot, as in `MusselChartView` |
+| `TimeRangeSelected` | `EventCallback<ChartTimeRange>` | | Reports the range of a drag across the plot or along the time labels, and of a double click in the plot, as in `MusselChartView` |
 
 Numbers without thresholds take a green to yellow to red scale between the smallest and the largest number of their row and have no legend, and text without a mapping is green, or with thresholds in the color of the lowest step. Thresholds without a step at `-∞` get one below their first step, named like `< 60`; it and the steps with neither `Color` nor `Level` are gray (`#B5B3AA`). A lone step at `-∞` without `Label` has no name: its bands carry no text, the legend leaves it out, and the tooltip leaves the state empty.  
 
@@ -265,10 +298,15 @@ A KPI tile that fills the height of its container.
 |---|---|
 | `Title`, `Value`, `Unit` | Title, value and unit; `NaN` and infinities show `EmptyText` (`-` when it is not set) without the unit |
 | `ValueFormat`, `ValueFormatter`, `Culture` | Format of the value; the default is the compact number |
+| `PreviousValue`, `Delta`, `DeltaMode` | The change from `PreviousValue`, with a triangle: a `Percent` of the size of `PreviousValue` (default) or an `Absolute` difference. `Delta` gives the change itself (`0.05` is 5 %) and comes first. There is no delta when either value is empty or not finite, or for a `Percent` of 0 |
+| `DeltaFormat`, `DeltaCaption`, `IncreaseIsGood` | Format of the delta (by default its sign with `P1`, or with the compact number for `Absolute`), the text after it, such as `vs last month`, and whether an increase is good (`true`). A good change is in `--mussel-good` and a bad one in `--mussel-critical`; one that the default format rounds to 0 is in the secondary text color without a triangle. A `Gradient` tile writes the delta in the color of its text |
+| `DeltaPlacement` | `Bottom` (default) puts the delta below the value, on the left, or on the right in `Horizontal`; `Right` puts it at the right end of the row of the value, and a `Horizontal` tile puts the value halfway between its title and the delta, or at the left without a title; `Auto` takes `Bottom` in the vertical layout and `Right` in the horizontal one, as Grafana does |
 | `TrendValues`, `TrendPlacement` | Trend line at the `Bottom`, in the `Background` or `None`; values that are not finite are skipped and the line joins the others |
 | `Thresholds` | State by value; an empty value and a value below the first threshold take the color of the tile without thresholds, `Fill` or the first color of `Palette` |
 | `ColorMode`, `FillMode`, `Fill`, `Palette` | `None`, `Value`, `Indicator` or `Background`, solid or gradient |
 | `LayoutMode` | `Vertical` (default) stacks the title and the value; `Horizontal` puts the value and the unit at the top right; `Auto` takes `Horizontal` while the tile is at least 2.5 times as wide as it is high, as the wide layout of Grafana. An `Auto` tile takes its width and height from its container and not from its content (a CSS size container): without a height it keeps the minimum of 86 pixels, and where nothing stretches its width, as in a flex row or an inline block, it is 0 pixels wide without `flex: 1` or a width. The default stays `Vertical`, while ClamChart defaults to `Auto` |
+
+What does not fit whole is left out. In height, the trend at the `Bottom` goes first and then the delta; a `Vertical` or `Horizontal` tile without a height grows with its content instead. In width, the row of a delta at the `Right` loses `DeltaCaption`, then the delta and then `Unit`, and a `DeltaCaption` below the value is cut with `…` before it is left out.  
 
 ## ✨ MusselSparklineView
 
@@ -309,7 +347,7 @@ Series of one chart that share a buffer read the same items, and items pushed wh
 
 Every view has `ExportSvgAsync(options, cancellationToken)` and `ExportImageAsync(options, cancellationToken)`, which return a `ChartExportResult`: `Content` (a `Stream` at its start that the app disposes, or `null` when nothing was exported) and `Error` (`ChartExportError.TooLarge` for an image larger than the canvas of the browser allows). A view that takes no space on the page, such as one inside `display: none`, returns neither.  
 Before the browser has measured the width of the view (for `MusselStatView`, `MusselSparklineView` and `MusselBarGaugeView`, before their first interactive render) and after the view is disposed, both throw `InvalidOperationException`. An export still running when the view is disposed returns a result without `Content` and `Error`.  
-The view is exported as it is shown, with the selection and the series hidden from the legend. Tooltips, the crosshair and the other marks of the pointer, and the band of a range drag are left out, the live point is drawn without its pulse, and animations, such as the length of bar gauges, are drawn at their end.  
+The view is exported as it is shown, with the selection and the series hidden from the legend, and a chart that scrolls with all of its categories. Tooltips, the crosshair and the other marks of the pointer, and the band of a range drag are left out, the live point is drawn without its pulse, and animations, such as the length of bar gauges, are drawn at their end.  
 The image has the size of the view on the page, widened by the text and marks that stick out of the view by more than a pixel, as they show on the page. For an image of a fixed size, export a view with the same settings in a container of that size.  
 Classes, styles and `data-*` attributes are not exported: colors, lines and text formats are written as attributes, positions in pixels, the gradients of rings as thin arcs, and the HTML of legends, tiles and bar gauges as SVG text and shapes, so the SVG looks the same without the CSS and in apps such as Word. The language of the page goes in `xml:lang`, so a generic font such as `sans-serif` is the one of the page.  
 
@@ -329,11 +367,11 @@ These are shared with the other Mussel libraries. Their light defaults follow th
 
 | Variable | Use |
 |---|---|
-| `--mussel-primary-text`, `--mussel-secondary-text`, `--mussel-muted-text` | Text, axis labels, empty text and annotations without a color |
+| `--mussel-primary-text`, `--mussel-secondary-text`, `--mussel-muted-text` | Text, axis labels, empty text, annotations without a color and the scroll bar of a chart |
 | `--mussel-grid-line`, `--mussel-track` | Grid lines, legend lines, the tracks of gauges and rings, and empty cells of heatmaps |
 | `--mussel-unlit` | Cells of segmented rings that are not lit |
 | `--mussel-tooltip-background`, `--mussel-tooltip-border`, `--mussel-tooltip-text` | Tooltip |
-| `--mussel-good`, `--mussel-warning`, `--mussel-serious`, `--mussel-critical` | Threshold lines and bands, and the losses of sparklines |
+| `--mussel-good`, `--mussel-warning`, `--mussel-serious`, `--mussel-critical` | Threshold lines and bands, the losses of sparklines and the deltas of tiles |
 | `--mussel-font-family` | Font family |
 
 The level colors of `MusselRadialBarView`, `MusselBarGaugeView`, `MusselStatView` and `MusselStateTimelineView` stay the dark values in both themes and do not follow these variables. Series, slices and rings beyond the palette, and every view with an empty palette, are gray (`#B5B3AA`). Shades and gradients of a color, and the text on it, are worked out from hex colors (`#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`); shades keep the alpha of the color. The text drawn on a color, that is the inside labels of `MusselPieChartView`, the data labels inside bars of `MusselChartView`, the text on the bands of `MusselStateTimelineView` and the text of a `Gradient` tile of `MusselStatView`, is white or dark by the lightness of the color, which does not count its transparency, so for translucent colors set `fill` on `.mussel-pie-label`, `.mussel-data-label` or `.mussel-timeline-text` in a global stylesheet. The text of a `Gradient` tile cannot be changed from an app, so give such a tile an opaque `Fill`. The colors of `MusselStatView` and `MusselRadialBarView`, and the marks of tooltips, are CSS colors of up to 64 characters; a color that is empty, longer, with `url(`, or with characters other than ASCII letters and digits, space and `# ( ) , . % - /` is not used: the tile and the rings take the color they would take without it, down to gray, and a tooltip shows no mark.  

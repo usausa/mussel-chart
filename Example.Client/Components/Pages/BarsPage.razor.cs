@@ -22,6 +22,30 @@ public sealed partial class BarsPage
         new("Yokohama Minato Mirai", 2240)
     ];
 
+    private static readonly RankItem[] Countries =
+    [
+        new("United States", 42600),
+        new("Japan", 38100),
+        new("Germany", 27400),
+        new("United Kingdom", 24100),
+        new("France", 21800),
+        new("India", 19500),
+        new("Canada", 17200),
+        new("Brazil", 15900),
+        new("Australia", 13300),
+        new("South Korea", 12700),
+        new("Netherlands", 10400),
+        new("Spain", 9800),
+        new("Italy", 9100),
+        new("Singapore", 7600),
+        new("Sweden", 6900),
+        new("Poland", 6200),
+        new("Mexico", 5400),
+        new("Switzerland", 4700),
+        new("Norway", 3500),
+        new("Finland", 2800)
+    ];
+
     private static readonly MonthlyTemperature[] Temperatures =
     [
         new("Jan", 1.2, 9.8, 5.2),
@@ -36,6 +60,8 @@ public sealed partial class BarsPage
 
     private static readonly FlowPoint[] Flows = CreateFlows();
 
+    private static readonly DailyOrders[] Orders = CreateOrders();
+
     private static FlowPoint[] CreateFlows() =>
         Enumerable.Range(0, 12)
             .Select(static i => new FlowPoint(
@@ -45,6 +71,14 @@ public sealed partial class BarsPage
                 -Math.Round(40 + (20 * Math.Sin((i * 0.6) + 1)))))
             .ToArray();
 
+    private static DailyOrders[] CreateOrders() =>
+        Enumerable.Range(0, 61)
+            .Select(static i => new DailyOrders(
+                new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Unspecified).AddDays(i).ToString("MMM d", CultureInfo.InvariantCulture),
+                Math.Round(180 + (60 * Math.Sin(i * 0.9)) + (i * 1.5)),
+                Math.Round(90 + (35 * Math.Cos(i * 0.7)) + (i * 2.1))))
+            .ToArray();
+
     private sealed record MonthlySales(string Month, double Store, double Online, double Wholesale, double Target);
 
     private sealed record RankItem(string Name, double Value);
@@ -52,4 +86,6 @@ public sealed partial class BarsPage
     private sealed record MonthlyTemperature(string Month, double Low, double High, double Mean);
 
     private sealed record FlowPoint(DateTime Time, double In, double Other, double Out);
+
+    private sealed record DailyOrders(string Day, double Web, double App);
 }

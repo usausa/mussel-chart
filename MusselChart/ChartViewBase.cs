@@ -31,6 +31,10 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
 
     private double viewBoxHeight;
 
+    private (DateTime? Minimum, DateTime? Maximum, TimeSpan? WindowSize) givenRange;
+
+    private int rangeVersion;
+
     private bool collecting;
 
     protected ChartViewBase()
@@ -67,6 +71,8 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
     internal virtual bool Selectable => false;
 
     internal virtual bool RangeSelectable => false;
+
+    internal string? RangeText => RangeSelectable ? rangeVersion.ToString(CultureInfo.InvariantCulture) : null;
 
     internal bool Measured { get; private set; }
 
@@ -151,11 +157,39 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
 
     internal virtual Task OnRangeAsync(double start, double end) => Task.CompletedTask;
 
+    internal virtual Task OnPanAsync(double shift) => Task.CompletedTask;
+
+    internal virtual Task OnValueZoomAsync(double start, double end) => Task.CompletedTask;
+
+    internal virtual Task OnDoubleTapAsync() => Task.CompletedTask;
+
     private protected static Task ReportTimeRangeAsync(EventCallback<ChartTimeRange> callback, long start, long end)
     {
         var low = Math.Clamp(start, 0, DateTime.MaxValue.Ticks);
         var high = Math.Clamp(end, 0, DateTime.MaxValue.Ticks);
         return high > low ? callback.InvokeAsync(new ChartTimeRange(new DateTime(low, DateTimeKind.Utc), new DateTime(high, DateTimeKind.Utc))) : Task.CompletedTask;
+    }
+
+    private protected static Task ReportPannedRangeAsync(EventCallback<ChartTimeRange> callback, long start, long end, double ticks)
+    {
+        var shift = Math.Max(Math.Min((long)Math.Round(ticks), Math.Max(start, 0)), Math.Min(end - DateTime.MaxValue.Ticks, 0));
+        return shift == 0 ? Task.CompletedTask : ReportTimeRangeAsync(callback, start - shift, end - shift);
+    }
+
+    private protected static Task ReportWidenedRangeAsync(EventCallback<ChartTimeRange> callback, long start, long end)
+    {
+        var margin = Math.Max((end - start) / 2, 1);
+        return (start <= 0) && (end >= DateTime.MaxValue.Ticks) ? Task.CompletedTask : ReportTimeRangeAsync(callback, start - margin, end + margin);
+    }
+
+    private protected void TrackRange(DateTime? minimum, DateTime? maximum, TimeSpan? windowSize)
+    {
+        var range = (minimum, maximum, windowSize);
+        if (range != givenRange)
+        {
+            givenRange = range;
+            rangeVersion++;
+        }
     }
 
     internal async Task ReportAsync(Task task)

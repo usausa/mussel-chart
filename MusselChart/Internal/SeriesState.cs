@@ -1273,7 +1273,7 @@ internal readonly record struct SelectionMarkView(SelectionMarkKey Key, string X
 
 internal readonly record struct AxisLabel(string Position, string Text);
 
-internal sealed record AxisTitleView(string Text, string X, string Y, string Anchor, string? Transform, IReadOnlyList<AxisTitleMarker> Markers);
+internal sealed record AxisTitleView(string Text, string X, string Y, string Anchor, string? Transform, IReadOnlyList<AxisTitleMarker> Markers, ScrollAnchor Place);
 
 internal readonly record struct AxisTitleMarker(string Cx, string Cy, string Color);
 

@@ -6,15 +6,15 @@
 
 <MudText Typo="Typo.subtitle2" HtmlTag="h2" Class="mt-2 mb-1">MusselStatView</MudText>
 <div class="tiles">
-    <MusselStatView Title="Requests" Value="12840" TrendValues="Trend" TrendPlacement="ChartTrendPlacement.Bottom" />
-    <MusselStatView Title="Errors" Value="3.2" Unit="%" ValueFormat="N1" TrendValues="Trend" ColorMode="ChartStatColorMode.Value" Thresholds="ErrorThresholds" TrendPlacement="ChartTrendPlacement.Bottom" />
-    <MusselStatView Title="Latency" Value="182" Unit=" ms" ValueFormat="N0" ColorMode="ChartStatColorMode.Indicator" Thresholds="LatencyThresholds" TrendPlacement="ChartTrendPlacement.None" />
+    <MusselStatView Title="Requests" Value="12840" PreviousValue="11200" DeltaCaption="vs yesterday" TrendValues="Trend" TrendPlacement="ChartTrendPlacement.Bottom" />
+    <MusselStatView Title="Errors" Value="3.2" Unit="%" ValueFormat="N1" PreviousValue="2.6" DeltaMode="ChartDeltaMode.Absolute" DeltaFormat="{0:+0.0;-0.0} pt" IncreaseIsGood="false" TrendValues="Trend" ColorMode="ChartStatColorMode.Value" Thresholds="ErrorThresholds" TrendPlacement="ChartTrendPlacement.Bottom" />
+    <MusselStatView Title="Latency" Value="182" Unit=" ms" ValueFormat="N0" Delta="-0.082" IncreaseIsGood="false" ColorMode="ChartStatColorMode.Indicator" Thresholds="LatencyThresholds" TrendPlacement="ChartTrendPlacement.None" />
     <MusselStatView Title="Users" Value="1420" ColorMode="ChartStatColorMode.Background" Fill="#5794F2" TrendValues="Trend" TrendPlacement="ChartTrendPlacement.Background" />
     <MusselStatView Title="Load" Value="68.4" Unit="%" ValueFormat="N1" ColorMode="ChartStatColorMode.Background" FillMode="ChartFillMode.Gradient" Fill="#FF9830" TrendValues="Trend" TrendPlacement="ChartTrendPlacement.Background" />
     <MusselStatView Title="Offline" Value="Double.NaN" EmptyText="No data" />
 </div>
 <div class="tile-wide">
-    <MusselStatView Title="Throughput" Value="842" Unit=" req/s" ValueFormat="N0" LayoutMode="ChartStatLayoutMode.Auto" TrendValues="Trend" TrendPlacement="ChartTrendPlacement.Background" />
+    <MusselStatView Title="Throughput" Value="842" Unit=" req/s" ValueFormat="N0" PreviousValue="790" DeltaCaption="vs yesterday" DeltaPlacement="ChartDeltaPlacement.Auto" LayoutMode="ChartStatLayoutMode.Auto" TrendValues="Trend" TrendPlacement="ChartTrendPlacement.Background" />
 </div>
 
 <MudText Typo="Typo.subtitle2" HtmlTag="h2" Class="mt-2 mb-1">MusselSparklineView</MudText>

@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Example\Example.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\MusselChart\MusselChart.csproj" />
   </ItemGroup>
 
 </Project>

@@ -93,7 +93,7 @@ The `Example` project shows a monitoring dashboard, a page for each kind of char
 | Theme | CSS variables shared with the Mussel family (`--mussel-primary-text`, `--mussel-grid-line` and more), and the dark `mussel-dark` |
 | Colors | `Palette` (`ChartPalettes`: default, Grafana, Material and shades) or `Color` of a series |
 | Thresholds | Lines and bands on either value axis of charts, the state of tiles, the colors of gauges and rings, and the steps of state timelines |
-| Tiles and gauges | `ColorMode` and `LayoutMode` of a KPI tile, with `Auto` choosing the layout from its shape, basic and segmented gauges and rings, basic bars that move to a new length over a second, gradients, threshold markers and glow of rings |
+| Tiles and gauges | `ColorMode`, `LayoutMode` and `DeltaPlacement` of a KPI tile, with `Auto` choosing the layout and the place of the delta from its shape, basic and segmented gauges and rings, basic bars that move to a new length over a second, gradients, threshold markers and glow of rings |
 | Pies | `InnerRadius`, `StartAngle` and `SweepAngle` for half donuts, `MaxSlices` with a merged slice, labels inside or outside with leader lines, and the center value |
 | Heatmaps | A matrix or a calendar, the Grafana Oranges scale or a `ColorScale` of your own, `CellGap` and a color scale |
 
@@ -101,14 +101,14 @@ The `Example` project shows a monitoring dashboard, a page for each kind of char
 
 | Category | Detail |
 |---|---|
-| **Charts** | Line and area series with straight, smooth or stepped lines and point markers, reference lines and bands on both axes, bar, range bar, scatter and bubble series mixed in one chart, grouped, stacked and 100% stacked bars, horizontal bars, stacked areas, pie, donut and half donut, radar with polygon or circle grids, matrix and calendar heatmaps, state timelines, KPI tiles, line, area, bar and win-loss sparklines, horizontal and vertical bar gauges and radial bars |
-| **Axes** | A date and time axis with a sliding window, category and numeric X axes, a value axis with fixed and soft ranges, linear or logarithmic of base 10 or 2, a second value axis with ticks aligned to the first or of its own, label thinning, and titles, straight or turned |
+| **Charts** | Line and area series with straight, smooth or stepped lines and point markers, reference lines and bands on both axes, bar, range bar, scatter and bubble series mixed in one chart, grouped, stacked and 100% stacked bars, horizontal bars, stacked areas, pie, donut and half donut, radar with polygon or circle grids, matrix and calendar heatmaps, state timelines, KPI tiles with the change from a previous value, line, area, bar and win-loss sparklines, horizontal and vertical bar gauges and radial bars |
+| **Axes** | A date and time axis with a sliding window, category and numeric X axes, categories of a minimum width that scroll when they do not fit, a value axis with fixed and soft ranges, linear or logarithmic of base 10 or 2, a second value axis with ticks aligned to the first or of its own, label thinning, and titles, straight or turned |
 | **Data** | Typed delegates, `ChartEntry` items, `ChartRingBuffer<T>` and `ObservableCollection<T>` read incrementally on a time axis, items that raise `PropertyChanged`, arrays read again by `RefreshAsync()`, gaps for missing values, and lines and areas of many points drawn from the first, the lowest, the highest and the last point of each pixel, only in view |
-| **Interaction** | A crosshair and a tooltip on hover or touch, shared by `TrackingGroup`, tooltips of slices, rings, cells, radar axes and state bands, legend toggles of series and slices, selection of an item or an X with a tap or a click, and the time range of a drag across a chart or a state timeline |
+| **Interaction** | A crosshair and a tooltip on hover or touch, shared by `TrackingGroup`, tooltips of slices, rings, cells, radar axes and state bands, legend toggles of series and slices, selection of an item or an X with a tap or a click, the time range of a drag across a chart or a state timeline, moved by a drag of its time axis and doubled by a double click, and a zoom of the value axes by a Shift drag |
 | **Legend** | A list with the series of the second value axis on the right, or a table with last, minimum, maximum and mean that sorts by a header, and values and sides of the legend of other views |
 | **Data labels** | Values of the last point, the largest and the smallest, or every point of bars, range bars, lines and areas, left out where they would overlap |
 | **Screen readers** | A sentence for each chart with the title, the number of points and the largest and smallest values of each series, in Japanese or English |
-| **Export** | SVG, PNG and JPEG of every view as it is shown, with or without the legend, as SVG that looks the same in apps such as Word |
+| **Export** | SVG, PNG and JPEG of every view as it is shown, a chart that scrolls with all of its categories, with or without the legend, as SVG that looks the same in apps such as Word |
 | **Hosting** | Interactive Server, WebAssembly (also trimmed) and Auto |
 
 ## 📖 API

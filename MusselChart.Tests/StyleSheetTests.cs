@@ -77,8 +77,14 @@ public sealed partial class StyleSheetTests
         Assert.Equal("container-type: size;", rules[".mussel-stat-frame"]);
         Assert.True(wide.Success);
         var auto = Rule().Matches(wide.Groups["body"].Value).ToDictionary(static x => x.Groups["selector"].Value.Trim(), static x => Spaces().Replace(x.Groups["body"].Value.Trim(), " "), StringComparer.Ordinal);
-        Assert.Equal(Spaces().Replace(rules[".mussel-stat-horizontal .mussel-stat-header"], " "), auto[".mussel-stat-auto .mussel-stat-header"]);
-        Assert.Equal(Spaces().Replace(rules[".mussel-stat-horizontal .mussel-stat-value"], " "), auto[".mussel-stat-auto .mussel-stat-value"]);
+        Assert.True(auto.Remove(".mussel-stat-auto .mussel-stat-tall", out var tall));
+        Assert.Equal("display: none;", tall);
+        Assert.Equal("display: none;", rules[".mussel-stat-wide"]);
+        var horizontal = rules
+            .Where(static x => x.Key.StartsWith(".mussel-stat-horizontal ", StringComparison.Ordinal))
+            .ToDictionary(static x => x.Key.Replace(".mussel-stat-horizontal ", ".mussel-stat-auto ", StringComparison.Ordinal), static x => Spaces().Replace(x.Value, " "), StringComparer.Ordinal);
+        Assert.Contains(".mussel-stat-auto .mussel-stat-header", horizontal.Keys);
+        Assert.Equal(horizontal, auto);
     }
 
     [Fact]

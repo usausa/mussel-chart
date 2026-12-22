@@ -44,22 +44,65 @@
 
 @code {
     private RenderFragment ContentFragment => @<div class="mussel-stat-content">
-        <div class="mussel-stat-header">
-            <div class="mussel-stat-title">@Title</div>
-            <div class="mussel-stat-value" style="@valueStyle">
-                @valueText
-                @if (Double.IsFinite(Value))
+        @if (!deltaBeside || deltaBelow)
+        {
+            <div class="@(deltaBeside ? "mussel-stat-header mussel-stat-tall" : "mussel-stat-header")">
+                <div class="mussel-stat-title">@Title</div>
+                @ValueFragment
+            </div>
+        }
+        @if (deltaBeside)
+        {
+            <div class="@(deltaBelow ? "mussel-stat-header mussel-stat-beside mussel-stat-wide" : "mussel-stat-header mussel-stat-beside")">
+                @if (!String.IsNullOrEmpty(Title))
                 {
-                    <span class="mussel-stat-unit">@Unit</span>
+                    <div class="mussel-stat-title">@Title</div>
+                }
+                <div class="mussel-stat-row">
+                    @ValueFragment
+                    @DeltaFragment
+                </div>
+            </div>
+        }
+        @if (deltaBelow || trendBelow)
+        {
+            <div class="mussel-stat-rest">
+                @if (deltaBelow)
+                {
+                    <div class="@(deltaBeside ? "mussel-stat-below mussel-stat-tall" : "mussel-stat-below")">
+                        @DeltaFragment
+                    </div>
+                }
+                @if (trendBelow)
+                {
+                    <svg class="mussel-stat-trend" width="100%" height="24" viewBox="@trend.ViewBox(false)" preserveAspectRatio="none">
+                        <polygon points="@trend.Area" fill="@trendFill" fill-opacity="@trendFillOpacity" />
+                        <polyline class="mussel-stat-trend-line" points="@trend.Line" stroke="@trendStroke" />
+                    </svg>
                 }
             </div>
-        </div>
-        @if ((trend.Count > 1) && (TrendPlacement == ChartTrendPlacement.Bottom))
-        {
-            <svg class="mussel-stat-trend" width="100%" height="24" viewBox="@trend.ViewBox(false)" preserveAspectRatio="none">
-                <polygon points="@trend.Area" fill="@trendFill" fill-opacity="@trendFillOpacity" />
-                <polyline class="mussel-stat-trend-line" points="@trend.Line" stroke="@trendStroke" />
-            </svg>
         }
     </div>;
+
+    private RenderFragment ValueFragment => @<div class="mussel-stat-value" style="@valueStyle">
+        <span class="mussel-stat-number">@valueText</span>
+        @if (Double.IsFinite(Value) && !String.IsNullOrEmpty(Unit))
+        {
+            <span class="mussel-stat-unit">@Unit</span>
+        }
+    </div>;
+
+    private RenderFragment DeltaFragment => @<text>
+        <span class="@changeClass">
+            @if (change.Direction != 0)
+            {
+                <svg class="mussel-stat-arrow" width="7.2" height="5.76" viewBox="0 0 10 8"><path d="@(change.Direction > 0 ? "M5 0L10 8H0Z" : "M0 0H10L5 8Z")" /></svg>
+            }
+            @change.Text
+        </span>
+        @if (!String.IsNullOrEmpty(DeltaCaption))
+        {
+            <span class="mussel-stat-caption">@DeltaCaption</span>
+        }
+    </text>;
 }

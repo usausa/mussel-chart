@@ -26,8 +26,9 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
                 const content = document.querySelector(`[data-view="${view}"]`).closest('.sample-card').lastElementChild;
                 const root = content.matches('[class*="mussel-"]') ? content : content.querySelector('[class*="mussel-"]');
                 const frame = root.getBoundingClientRect();
-                const width = Math.ceil(frame.width - 0.05);
-                const height = Math.ceil(frame.height - 0.05);
+                const scroller = root.querySelector('.mussel-scroll');
+                const width = Math.ceil(frame.width - 0.05) + (scroller ? scroller.scrollWidth - scroller.clientWidth : 0);
+                const height = Math.ceil(frame.height - 0.05) - (scroller ? 12 : 0);
                 let [left, right] = [0, width];
                 for (const text of root.querySelectorAll('svg text')) {
                     if ((getComputedStyle(text).visibility !== 'visible') || text.closest('.mussel-tooltip, .mussel-cross, .mussel-hover, .mussel-range')) {

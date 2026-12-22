@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arcPath, arcToCubics, canDrawAt, escapeXml, num, outerBox, parseColor, pathSegments, sweepPieces, transformPath } from '../../MusselChart/wwwroot/MusselChartExport.js';
+import { arcPath, arcToCubics, canDrawAt, escapeXml, num, outerBox, parseColor, pathSegments, sweepPieces, transformPath, unrolledLayout } from '../../MusselChart/wwwroot/MusselChartExport.js';
 
 const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-6, `${message ?? ''} ${actual} is not ${expected}`);
 const nearBounds = (actual, expected) => {
@@ -208,6 +208,67 @@ test('stops that repeat an angle or go back draw nothing between them', () => {
     assert.deepEqual(sweepPieces([{ angle: 0, color: red }, { angle: 0, color: blue }, { angle: 2, color: blue }], 2), [{ from: 0, to: 2, color: blue }]);
     assert.deepEqual(sweepPieces([{ angle: 4, color: red }, { angle: 2, color: blue }], 2), [{ from: 0, to: 4, color: red }]);
     assert.deepEqual(sweepPieces([], 2), []);
+});
+
+const rectAt = (left, top, width, height) => () => ({ left, top, width, height, right: left + width, bottom: top + height });
+const sized = (width, height, rect) => ({ width: { baseVal: { value: width } }, height: { baseVal: { value: height } }, getBoundingClientRect: rect });
+const scrollingChart = (orientation, drawing, still, height, rect) => {
+    const before = {};
+    const holder = {};
+    const legend = {};
+    const scroller = { firstElementChild: drawing, nextElementSibling: still, parentElement: holder, style: { height: `${height}px` }, getBoundingClientRect: rect };
+    const parts = { '.mussel-at-end': [{}, {}], '.mussel-at-middle': [{}], '.mussel-legend-right': [{}] };
+    return {
+        root: { dataset: { orientation }, children: [before, holder, legend], querySelector: () => scroller, querySelectorAll: selector => parts[selector] },
+        scroller, drawing, before, holder, legend, parts
+    };
+};
+
+test('a chart that scrolls sideways is laid out at its whole width without the scroll bar', () => {
+    const { root, scroller, drawing, before, holder, legend, parts } = scrollingChart('vertical', sized(1640, 228, rectAt(-290, 100, 1640, 228)), sized(640, 240), 240, rectAt(10, 100, 640, 240));
+
+    const layout = unrolledLayout(root);
+
+    assert.equal(layout.root, root);
+    assert.equal(layout.scroller, scroller);
+    assert.deepEqual([layout.right, layout.bottom], [1000, -12]);
+    assert.deepEqual(layout.moves.get(drawing), { x: 300, y: 0 });
+    assert.deepEqual(parts['.mussel-at-end'].map(part => layout.moves.get(part)), [{ x: 1000, y: 0 }, { x: 1000, y: 0 }]);
+    assert.deepEqual(layout.moves.get(parts['.mussel-at-middle'][0]), { x: 500, y: -12 });
+    assert.deepEqual(layout.moves.get(parts['.mussel-legend-right'][0]), { x: 1000, y: 0 });
+    assert.deepEqual(layout.moves.get(legend), { x: 0, y: -12 });
+    assert.deepEqual([layout.moves.has(before), layout.moves.has(holder)], [false, false]);
+});
+
+test('a chart that scrolls down is laid out at its whole height', () => {
+    const { root, drawing, legend, parts } = scrollingChart('horizontal', sized(628, 900, rectAt(10, 60, 628, 900)), sized(640, 240), 200, rectAt(10, 110, 640, 200));
+
+    const layout = unrolledLayout(root);
+
+    assert.deepEqual([layout.right, layout.bottom], [0, 700]);
+    assert.deepEqual(layout.moves.get(drawing), { x: 0, y: 50 });
+    assert.deepEqual(layout.moves.get(parts['.mussel-at-end'][0]), { x: 0, y: 700 });
+    assert.deepEqual(layout.moves.get(parts['.mussel-at-middle'][0]), { x: 0, y: 350 });
+    assert.deepEqual(layout.moves.get(parts['.mussel-legend-right'][0]), { x: 0, y: 0 });
+    assert.deepEqual(layout.moves.get(legend), { x: 0, y: 700 });
+});
+
+test('a chart that scrolls moves by the pixels of a page drawn at another scale', () => {
+    const { root, drawing, legend, parts } = scrollingChart('vertical', sized(1640, 228, rectAt(-140, 50, 820, 114)), sized(640, 240), 240, rectAt(10, 50, 320, 120));
+
+    const layout = unrolledLayout(root);
+
+    assert.deepEqual([layout.right, layout.bottom], [500, -6]);
+    assert.deepEqual(layout.moves.get(drawing), { x: 150, y: 0 });
+    assert.deepEqual(layout.moves.get(parts['.mussel-at-end'][0]), { x: 500, y: 0 });
+    assert.deepEqual(layout.moves.get(parts['.mussel-at-middle'][0]), { x: 250, y: -6 });
+    assert.deepEqual(layout.moves.get(legend), { x: 0, y: -6 });
+});
+
+test('a chart that does not scroll keeps its layout', () => {
+    const root = { querySelector: () => null };
+
+    assert.deepEqual(unrolledLayout(root), { root, scroller: null, right: 0, bottom: 0, moves: new Map() });
 });
 
 test('an image keeps the size of the frame when nothing sticks out more than a pixel', () => {

@@ -49,4 +49,17 @@
             <BarSeries Items="Flows" X="static x => x.Time" Y="static x => x.Out" Title="Out" StackGroup="flow" ValueFormat="N0" />
         </MusselChartView>
     </SampleCard>
+    <SampleCard Title="Orders by day">
+        <MusselChartView Height="240">
+            <CategoryAxis CategoryWidth="40" InitialScrollPosition="ChartInitialScrollPosition.End" />
+            <BarSeries Items="Orders" Category="static x => x.Day" Y="static x => x.Web" Title="Web" StackGroup="orders" ValueFormat="N0" />
+            <BarSeries Items="Orders" Category="static x => x.Day" Y="static x => x.App" Title="App" StackGroup="orders" ValueFormat="N0" />
+        </MusselChartView>
+    </SampleCard>
+    <SampleCard Title="Requests by country">
+        <MusselChartView Height="240" Orientation="ChartOrientation.Horizontal" LegendVisible="false" DataLabelsMode="ChartDataLabelsMode.All">
+            <CategoryAxis CategoryWidth="24" />
+            <BarSeries Items="Countries" Category="static x => x.Name" Y="static x => x.Value" Title="Requests" Color="#8F3BB8" ValueFormat="N0" />
+        </MusselChartView>
+    </SampleCard>
 </div>

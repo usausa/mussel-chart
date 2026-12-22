@@ -10,298 +10,418 @@
         @{
             Prepare();
         }
-        <div @ref="element" @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass(LegendToggleEnabled ? "mussel-chart mussel-toggle" : "mussel-chart", AdditionalAttributes)" data-group="@TrackingGroup" data-group-mode="@GroupModeText" data-trackball="@TrackballText" data-tooltip="@TooltipText" data-culture="@cultureName" data-offset="@offsetText" data-offset-changes="@offsetChangesText" data-time-format="@timeFormat" data-x-kind="@xKindText" data-x-format="@xFormatText" data-categories="@categoriesText" data-orientation="@(Orientation == ChartOrientation.Horizontal ? "horizontal" : "vertical")" data-select="@Selectable" data-range="@RangeSelectable">
-            <svg class="@(Measured ? "mussel-chart-svg" : Prerendering ? "mussel-chart-svg mussel-prerendering" : "mussel-chart-svg mussel-unmeasured")" role="@(summaryText is null ? null : "img")" aria-label="@summaryText" width="@ChartFormat.Pixel(Width)" height="@ChartFormat.Pixel(Height)" viewBox="@ViewBox" data-base="@baseText" data-value-base="@valueBaseText" data-value-scale="@valueScaleText" data-secondary-value-base="@(hasSecondaryAxis ? secondaryValueBaseText : null)" data-secondary-value-scale="@(hasSecondaryAxis ? secondaryValueScaleText : null)">
-                <defs>
-                    <clipPath id="@clipId">
-                        <rect x="@clipX" y="@clipY" width="@clipWidth" height="@clipHeight" />
-                    </clipPath>
-                    @if (HasXAnnotations)
-                    {
-                        <clipPath id="@annotationClipId">
-                            <rect x="@plotLeftText" y="@plotTopText" width="@xAnnotationClipWidth" height="@xAnnotationClipHeight" />
-                        </clipPath>
-                    }
-                </defs>
-                @foreach (var band in thresholdBands)
+        <div @ref="element" @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass(LegendToggleEnabled ? "mussel-chart mussel-toggle" : "mussel-chart", AdditionalAttributes)" data-group="@TrackingGroup" data-group-mode="@GroupModeText" data-trackball="@TrackballText" data-tooltip="@TooltipText" data-culture="@cultureName" data-offset="@offsetText" data-offset-changes="@offsetChangesText" data-time-format="@timeFormat" data-x-kind="@xKindText" data-x-format="@xFormatText" data-categories="@categoriesText" data-orientation="@(Orientation == ChartOrientation.Horizontal ? "horizontal" : "vertical")" data-select="@Selectable" data-range="@RangeText" data-zoom="@zoomText" data-scroll="@scrollStart">
+            @{
+                void DrawChart(string css, string width, string height, string viewBox, bool still)
                 {
-                    <rect class="@band.Class" x="@band.X" y="@band.Y" width="@band.Width" height="@band.Height" fill="@band.Color" />
-                }
-                @if (yAnnotationBands.Count > 0)
-                {
-                    <g>
-                        @foreach (var band in yAnnotationBands)
-                        {
-                            <path @key="band.Key" class="mussel-annotation-band" d="@band.Path" fill="@band.Color" />
+                    <svg class="@css" role="@(summaryText is null ? null : "img")" aria-label="@summaryText" width="@width" height="@height" viewBox="@viewBox" data-base="@baseText" data-value-base="@valueBaseText" data-value-scale="@valueScaleText" data-secondary-value-base="@(hasSecondaryAxis ? secondaryValueBaseText : null)" data-secondary-value-scale="@(hasSecondaryAxis ? secondaryValueScaleText : null)">
+                        @{
+                            DrawParts(true, still);
                         }
-                    </g>
+                    </svg>
                 }
-                @if (xAnnotationBands.Count > 0)
+
+                void DrawParts(bool moving, bool still)
                 {
-                    <g clip-path="url(#@annotationClipId)">
-                        <g class="mussel-annotations" transform="@xAnnotationTransform">
-                            @foreach (var band in xAnnotationBands)
+                    var horizontal = Orientation == ChartOrientation.Horizontal;
+                    if (moving)
+                    {
+                        <defs>
+                            <clipPath id="@clipId">
+                                <rect x="@clipX" y="@clipY" width="@clipWidth" height="@clipHeight" />
+                            </clipPath>
+                            @if (HasXAnnotations)
                             {
-                                <path @key="band.Key" class="mussel-annotation-band" d="@band.Path" fill="@band.Color" />
+                                <clipPath id="@annotationClipId">
+                                    <rect x="@plotLeftText" y="@plotTopText" width="@xAnnotationClipWidth" height="@xAnnotationClipHeight" />
+                                </clipPath>
                             }
-                        </g>
-                    </g>
-                }
-                <g class="mussel-grid">
-                    @foreach (var y in yMinorGridLines)
-                    {
-                        <line class="mussel-minor" x1="@plotLeftText" x2="@plotRightText" y1="@y" y2="@y" />
-                    }
-                    @foreach (var x in xMinorGridLines)
-                    {
-                        <line class="mussel-minor" x1="@x" x2="@x" y1="@plotTopText" y2="@plotBottomText" />
-                    }
-                    @foreach (var y in yGridLines)
-                    {
-                        <line x1="@plotLeftText" x2="@plotRightText" y1="@y" y2="@y" />
-                    }
-                    @foreach (var x in xGridLines)
-                    {
-                        <line x1="@x" x2="@x" y1="@plotTopText" y2="@plotBottomText" />
-                    }
-                    @foreach (var mark in tickMarks)
-                    {
-                        <line x1="@mark.X1" x2="@mark.X2" y1="@mark.Y1" y2="@mark.Y2" />
-                    }
-                </g>
-                <g clip-path="url(#@clipId)">
-                    @foreach (var plot in plotGroups)
-                    {
-                        <g class="mussel-plot" transform="@plot.Transform" style="@plot.Style" data-axis="@plot.Axis">
-                            @for (var i = plot.Start; i < plot.End; i++)
-                            {
-                                var view = seriesViews[i];
-                                if (view.Markers is not null)
+                        </defs>
+                        foreach (var band in thresholdBands)
+                        {
+                            <rect class="@band.Class" x="@band.X" y="@band.Y" width="@band.Width" height="@band.Height" fill="@band.Color" />
+                        }
+
+                        if (yAnnotationBands.Count > 0)
+                        {
+                            <g>
+                                @foreach (var band in yAnnotationBands)
                                 {
-                                    continue;
+                                    <path @key="band.Key" class="mussel-annotation-band" d="@band.Path" fill="@band.Color" />
                                 }
+                            </g>
+                        }
 
-                                <g class="@view.Class" data-title="@view.State.Series.Title" data-color="@view.State.Color" data-kind="@view.Kind" data-format="@view.Format" data-axis="@view.Axis" data-step="@view.Step">
-                                    @if (view.Kind == ChartSeriesKind.Area)
+                        if (xAnnotationBands.Count > 0)
+                        {
+                            <g clip-path="url(#@annotationClipId)">
+                                <g class="mussel-annotations mussel-pan" transform="@xAnnotationTransform">
+                                    @foreach (var band in xAnnotationBands)
                                     {
-                                        <g class="mussel-fill">
-                                            @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
-                                            {
-                                                var chunk = view.State.Chunks[c];
-                                                <path @key="chunk.Key" d="@chunk.AreaPath" fill="@view.State.Color" fill-opacity="@view.State.OpacityText" />
-                                            }
-                                        </g>
-                                    }
-                                    @if (view.Kind is ChartSeriesKind.Bar or ChartSeriesKind.RangeBar)
-                                    {
-                                        <g class="@view.BarsClass" fill="@view.State.Color" transform="@view.State.BarTransform" data-offset="@view.State.BarOffsetText">
-                                            @for (var b = view.State.BarStart; b < view.State.BarEnd; b++)
-                                            {
-                                                var bar = view.State.Bars[b];
-                                                var extent = view.GetBarExtent(bar);
-                                                if (extent.Y is null)
-                                                {
-                                                    continue;
-                                                }
-
-                                                <rect @key="bar.Key" class="@(view.IsPicked(bar) ? "mussel-selected" : null)" x="@bar.XText" y="@extent.Y" width="@view.State.BarWidthText" height="@extent.Height" data-v="@bar.ValueText" data-y="@extent.Anchor" data-low="@extent.Low" />
-                                            }
-                                        </g>
-                                    }
-                                    else
-                                    {
-                                        <g class="mussel-stroke">
-                                            @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
-                                            {
-                                                var chunk = view.State.Chunks[c];
-                                                <path @key="chunk.Key" d="@chunk.LinePath" stroke="@view.State.Color" stroke-width="@view.State.ThicknessText" data-values="@chunk.Values" />
-                                            }
-                                        </g>
-                                        @if (view.State.MarksAll)
-                                        {
-                                            <g class="mussel-point-markers mussel-point-caps" stroke="@view.State.Color" stroke-width="@view.State.MarkerWidthText" stroke-linecap="@view.State.MarkerCap">
-                                                @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
-                                                {
-                                                    var chunk = view.State.Chunks[c];
-                                                    <path @key="chunk.Key" d="@chunk.MarkerPath" />
-                                                }
-                                            </g>
-                                        }
-                                        else if (view.State.ScalesMarkers)
-                                        {
-                                            <g class="mussel-point-markers mussel-point-shapes" fill="@view.State.Color">
-                                                @foreach (var mark in view.State.PointMarkViews)
-                                                {
-                                                    <path @key="mark.Key" d="@view.State.MarkerPath" style="@mark.Style" />
-                                                }
-                                            </g>
-                                        }
-                                        else if (view.State.PointMarkViews.Count > 0)
-                                        {
-                                            <g class="mussel-point-markers mussel-point-caps" stroke="@view.State.Color" stroke-width="@view.State.MarkerWidthText" stroke-linecap="@view.State.MarkerCap">
-                                                <path d="@view.State.IsolatedMarkerPath" />
-                                            </g>
-                                        }
+                                        <path @key="band.Key" class="mussel-annotation-band" d="@band.Path" fill="@band.Color" />
                                     }
                                 </g>
-                            }
-                        </g>
-                    }
-                    @foreach (var view in seriesViews)
-                    {
-                        if (view.Markers is null)
-                        {
-                            continue;
+                            </g>
                         }
 
-                        <g class="@view.Class" data-title="@view.State.Series.Title" data-color="@view.State.Color" data-kind="@view.Kind" data-format="@view.Format" data-axis="@view.Axis">
-                            <g class="@view.MarkersClass" fill="@view.State.Color" fill-opacity="@view.State.OpacityText" stroke="@view.State.Color" transform="@view.MarkerTransform">
-                                @foreach (var marker in view.Markers)
+                        <g class="mussel-grid">
+                            @foreach (var y in yMinorGridLines)
+                            {
+                                <line class="mussel-minor" x1="@plotLeftText" x2="@plotRightText" y1="@y" y2="@y" />
+                            }
+                            @foreach (var x in xMinorGridLines)
+                            {
+                                <line class="mussel-minor" x1="@x" x2="@x" y1="@plotTopText" y2="@plotBottomText" />
+                            }
+                        </g>
+                        <g class="mussel-grid">
+                            <g class="@(horizontal ? "mussel-pan" : null)">
+                                @foreach (var y in yGridLines)
                                 {
-                                    if (marker.Path is null)
-                                    {
-                                        <circle @key="marker.Key" class="@marker.Class" cx="@marker.Cx" cy="@marker.Cy" r="@marker.R" data-x="@marker.XText" data-y="@marker.YText" data-v="@marker.ValueText" data-size="@marker.SizeText" data-outside="@marker.OutsideText" />
-                                    }
-                                    else
-                                    {
-                                        <path @key="marker.Key" class="@marker.Class" d="@marker.Path" data-x="@marker.XText" data-y="@marker.YText" data-v="@marker.ValueText" data-size="@marker.SizeText" data-outside="@marker.OutsideText" />
-                                    }
+                                    <line x1="@plotLeftText" x2="@plotRightText" y1="@y" y2="@y" />
+                                }
+                            </g>
+                        </g>
+                        <g class="mussel-grid">
+                            <g class="@(horizontal ? null : "mussel-pan")">
+                                @foreach (var x in xGridLines)
+                                {
+                                    <line x1="@x" x2="@x" y1="@plotTopText" y2="@plotBottomText" />
                                 }
                             </g>
                         </g>
                     }
-                    @if (selectionMarks.Count > 0)
+
+                    if (still)
                     {
-                        <g class="mussel-selection-marks">
-                            @foreach (var mark in selectionMarks)
+                        <g class="@PlaceClass("mussel-grid", horizontal ? ScrollAnchor.Start : ScrollAnchor.End)">
+                            @foreach (var mark in tickMarks)
                             {
-                                if (mark.Path is null)
+                                <line x1="@mark.X1" x2="@mark.X2" y1="@mark.Y1" y2="@mark.Y2" />
+                            }
+                        </g>
+                    }
+
+                    if (moving)
+                    {
+                        <g clip-path="url(#@clipId)">
+                            <g class="mussel-pan">
+                                @foreach (var plot in plotGroups)
                                 {
-                                    <circle @key="mark.Key" cx="@mark.X" cy="@mark.Y" r="@mark.R" fill="@mark.Color" />
+                                    <g class="mussel-plot" transform="@plot.Transform" style="@plot.Style" data-axis="@plot.Axis">
+                                        @for (var i = plot.Start; i < plot.End; i++)
+                                        {
+                                            var view = seriesViews[i];
+                                            if (view.Markers is not null)
+                                            {
+                                                continue;
+                                            }
+
+                                            <g class="@view.Class" data-title="@view.State.Series.Title" data-color="@view.State.Color" data-kind="@view.Kind" data-format="@view.Format" data-axis="@view.Axis" data-step="@view.Step">
+                                                @if (view.Kind == ChartSeriesKind.Area)
+                                                {
+                                                    <g class="mussel-fill">
+                                                        @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
+                                                        {
+                                                            var chunk = view.State.Chunks[c];
+                                                            <path @key="chunk.Key" d="@chunk.AreaPath" fill="@view.State.Color" fill-opacity="@view.State.OpacityText" />
+                                                        }
+                                                    </g>
+                                                }
+                                                @if (view.Kind is ChartSeriesKind.Bar or ChartSeriesKind.RangeBar)
+                                                {
+                                                    <g class="@view.BarsClass" fill="@view.State.Color" transform="@view.State.BarTransform" data-offset="@view.State.BarOffsetText">
+                                                        @for (var b = view.State.BarStart; b < view.State.BarEnd; b++)
+                                                        {
+                                                            var bar = view.State.Bars[b];
+                                                            var extent = view.GetBarExtent(bar);
+                                                            if (extent.Y is null)
+                                                            {
+                                                                continue;
+                                                            }
+
+                                                            <rect @key="bar.Key" class="@(view.IsPicked(bar) ? "mussel-selected" : null)" x="@bar.XText" y="@extent.Y" width="@view.State.BarWidthText" height="@extent.Height" data-v="@bar.ValueText" data-y="@extent.Anchor" data-low="@extent.Low" />
+                                                        }
+                                                    </g>
+                                                }
+                                                else
+                                                {
+                                                    <g class="mussel-stroke">
+                                                        @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
+                                                        {
+                                                            var chunk = view.State.Chunks[c];
+                                                            <path @key="chunk.Key" d="@chunk.LinePath" stroke="@view.State.Color" stroke-width="@view.State.ThicknessText" data-values="@chunk.Values" />
+                                                        }
+                                                    </g>
+                                                    @if (view.State.MarksAll)
+                                                    {
+                                                        <g class="mussel-point-markers mussel-point-caps" stroke="@view.State.Color" stroke-width="@view.State.MarkerWidthText" stroke-linecap="@view.State.MarkerCap">
+                                                            @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
+                                                            {
+                                                                var chunk = view.State.Chunks[c];
+                                                                <path @key="chunk.Key" d="@chunk.MarkerPath" />
+                                                            }
+                                                        </g>
+                                                    }
+                                                    else if (view.State.ScalesMarkers)
+                                                    {
+                                                        <g class="mussel-point-markers mussel-point-shapes" fill="@view.State.Color">
+                                                            @foreach (var mark in view.State.PointMarkViews)
+                                                            {
+                                                                <path @key="mark.Key" d="@view.State.MarkerPath" style="@mark.Style" />
+                                                            }
+                                                        </g>
+                                                    }
+                                                    else if (view.State.PointMarkViews.Count > 0)
+                                                    {
+                                                        <g class="mussel-point-markers mussel-point-caps" stroke="@view.State.Color" stroke-width="@view.State.MarkerWidthText" stroke-linecap="@view.State.MarkerCap">
+                                                            <path d="@view.State.IsolatedMarkerPath" />
+                                                        </g>
+                                                    }
+                                                }
+                                            </g>
+                                        }
+                                    </g>
+                                }
+                                @foreach (var view in seriesViews)
+                                {
+                                    if (view.Markers is null)
+                                    {
+                                        continue;
+                                    }
+
+                                    <g class="@view.Class" data-title="@view.State.Series.Title" data-color="@view.State.Color" data-kind="@view.Kind" data-format="@view.Format" data-axis="@view.Axis">
+                                        <g class="@view.MarkersClass" fill="@view.State.Color" fill-opacity="@view.State.OpacityText" stroke="@view.State.Color" transform="@view.MarkerTransform">
+                                            @foreach (var marker in view.Markers)
+                                            {
+                                                if (marker.Path is null)
+                                                {
+                                                    <circle @key="marker.Key" class="@marker.Class" cx="@marker.Cx" cy="@marker.Cy" r="@marker.R" data-x="@marker.XText" data-y="@marker.YText" data-v="@marker.ValueText" data-size="@marker.SizeText" data-outside="@marker.OutsideText" />
+                                                }
+                                                else
+                                                {
+                                                    <path @key="marker.Key" class="@marker.Class" d="@marker.Path" data-x="@marker.XText" data-y="@marker.YText" data-v="@marker.ValueText" data-size="@marker.SizeText" data-outside="@marker.OutsideText" />
+                                                }
+                                            }
+                                        </g>
+                                    </g>
+                                }
+                                @if (selectionMarks.Count > 0)
+                                {
+                                    <g class="mussel-selection-marks">
+                                        @foreach (var mark in selectionMarks)
+                                        {
+                                            if (mark.Path is null)
+                                            {
+                                                <circle @key="mark.Key" cx="@mark.X" cy="@mark.Y" r="@mark.R" fill="@mark.Color" />
+                                            }
+                                            else
+                                            {
+                                                <path @key="mark.Key" d="@mark.Path" fill="@mark.Color" />
+                                            }
+                                        }
+                                    </g>
+                                }
+                            </g>
+                        </g>
+                    }
+
+                    foreach (var line in thresholdLines)
+                    {
+                        <g class="@(moving ? line.Class : PlaceClass(line.Class, horizontal ? ScrollAnchor.Start : ScrollAnchor.End))">
+                            @if (moving)
+                            {
+                                <line class="mussel-threshold" x1="@line.X1" x2="@line.X2" y1="@line.Y1" y2="@line.Y2" stroke="@line.Color" />
+                            }
+                            @if (still)
+                            {
+                                <g><text class="mussel-threshold-label" x="@line.LabelX" y="@line.LabelY" dy="-4" text-anchor="end" fill="@line.Color">@line.Label</text></g>
+                            }
+                        </g>
+                    }
+
+                    if (moving)
+                    {
+                        if (yAnnotationLines.Count > 0)
+                        {
+                            <g>
+                                @foreach (var line in yAnnotationLines)
+                                {
+                                    <line @key="line.Key" class="mussel-annotation-line" x1="@line.X1" x2="@line.X2" y1="@line.Y1" y2="@line.Y2" stroke-dasharray="@line.Dash" stroke="@line.Color" />
+                                }
+                            </g>
+                        }
+
+                        if (xAnnotationLines.Count > 0)
+                        {
+                            <g clip-path="url(#@annotationClipId)">
+                                <g class="mussel-annotations mussel-pan" transform="@xAnnotationTransform">
+                                    @foreach (var line in xAnnotationLines)
+                                    {
+                                        <line @key="line.Key" class="mussel-annotation-line" x1="@line.X1" x2="@line.X2" y1="@line.Y1" y2="@line.Y2" stroke-dasharray="@line.Dash" stroke="@line.Color" />
+                                    }
+                                </g>
+                            </g>
+                        }
+                    }
+
+                    if (still && (yAnnotationLabels.Count > 0))
+                    {
+                        <g>
+                            @foreach (var label in yAnnotationLabels)
+                            {
+                                <g @key="label.Key" class="@PlaceClass(null, label.Anchor == "end" ? ScrollAnchor.End : ScrollAnchor.Start)"><text class="mussel-annotation-label" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" fill="@label.Color">@label.Text</text></g>
+                            }
+                        </g>
+                    }
+
+                    if (moving)
+                    {
+                        <g>
+                            <g class="mussel-pan">
+                                @if (xAnnotationLabels.Count > 0)
+                                {
+                                    <g class="mussel-annotations" transform="@xAnnotationTransform" style="@xAnnotationStyle">
+                                        @foreach (var label in xAnnotationLabels)
+                                        {
+                                            <g @key="label.Key"><text class="mussel-annotation-label" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" fill="@label.Color" style="@label.Style">@label.Text</text></g>
+                                        }
+                                    </g>
+                                }
+                                @if (dataLabels.Count > 0)
+                                {
+                                    <g class="mussel-data-labels" transform="@primary.MarkerTransform">
+                                        @foreach (var label in dataLabels)
+                                        {
+                                            <g @key="label.Key"><text class="@label.Class" x="@label.X" y="@label.Y" text-anchor="middle" dominant-baseline="central" fill="@label.Fill">@label.Text</text></g>
+                                        }
+                                    </g>
+                                }
+                                @if (secondaryDataLabels.Count > 0)
+                                {
+                                    <g class="mussel-data-labels" transform="@secondary.MarkerTransform" data-axis="@secondary.Name">
+                                        @foreach (var label in secondaryDataLabels)
+                                        {
+                                            <g @key="label.Key"><text class="@label.Class" x="@label.X" y="@label.Y" text-anchor="middle" dominant-baseline="central" fill="@label.Fill">@label.Text</text></g>
+                                        }
+                                    </g>
+                                }
+                            </g>
+                        </g>
+                    }
+
+                    if (horizontal ? moving : still)
+                    {
+                        <g class="mussel-axis">
+                            <g class="@(horizontal ? "mussel-pan mussel-pan-axis" : null)">
+                                @foreach (var label in yLabels)
+                                {
+                                    <g><text x="@yLabelX" y="@label.Position" text-anchor="end" dominant-baseline="middle">@label.Text</text></g>
+                                }
+                            </g>
+                        </g>
+                    }
+
+                    if (horizontal ? still : moving)
+                    {
+                        <g class="mussel-axis">
+                            <g class="@(horizontal ? PlaceClass(null, ScrollAnchor.End) : "mussel-pan mussel-pan-axis")">
+                                @foreach (var label in xLabels)
+                                {
+                                    <g><text x="@label.Position" y="@xLabelY" text-anchor="middle">@label.Text</text></g>
+                                }
+                            </g>
+                        </g>
+                    }
+
+                    if (still && (secondaryLabels.Count > 0))
+                    {
+                        <g class="@PlaceClass("mussel-axis", horizontal ? ScrollAnchor.Start : ScrollAnchor.End)" data-axis="@secondary.Name">
+                            @foreach (var label in secondaryLabels)
+                            {
+                                if (horizontal)
+                                {
+                                    <g><text x="@label.Position" y="@secondaryLabelY" text-anchor="middle">@label.Text</text></g>
                                 }
                                 else
                                 {
-                                    <path @key="mark.Key" d="@mark.Path" fill="@mark.Color" />
+                                    <g><text x="@secondaryLabelX" y="@label.Position" text-anchor="start" dominant-baseline="middle">@label.Text</text></g>
                                 }
                             }
                         </g>
                     }
-                </g>
-                @foreach (var line in thresholdLines)
-                {
-                    <g class="@line.Class">
-                        <line class="mussel-threshold" x1="@line.X1" x2="@line.X2" y1="@line.Y1" y2="@line.Y2" stroke="@line.Color" />
-                        <text class="mussel-threshold-label" x="@line.LabelX" y="@line.LabelY" dy="-4" text-anchor="end" fill="@line.Color">@line.Label</text>
-                    </g>
-                }
-                @if (yAnnotationLines.Count > 0)
-                {
-                    <g>
-                        @foreach (var line in yAnnotationLines)
+
+                    if (still)
+                    {
+                        foreach (var title in axisTitles)
                         {
-                            <line @key="line.Key" class="mussel-annotation-line" x1="@line.X1" x2="@line.X2" y1="@line.Y1" y2="@line.Y2" stroke-dasharray="@line.Dash" stroke="@line.Color" />
+                            <g class="@PlaceClass("mussel-axis-title", title.Place)" transform="@title.Transform">
+                                <text x="@title.X" y="@title.Y" text-anchor="@title.Anchor" dominant-baseline="middle">@title.Text</text>
+                                @foreach (var marker in title.Markers)
+                                {
+                                    <circle cx="@marker.Cx" cy="@marker.Cy" r="4" fill="@marker.Color" />
+                                }
+                            </g>
                         }
-                    </g>
-                }
-                @if (xAnnotationLines.Count > 0)
-                {
-                    <g clip-path="url(#@annotationClipId)">
-                        <g class="mussel-annotations" transform="@xAnnotationTransform">
-                            @foreach (var line in xAnnotationLines)
-                            {
-                                <line @key="line.Key" class="mussel-annotation-line" x1="@line.X1" x2="@line.X2" y1="@line.Y1" y2="@line.Y2" stroke-dasharray="@line.Dash" stroke="@line.Color" />
-                            }
+                    }
+
+                    if (moving)
+                    {
+                        <g>
+                            <g class="mussel-pan">
+                                @foreach (var point in livePoints)
+                                {
+                                    <g class="mussel-live">
+                                        <circle class="mussel-live-ring" cx="@point.X" cy="@point.Y" r="4" fill="@point.Color" />
+                                        <circle cx="@point.X" cy="@point.Y" r="4" fill="@point.Color" />
+                                    </g>
+                                }
+                            </g>
                         </g>
-                    </g>
-                }
-                @if (yAnnotationLabels.Count > 0)
-                {
-                    <g>
-                        @foreach (var label in yAnnotationLabels)
-                        {
-                            <g @key="label.Key"><text class="mussel-annotation-label" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" fill="@label.Color">@label.Text</text></g>
-                        }
-                    </g>
-                }
-                @if (xAnnotationLabels.Count > 0)
-                {
-                    <g class="mussel-annotations" transform="@xAnnotationTransform" style="@xAnnotationStyle">
-                        @foreach (var label in xAnnotationLabels)
-                        {
-                            <g @key="label.Key"><text class="mussel-annotation-label" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" fill="@label.Color" style="@label.Style">@label.Text</text></g>
-                        }
-                    </g>
-                }
-                @if (dataLabels.Count > 0)
-                {
-                    <g class="mussel-data-labels" transform="@primary.MarkerTransform">
-                        @foreach (var label in dataLabels)
-                        {
-                            <g @key="label.Key"><text class="@label.Class" x="@label.X" y="@label.Y" text-anchor="middle" dominant-baseline="central" fill="@label.Fill">@label.Text</text></g>
-                        }
-                    </g>
-                }
-                @if (secondaryDataLabels.Count > 0)
-                {
-                    <g class="mussel-data-labels" transform="@secondary.MarkerTransform" data-axis="@secondary.Name">
-                        @foreach (var label in secondaryDataLabels)
-                        {
-                            <g @key="label.Key"><text class="@label.Class" x="@label.X" y="@label.Y" text-anchor="middle" dominant-baseline="central" fill="@label.Fill">@label.Text</text></g>
-                        }
-                    </g>
-                }
-                <g class="mussel-axis">
-                    @foreach (var label in yLabels)
-                    {
-                        <g><text x="@yLabelX" y="@label.Position" text-anchor="end" dominant-baseline="middle">@label.Text</text></g>
                     }
-                    @foreach (var label in xLabels)
+
+                    if (still)
                     {
-                        <g><text x="@label.Position" y="@xLabelY" text-anchor="middle">@label.Text</text></g>
+                        <g class="@PlaceClass("mussel-empty", ScrollAnchor.Middle)"><text x="50%" y="50%" text-anchor="middle" dominant-baseline="middle">@emptyText</text></g>
                     }
-                </g>
-                @if (secondaryLabels.Count > 0)
-                {
-                    <g class="mussel-axis" data-axis="@secondary.Name">
-                        @foreach (var label in secondaryLabels)
+
+                    if (moving)
+                    {
+                        if (panArea is { } area)
                         {
-                            if (Orientation == ChartOrientation.Horizontal)
-                            {
-                                <g><text x="@label.Position" y="@secondaryLabelY" text-anchor="middle">@label.Text</text></g>
-                            }
-                            else
-                            {
-                                <g><text x="@secondaryLabelX" y="@label.Position" text-anchor="start" dominant-baseline="middle">@label.Text</text></g>
-                            }
+                            <rect class="mussel-pan-area" x="@area.X" y="@area.Y" width="@area.Width" height="@area.Height" fill="none" />
                         }
-                    </g>
-                }
-                @foreach (var title in axisTitles)
-                {
-                    <g class="mussel-axis-title" transform="@title.Transform">
-                        <text x="@title.X" y="@title.Y" text-anchor="@title.Anchor" dominant-baseline="middle">@title.Text</text>
-                        @foreach (var marker in title.Markers)
+
+                        if (RangeSelectable || (zoomText is not null))
                         {
-                            <circle cx="@marker.Cx" cy="@marker.Cy" r="4" fill="@marker.Color" />
+                            <g class="mussel-range" data-plot="@RangePlot"></g>
                         }
-                    </g>
+
+                        <line class="mussel-cross" x1="0" x2="0" y1="@plotTopText" y2="@plotBottomText" visibility="hidden" />
+                        <line class="mussel-cross mussel-cross-across" x1="@plotLeftText" x2="@plotRightText" y1="0" y2="0" visibility="hidden" />
+                        <g class="mussel-hover"></g>
+                    }
                 }
-                @foreach (var point in livePoints)
-                {
-                    <g class="mussel-live">
-                        <circle class="mussel-live-ring" cx="@point.X" cy="@point.Y" r="4" fill="@point.Color" />
-                        <circle cx="@point.X" cy="@point.Y" r="4" fill="@point.Color" />
-                    </g>
-                }
-                <g class="mussel-empty"><text x="50%" y="50%" text-anchor="middle" dominant-baseline="middle">@emptyText</text></g>
-                @if (RangeSelectable)
-                {
-                    <g class="mussel-range" data-plot="@RangePlot"></g>
-                }
-                <line class="mussel-cross" x1="0" x2="0" y1="@plotTopText" y2="@plotBottomText" visibility="hidden" />
-                <line class="mussel-cross mussel-cross-across" x1="@plotLeftText" x2="@plotRightText" y1="0" y2="0" visibility="hidden" />
-                <g class="mussel-hover"></g>
-            </svg>
+            }
+            @if (scrollFrame is { } frame)
+            {
+                <div class="@ScrollClass">
+                    <div class="mussel-scroll" style="@frame.Style" data-view="@frame.View">
+                        @{
+                            DrawChart("mussel-chart-svg", frame.Width, frame.Height, frame.ViewBox, false);
+                        }
+                    </div>
+                    <svg class="mussel-chart-svg mussel-fixed" aria-hidden="true" width="@ChartFormat.Pixel(Width)" height="@ChartFormat.Pixel(Height)" viewBox="@ViewBox" preserveAspectRatio="xMinYMin slice">
+                        @{
+                            DrawParts(false, true);
+                        }
+                    </svg>
+                </div>
+            }
+            else
+            {
+                DrawChart(Measured ? "mussel-chart-svg" : Prerendering ? "mussel-chart-svg mussel-prerendering" : "mussel-chart-svg mussel-unmeasured", ChartFormat.Pixel(Width), ChartFormat.Pixel(Height), ViewBox, true);
+            }
             <ChartTooltip />
             @if (legendVisible && (LegendMode == ChartLegendMode.Table))
             {

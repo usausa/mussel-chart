@@ -66,6 +66,16 @@
     cursor: zoom-in;
 }
 
+.mussel-view-plot ::deep .mussel-pan-area {
+    pointer-events: all;
+    cursor: grab;
+}
+
+.mussel-view-plot.mussel-panning,
+.mussel-view-plot.mussel-panning ::deep .mussel-pan-area {
+    cursor: grabbing;
+}
+
 .mussel-view-plot ::deep .mussel-range {
     pointer-events: none;
 }

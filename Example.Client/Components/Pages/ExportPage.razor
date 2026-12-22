@@ -89,4 +89,16 @@
             <MusselSparklineView @ref="sparkline" Values="Trend" Kind="ChartSparklineKind.Area" Color="#B877D9" Height="48" />
         </ChildContent>
     </SampleCard>
+    <SampleCard Title="CPU by server">
+        <Actions>
+            <ExportMenu Name="bars" IncludeLegend="legend" Background="BackgroundMode" Scale="ImageScale" Svg="x => bars.ExportSvgAsync(x)" Image="x => bars.ExportImageAsync(x)" />
+        </Actions>
+        <ChildContent>
+            <MusselChartView @ref="bars" Height="240" LegendVisible="true">
+                <CategoryAxis CategoryWidth="48" />
+                <NumericAxis Minimum="0" Maximum="100" />
+                <BarSeries Items="Servers" Category="static x => x.Label" Y="static x => x.Value" Title="CPU" ValueFormat="{0:N0}%" />
+            </MusselChartView>
+        </ChildContent>
+    </SampleCard>
 </div>
