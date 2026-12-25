@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 
+using MusselChart.Internal;
+
 public sealed class ChartExportTests : BunitContext
 {
     private readonly ExportRuntime runtime = new();
@@ -78,14 +80,14 @@ public sealed class ChartExportTests : BunitContext
         await cut.InvokeAsync(() => cut.Instance.ExportImageAsync(new ChartImageExportOptions { Scale = 0.5, Quality = 0 }));
         await cut.InvokeAsync(() => cut.Instance.ExportImageAsync(new ChartImageExportOptions { Scale = 4, Quality = 1 }));
 
-        Assert.Equal([(1d, 0.92d), (1d, 0.92d), (1d, 0.92d), (1d, 0.92d), (0.5d, 0d), (4d, 1d)], runtime.Module.Exports.Select(static args => ((double)args[5]!, (double)args[6]!)));
+        Assert.Equal([(1d, 0.92d), (1d, 0.92d), (1d, 0.92d), (1d, 0.92d), (0.5d, 0d), (4d, 1d)], runtime.Module.Exports.Select(static args => ((double)args[6]!, (double)args[7]!)));
     }
 
     [Fact]
     public async Task TheContentIsReadFromTheScriptFromItsStart()
     {
         var cut = await RenderMeasuredAsync<MusselChartView>(static parameters => parameters.Add(static p => p.Height, 240));
-        runtime.Module.Content = "<svg/>"u8.ToArray();
+        runtime.Image.Data = "<svg/>"u8.ToArray();
 
         var result = await cut.InvokeAsync(() => cut.Instance.ExportSvgAsync());
 
@@ -93,6 +95,7 @@ public sealed class ChartExportTests : BunitContext
         using var reader = new StreamReader(result.Content!);
         Assert.Equal("<svg/>", await reader.ReadToEndAsync(Xunit.TestContext.Current.CancellationToken));
         Assert.Equal([1], runtime.Module.Takes);
+        Assert.Empty(runtime.Module.Drops);
     }
 
     [Fact]
@@ -105,6 +108,7 @@ public sealed class ChartExportTests : BunitContext
 
         Assert.Equal((null, ChartExportError.TooLarge), (result.Content, result.Error));
         Assert.Empty(runtime.Module.Takes);
+        Assert.Equal([1], runtime.Module.Drops);
     }
 
     [Fact]
@@ -151,6 +155,92 @@ public sealed class ChartExportTests : BunitContext
         Assert.Single(runtime.Module.Exports);
         Assert.Equal((null, null), (result.Content, result.Error));
         Assert.Empty(runtime.Module.Takes);
+    }
+
+    [Fact]
+    public async Task CancellingAnExportWhileItsImageIsBuiltDropsTheImage()
+    {
+        var cut = await RenderMeasuredAsync<MusselChartView>(static parameters => parameters.Add(static p => p.Height, 240));
+        await cut.InvokeAsync(() => cut.Instance.ExportSvgAsync());
+        runtime.Module.Hold = new TaskCompletionSource().Task;
+        runtime.Module.DropHold = new TaskCompletionSource().Task;
+        using var cancellation = new CancellationTokenSource();
+        Task<ChartExportResult>? pending = null;
+        await cut.InvokeAsync(() =>
+        {
+            pending = cut.Instance.ExportImageAsync(null, cancellation.Token);
+        });
+        await cut.WaitForAssertionAsync(() => Assert.Equal(2, runtime.Module.Exports.Count));
+
+        await cut.InvokeAsync(cancellation.CancelAsync);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken));
+        runtime.Module.Hold = Task.CompletedTask;
+        await cut.InvokeAsync(() => cut.Instance.ExportSvgAsync(null, Xunit.TestContext.Current.CancellationToken));
+        Assert.Equal([1, 2, 3], runtime.Module.Exports.Select(static args => (int)args[1]!));
+        Assert.Equal([1, 3], runtime.Module.Takes);
+        Assert.Equal([2], runtime.Module.Drops);
+    }
+
+    [Fact]
+    public async Task CancellingAnExportWhileItsImageIsTakenReleasesTheImage()
+    {
+        var cut = await RenderMeasuredAsync<MusselChartView>(static parameters => parameters.Add(static p => p.Height, 240));
+        var hold = new TaskCompletionSource();
+        runtime.Module.TakeHold = hold.Task;
+        using var cancellation = new CancellationTokenSource();
+        Task<ChartExportResult>? pending = null;
+        await cut.InvokeAsync(() =>
+        {
+            pending = cut.Instance.ExportSvgAsync(null, cancellation.Token);
+        });
+        await cut.WaitForAssertionAsync(() => Assert.Equal([1], runtime.Module.Takes));
+
+        await cut.InvokeAsync(cancellation.CancelAsync);
+        hold.SetResult();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken));
+        Assert.Equal(1, runtime.Image.Releases);
+        Assert.Empty(runtime.Module.Drops);
+    }
+
+    [Fact]
+    public async Task AConnectionLostWhileTheImageIsTakenEndsTheExportWithoutContent()
+    {
+        var cut = await RenderMeasuredAsync<MusselChartView>(static parameters => parameters.Add(static p => p.Height, 240));
+        runtime.Module.TakeHold = Task.FromException(new JSDisconnectedException("gone"));
+
+        var result = await cut.InvokeAsync(() => cut.Instance.ExportSvgAsync());
+
+        Assert.Equal((null, null), (result.Content, result.Error));
+        Assert.Equal([1], runtime.Module.Takes);
+    }
+
+    [Fact]
+    public async Task AScriptThatTheBrowserCannotReleaseDoesNotLoseTheImage()
+    {
+        var cut = await RenderMeasuredAsync<MusselChartView>(static parameters => parameters.Add(static p => p.Height, 240));
+        foreach (var error in new Exception[] { new JSException("failed"), new JSDisconnectedException("gone"), new OperationCanceledException(), new ObjectDisposedException("module") })
+        {
+            runtime.Module.ReleaseError = error;
+
+            var result = await cut.InvokeAsync(() => cut.Instance.ExportSvgAsync());
+
+            Assert.NotNull(result.Content);
+        }
+    }
+
+    [Fact]
+    public async Task AnImageThatTheBrowserCannotDropIsLeft()
+    {
+        foreach (var error in new Exception[] { new JSException("failed"), new JSDisconnectedException("gone"), new OperationCanceledException(), new ObjectDisposedException("module") })
+        {
+            var module = new FailingReference(error);
+            await using (module)
+            {
+                await ChartExporter.DropExportAsync(module, 1);
+            }
+        }
     }
 
     [Fact]
@@ -212,6 +302,6 @@ public sealed class ChartExportTests : BunitContext
     private (string Format, bool Legend, bool Background, bool Fonts, double Scale, double Quality) Options(int index)
     {
         var args = runtime.Module.Exports[index];
-        return ((string)args[1]!, (bool)args[2]!, (bool)args[3]!, (bool)args[4]!, (double)args[5]!, (double)args[6]!);
+        return ((string)args[2]!, (bool)args[3]!, (bool)args[4]!, (bool)args[5]!, (double)args[6]!, (double)args[7]!);
     }
 }

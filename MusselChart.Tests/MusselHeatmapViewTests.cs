@@ -112,6 +112,31 @@ public sealed class MusselHeatmapViewTests : BunitContext
     }
 
     [Fact]
+    public void ASpanBelowThePrecisionOfTheValuesHasOneColorAndOneLabel()
+    {
+        var cut = RenderMatrix([new HeatItem("A", "1", 0.3), new HeatItem("A", "2", 0.1 + 0.2)]);
+        var equal = RenderMatrix([new HeatItem("A", "1", 0.3), new HeatItem("A", "2", 0.3)]);
+
+        Assert.Equal(equal.Find(".mussel-heat-cells").InnerHtml, cut.Find(".mussel-heat-cells").InnerHtml);
+        Assert.Equal(equal.Find(".mussel-heat-scale").InnerHtml, cut.Find(".mussel-heat-scale").InnerHtml);
+        Assert.All(cut.FindAll(".mussel-heat-cells rect"), static x => Assert.Equal(ChartPalettes.OrangesLight[0], x.GetAttribute("fill")));
+        Assert.Equal(["A", "1", "2", "0.3"], cut.FindAll(".mussel-view-label").Select(static x => x.TextContent));
+    }
+
+    [Theory]
+    [InlineData(0.3, null, 0.3, 1.3)]
+    [InlineData(null, 0.1 + 0.2, 0.1 + 0.2 - 1, 0.1 + 0.2)]
+    [InlineData(0.3, 0.1 + 0.2, 0.3, 0.1 + 0.2)]
+    public void AGivenEndNextToTheValuesKeepsTheOtherEndAway(double? minimum, double? maximum, double low, double high)
+    {
+        var layout = new HeatmapLayout();
+
+        layout.Update(600, 200, new HeatmapLayoutOptions { Minimum = minimum, Maximum = maximum }, [new HeatmapEntry(null, "1", null, 0.3), new HeatmapEntry(null, "2", null, 0.1 + 0.2)]);
+
+        Assert.Equal((low, high), (layout.Minimum, layout.Maximum));
+    }
+
+    [Fact]
     public void ChangedColorsOfTheSameScaleAreUsed()
     {
         var scale = new List<string>(ChartPalettes.OrangesLight);

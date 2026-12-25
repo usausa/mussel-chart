@@ -196,6 +196,28 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
         Assert.Contains(">web-40<", svg, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task AnImageDroppedWhileItIsBuiltIsNotKept()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+
+        var sizes = await sample.Page.EvaluateAsync<int[]>(
+            """
+            async () => {
+                const { exportView, takeExport, dropExport } = await import('./_content/MusselChart/MusselChartExport.js');
+                const root = document.querySelector('.mussel-chart');
+                const kept = exportView(root, -1, 'png', true, true, true, 1, 0.92);
+                const dropped = exportView(root, -2, 'png', true, true, true, 1, 0.92);
+                dropExport(root, -2);
+                await Promise.all([kept, dropped]);
+                return [takeExport(root, -1).size, takeExport(root, -1).size, takeExport(root, -2).size];
+            }
+            """);
+
+        Assert.True(sizes[0] > 0);
+        Assert.Equal([0, 0], sizes[1..]);
+    }
+
     [Theory]
     [MemberData(nameof(Modes))]
     public async Task AnImageTooLargeForTheBrowserGivesTheReason(string mode)

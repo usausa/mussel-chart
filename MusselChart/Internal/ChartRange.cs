@@ -10,6 +10,14 @@ internal static class ChartRange
 
     private const double LogMaximum = 2;
 
+    private const double Limit = 1e300;
+
+    private const double Epsilon = 1e-300;
+
+    private const double MinimumSpan = 1e-290;
+
+    private const double RelativeSpan = 1e-12;
+
     public static AxisScale Resolve(double minimum, double maximum, in ChartRangeOptions options, int divisions)
     {
         var (low, high, fixedMinimum, fixedMaximum) = GetBounds(minimum, maximum, options);
@@ -107,6 +115,9 @@ internal static class ChartRange
         return (low is { } start) && (high is { } end) && !(end > start) ? (null, null) : (low, high);
     }
 
+    public static bool HasSpan(double minimum, double maximum) =>
+        (maximum - minimum) > Math.Max(MinimumSpan, Math.Max(Math.Abs(minimum), Math.Abs(maximum)) * RelativeSpan);
+
     public static double Above(double end) => end + 1 > end ? end + 1 : end + GetGap(end);
 
     public static double Below(double end) => end - 1 < end ? end - 1 : end - GetGap(end);
@@ -130,33 +141,35 @@ internal static class ChartRange
             maximum = 1;
         }
 
+        minimum = Clamp(minimum);
+        maximum = Clamp(maximum);
         if (options.IncludeZero)
         {
             minimum = Math.Min(minimum, 0);
             maximum = Math.Max(maximum, 0);
         }
 
-        if (Finite(options.SoftMinimum) is { } softMinimum)
+        if (Limited(options.SoftMinimum) is { } softMinimum)
         {
             minimum = Math.Min(minimum, softMinimum);
         }
 
-        if (Finite(options.SoftMaximum) is { } softMaximum)
+        if (Limited(options.SoftMaximum) is { } softMaximum)
         {
             maximum = Math.Max(maximum, softMaximum);
         }
 
-        if (maximum <= minimum)
+        if (!HasSpan(minimum, maximum))
         {
             var delta = Math.Abs(maximum) > 0 ? Math.Abs(maximum) * 0.1 : 1;
             minimum -= options.IncludeZero ? 0 : delta;
             maximum += delta;
         }
 
-        var (fixedMinimum, fixedMaximum) = FixedEnds(options.Minimum, options.Maximum);
+        var (fixedMinimum, fixedMaximum) = FixedEnds(Limited(options.Minimum), Limited(options.Maximum));
         minimum = fixedMinimum ?? minimum;
         maximum = fixedMaximum ?? maximum;
-        if (maximum <= minimum)
+        if (((fixedMinimum is null) != (fixedMaximum is null)) && !HasSpan(minimum, maximum))
         {
             if (fixedMaximum is null)
             {
@@ -170,6 +183,10 @@ internal static class ChartRange
 
         return (minimum, maximum, fixedMinimum, fixedMaximum);
     }
+
+    private static double Clamp(double value) => Math.Abs(value) < Epsilon ? 0 : Math.Clamp(value, -Limit, Limit);
+
+    private static double? Limited(double? value) => Finite(value) is { } number ? Clamp(number) : null;
 
     private static double? Finite(double? value) => (value is { } number) && Double.IsFinite(number) ? number : null;
 

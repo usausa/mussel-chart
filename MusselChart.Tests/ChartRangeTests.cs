@@ -68,5 +68,68 @@ public sealed class ChartRangeTests
         Assert.DoesNotContain(ticks, CompactNumberFormat.NeedsExponent);
     }
 
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(0.3, null)]
+    [InlineData(null, 0.3)]
+    public void ASpanBelowThePrecisionOfTheValuesIsASingleValue(double? minimum, double? maximum)
+    {
+        var options = Options(minimum, maximum);
+
+        Assert.Equal(ChartRange.Resolve(0.3, 0.3, options, 5), ChartRange.Resolve(0.3, 0.1 + 0.2, options, 5));
+        Assert.Equal(ChartRange.ResolveAligned(0.3, 0.3, options, Primary), ChartRange.ResolveAligned(0.3, 0.1 + 0.2, options, Primary));
+    }
+
+    [Fact]
+    public void ASpanTooSmallForAStepIsASingleValue()
+    {
+        var scale = ChartRange.Resolve(1e-299, 1.00000001e-299, Options(), 5);
+
+        Assert.True(scale.Maximum - scale.Minimum > 1e-300);
+    }
+
+    [Fact]
+    public void ASpanAboveThePrecisionOfTheValuesIsKept()
+    {
+        var scale = ChartRange.Resolve(1, 1 + 1e-11, Options() with { Nice = false }, 5);
+
+        Assert.Equal((1, 1 + 1e-11), (scale.Minimum, scale.Maximum));
+    }
+
+    [Fact]
+    public void AGivenEndNextToTheLastValueKeepsTheOtherEndAway()
+    {
+        Assert.Equal(ChartRange.Resolve(0.1, 0.3, Options(0.3), 5), ChartRange.Resolve(0.1, 0.1 + 0.2, Options(0.3), 5));
+        Assert.Equal(ChartRange.Resolve(0.1 + 0.2, 1, Options(maximum: 0.1 + 0.2), 5), ChartRange.Resolve(0.3, 1, Options(maximum: 0.1 + 0.2), 5));
+    }
+
+    [Fact]
+    public void TwoGivenEndsAreKeptHoweverNearTheyAre()
+    {
+        var scale = ChartRange.Resolve(0, 1, Options(0.3, 0.1 + 0.2), 5);
+
+        Assert.Equal((0.3, 0.1 + 0.2), (scale.Minimum, scale.Maximum));
+    }
+
+    [Theory]
+    [InlineData(1e-310, 0)]
+    [InlineData(1.7e308, 1e300)]
+    public void EndsThatTheStepsCannotReachAreLimited(double value, double limited)
+    {
+        Assert.Equal(ChartRange.Resolve(-limited, limited, Options(), 5), ChartRange.Resolve(-value, value, Options(), 5));
+        Assert.Equal(ChartRange.Resolve(0, 0, Options(-limited), 5), ChartRange.Resolve(0, 0, Options(-value), 5));
+        Assert.Equal(ChartRange.Resolve(0, 0, Options(maximum: limited), 5), ChartRange.Resolve(0, 0, Options(maximum: value), 5));
+        Assert.Equal(ChartRange.Resolve(0, 0, Options() with { SoftMinimum = -limited, SoftMaximum = limited }, 5), ChartRange.Resolve(0, 0, Options() with { SoftMinimum = -value, SoftMaximum = value }, 5));
+    }
+
+    [Fact]
+    public void AnEndOfTheLogarithmicAxisIsNotLimited()
+    {
+        var scale = ChartRange.ResolveLog(-320, 305, Options(1e-310, 1e305), 1);
+
+        Assert.Equal(-310, scale.Minimum, 6);
+        Assert.Equal(305, scale.Maximum, 6);
+    }
+
     private static ChartRangeOptions Options(double? minimum = null, double? maximum = null) => new(minimum, maximum, null, null, false, true);
 }

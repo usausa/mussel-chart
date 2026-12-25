@@ -109,7 +109,7 @@ The `Example` project shows a monitoring dashboard, a page for each kind of char
 | **Data labels** | Values of the last point, the largest and the smallest, or every point of bars, range bars, lines and areas, left out where they would overlap |
 | **Screen readers** | A sentence for each chart with the title, the number of points and the largest and smallest values of each series, in Japanese or English |
 | **Export** | SVG, PNG and JPEG of every view as it is shown, a chart that scrolls with all of its categories, with or without the legend, as SVG that looks the same in apps such as Word |
-| **Hosting** | Interactive Server, WebAssembly (also trimmed) and Auto |
+| **Hosting** | Interactive Server, where times are in the zone of the server unless `TimeZone` is given, WebAssembly (also trimmed) and Auto |
 
 ## 📖 API
 

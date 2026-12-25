@@ -204,7 +204,8 @@ public sealed class StatE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
                 host.innerHTML = html;
                 document.body.append(host);
                 const root = host.firstElementChild;
-                const text = await takeExport(root, await exportView(root, 'svg', true, true, false, 1, 1)).text();
+                await exportView(root, 1, 'svg', true, true, false, 1, 1);
+                const text = await takeExport(root, 1).text();
                 host.remove();
                 return text;
             }

@@ -81,6 +81,21 @@ public sealed class MusselWidgetTests : BunitContext
     }
 
     [Theory]
+    [InlineData(null, null, "0,50 1,50 2,50")]
+    [InlineData(0.3, null, "0,96 1,96 2,96")]
+    [InlineData(null, 0.3, "0,4 1,4 2,4")]
+    [InlineData(0.3, 0.1 + 0.2, "0,96 1,4 2,96")]
+    public void ASparklineOfASpanBelowThePrecisionOfItsValuesIsFlatWithoutBothEnds(double? minimum, double? maximum, string points)
+    {
+        var cut = Render<MusselSparklineView>(parameters => parameters
+            .Add(static p => p.Values, [0.3, 0.1 + 0.2, 0.3])
+            .Add(static p => p.Minimum, minimum)
+            .Add(static p => p.Maximum, maximum));
+
+        Assert.Equal(points, cut.Find("polyline").GetAttribute("points"));
+    }
+
+    [Theory]
     [InlineData(Double.NaN)]
     [InlineData(Double.PositiveInfinity)]
     [InlineData(Double.NegativeInfinity)]

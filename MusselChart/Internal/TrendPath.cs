@@ -98,7 +98,7 @@ internal sealed class TrendPath
             high = Math.Max(high, 0);
         }
 
-        if (!(high > low))
+        if (((minimum is null) || (maximum is null)) && !ChartRange.HasSpan(low, high))
         {
             var onlyMaximum = (maximum is not null) && (minimum is null);
             var kept = Math.Abs(onlyMaximum ? high : low);

@@ -17,6 +17,8 @@ internal sealed class ChartExporter(Action render)
 
     private readonly List<TaskCompletionSource> rendering = [];
 
+    private int exportCount;
+
     public bool Disposed { get; private set; }
 
     public void Building()
@@ -57,6 +59,29 @@ internal sealed class ChartExporter(Action render)
         return ExportAsync(runtime, root, new ScriptOptions(jpeg ? "jpeg" : "png", options.IncludeLegend, jpeg || (options.Background == ChartExportBackground.Theme), true, scale, quality), cancellationToken);
     }
 
+    public static async Task DropExportAsync(IJSObjectReference target, params object?[] args)
+    {
+        try
+        {
+            await target.InvokeVoidAsync("dropExport", args).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException or ObjectDisposedException)
+        {
+        }
+    }
+
+    private static async Task<IJSStreamReference?> TakeExportAsync(IJSObjectReference target, params object?[] args)
+    {
+        try
+        {
+            return await target.InvokeAsync<IJSStreamReference>("takeExport", args).ConfigureAwait(true);
+        }
+        catch (JSDisconnectedException)
+        {
+            return null;
+        }
+    }
+
     private static async Task ReleaseAsync(IJSObjectReference module)
     {
         try
@@ -67,6 +92,9 @@ internal sealed class ChartExporter(Action render)
         {
         }
         catch (JSException)
+        {
+        }
+        catch (OperationCanceledException)
         {
         }
         catch (ObjectDisposedException)
@@ -85,6 +113,7 @@ internal sealed class ChartExporter(Action render)
         waiting.Add(rendered);
         render();
         IJSObjectReference? module = null;
+        var pending = 0;
         try
         {
             await rendered.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
@@ -94,18 +123,24 @@ internal sealed class ChartExporter(Action render)
             }
 
             module = await runtime.InvokeAsync<IJSObjectReference>("import", cancellationToken, ModulePath).ConfigureAwait(true);
-            var id = await module.InvokeAsync<int>("exportView", cancellationToken, element, options.Format, options.Legend, options.Background, options.Fonts, options.Scale, options.Quality).ConfigureAwait(true);
-            if (Disposed || (id == Empty))
+            pending = ++exportCount;
+            var state = await module.InvokeAsync<int>("exportView", cancellationToken, element, pending, options.Format, options.Legend, options.Background, options.Fonts, options.Scale, options.Quality).ConfigureAwait(true);
+            if (Disposed || (state == Empty))
             {
                 return new ChartExportResult(null, null);
             }
 
-            if (id == TooLarge)
+            if (state == TooLarge)
             {
                 return new ChartExportResult(null, ChartExportError.TooLarge);
             }
 
-            var reference = await module.InvokeAsync<IJSStreamReference>("takeExport", cancellationToken, element, id).ConfigureAwait(true);
+            if (await TakeExportAsync(module, element, pending).ConfigureAwait(true) is not { } reference)
+            {
+                return new ChartExportResult(null, null);
+            }
+
+            pending = 0;
             await using (reference.ConfigureAwait(true))
             {
                 if (Disposed)
@@ -137,6 +172,11 @@ internal sealed class ChartExporter(Action render)
             rendering.Remove(rendered);
             if (module is not null)
             {
+                if (pending > 0)
+                {
+                    _ = DropExportAsync(module, element, pending);
+                }
+
                 await ReleaseAsync(module).ConfigureAwait(true);
             }
         }

@@ -430,15 +430,15 @@ internal sealed class HeatmapLayout
         var (fixedMinimum, fixedMaximum) = ChartRange.FixedEnds(options.Minimum, options.Maximum);
         Minimum = fixedMinimum ?? (HasValues ? minimum : 0);
         Maximum = fixedMaximum ?? (HasValues ? maximum : 1);
-        if ((Maximum <= Minimum) && ((fixedMinimum is null) != (fixedMaximum is null)))
+        if (((fixedMinimum is null) || (fixedMaximum is null)) && !ChartRange.HasSpan(Minimum, Maximum))
         {
-            if (fixedMaximum is null)
+            if (fixedMinimum is not null)
             {
                 Maximum = ChartRange.Above(Minimum);
             }
             else
             {
-                Minimum = ChartRange.Below(Maximum);
+                Minimum = fixedMaximum is null ? Maximum : ChartRange.Below(Maximum);
             }
         }
     }

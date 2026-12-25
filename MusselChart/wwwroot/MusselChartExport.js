@@ -15,9 +15,8 @@ const OBJECT_BOUNDING_BOX = 2;
 const SWEEP_STEP = 2;
 const SWEEP_OVERLAP = 0.5;
 const results = new WeakMap();
-let exportCount = 0;
 
-export async function exportView(root, format, legend, background, fonts, scale, quality) {
+export async function exportView(root, id, format, legend, background, fonts, scale, quality) {
     if (!root.isConnected) {
         return 0;
     }
@@ -28,6 +27,7 @@ export async function exportView(root, format, legend, background, fonts, scale,
         return 0;
     }
 
+    const result = addResult(root, id);
     const layout = unrolledLayout(root);
     const frame = { ...shown, right: shown.right + layout.right, bottom: shown.bottom + layout.bottom };
     const state = createState(frame, legend, layout);
@@ -46,34 +46,41 @@ export async function exportView(root, format, legend, background, fonts, scale,
     const css = fonts ? await embedFonts(state.families, new Map()) : '';
     const language = root.closest('[lang]')?.getAttribute('lang') ?? '';
     const text = compose(state, view, fill, css, language);
-    let blob;
     if (format === 'svg') {
-        blob = new Blob([text], { type: 'image/svg+xml' });
+        result.blob = new Blob([text], { type: 'image/svg+xml' });
     } else {
-        const result = await rasterize(text, view.width, view.height, { format, scale, quality });
-        if (result.tooLarge) {
+        const image = await rasterize(text, view.width, view.height, { format, scale, quality });
+        if (image.tooLarge) {
             return -1;
         }
 
-        blob = result.blob;
+        result.blob = image.blob;
     }
 
-    exportCount++;
+    return 1;
+}
+
+function addResult(root, id) {
+    const result = { blob: null };
     let stored = results.get(root);
     if (!stored) {
         stored = new Map();
         results.set(root, stored);
     }
 
-    stored.set(exportCount, blob);
-    return exportCount;
+    stored.set(id, result);
+    return result;
 }
 
 export function takeExport(root, id) {
     const stored = results.get(root);
-    const blob = stored?.get(id) ?? new Blob([]);
+    const blob = stored?.get(id)?.blob ?? new Blob([]);
     stored?.delete(id);
     return blob;
+}
+
+export function dropExport(root, id) {
+    results.get(root)?.delete(id);
 }
 
 export function num(value) {
