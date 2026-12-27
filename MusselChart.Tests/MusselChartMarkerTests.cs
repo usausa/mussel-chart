@@ -16,7 +16,7 @@ public sealed class MusselChartMarkerTests : BunitContext
     }
 
     [Fact]
-    public void ASparseLineMarksEveryPointWithTheCapsOfALineOfNoLength()
+    public void ASparseLineMarksEveryPointWithTheCapsOfALineTooShortToSee()
     {
         var cut = RenderLine(Peak);
 
@@ -25,7 +25,7 @@ public sealed class MusselChartMarkerTests : BunitContext
         Assert.Equal("#2A78D6", group.GetAttribute("stroke"));
         Assert.Equal("8", group.GetAttribute("stroke-width"));
         Assert.Equal("round", group.GetAttribute("stroke-linecap"));
-        Assert.Equal(["M0,0h0M1,2h0M2,1h0"], group.QuerySelectorAll("path").Select(static x => x.GetAttribute("d")));
+        Assert.Equal(["M0,0h5e-4M1,2h5e-4M2,1h5e-4"], group.QuerySelectorAll("path").Select(static x => x.GetAttribute("d")));
         Assert.Null(cut.Find(".mussel-plot").GetAttribute("style"));
     }
 
@@ -48,7 +48,7 @@ public sealed class MusselChartMarkerTests : BunitContext
         Assert.Equal(2, paths.Count);
         Assert.Equal(32, Marks(paths[0]));
         Assert.Equal(8, Marks(paths[1]));
-        Assert.StartsWith("M32,0h0", paths[1], StringComparison.Ordinal);
+        Assert.StartsWith("M32,0h5e-4", paths[1], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class MusselChartMarkerTests : BunitContext
 
         var after = cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d")).ToList();
         Assert.Equal(before[0], after[0]);
-        Assert.Equal(before[1] + "M40,0h0", after[1]);
+        Assert.Equal(before[1] + "M40,0h5e-4", after[1]);
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class MusselChartMarkerTests : BunitContext
     {
         var cut = RenderLine(Isolated());
 
-        Assert.Equal(["M101,0h0M199,0h0"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d")));
+        Assert.Equal(["M101,0h5e-4M199,0h5e-4"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d")));
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class MusselChartMarkerTests : BunitContext
             items.Add(new Sample(Start.AddSeconds(201), 1));
             items.Add(new Sample(Start.AddSeconds(202), Double.NaN));
         });
-        await cut.WaitForAssertionAsync(() => Assert.Equal(["M201,0h0"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d"))));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(["M201,0h5e-4"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d"))));
 
         Assert.True(unmarked);
     }
@@ -145,7 +145,7 @@ public sealed class MusselChartMarkerTests : BunitContext
         });
         await cut.WaitForAssertionAsync(() => Assert.True(cut.RenderCount > renders));
 
-        Assert.Equal(["M101,0h0M199,0h0"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d")));
+        Assert.Equal(["M101,0h5e-4M199,0h5e-4"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d")));
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class MusselChartMarkerTests : BunitContext
         var unmarked = cut.FindAll(".mussel-point-markers").Count == 0;
 
         await cut.InvokeAsync(() => items[199] = items[199] with { Value = Double.NaN });
-        await cut.WaitForAssertionAsync(() => Assert.Equal(["M198,0h0"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d"))));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(["M198,0h5e-4"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d"))));
         await cut.InvokeAsync(() => items[199] = items[199] with { Value = 1 });
         await cut.WaitForAssertionAsync(() => Assert.Empty(cut.FindAll(".mussel-point-markers")));
 
@@ -172,7 +172,7 @@ public sealed class MusselChartMarkerTests : BunitContext
 
         var cut = RenderLine(items);
 
-        Assert.Equal(["M199,0h0"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d")));
+        Assert.Equal(["M199,0h5e-4"], cut.FindAll(".mussel-point-markers path").Select(static x => x.GetAttribute("d")));
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public sealed class MusselChartMarkerTests : BunitContext
 
         var groups = cut.FindAll(".mussel-point-markers");
         Assert.Equal(2, groups.Count);
-        Assert.Equal("M0,1h0M1,3h0M2,2h0", groups[1].QuerySelector("path")!.GetAttribute("d"));
+        Assert.Equal("M0,1h5e-4M1,3h5e-4M2,2h5e-4", groups[1].QuerySelector("path")!.GetAttribute("d"));
     }
 
     [Fact]
@@ -310,7 +310,7 @@ public sealed class MusselChartMarkerTests : BunitContext
         return items;
     }
 
-    private static int Marks(string path) => path.Split("h0", StringSplitOptions.RemoveEmptyEntries).Length;
+    private static int Marks(string path) => path.Split("h5e-4", StringSplitOptions.RemoveEmptyEntries).Length;
 
     private static (double X, double Y, double Width, double Height) Clip(IRenderedComponent<MusselChartView> cut)
     {

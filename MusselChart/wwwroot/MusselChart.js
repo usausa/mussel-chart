@@ -498,7 +498,8 @@ export function toPosition(chart, x) {
         return { kind, value: categories[index], index, source: chart };
     }
 
-    return { kind, value: Number(chart.querySelector('svg').dataset.base) + x };
+    const { base, scale } = positionBase(chart);
+    return { kind, value: base + (x / scale) };
 }
 
 export function fromPosition(chart, position) {
@@ -506,7 +507,13 @@ export function fromPosition(chart, position) {
         return position.source === chart ? position.index : readCategories(chart).indexOf(position.value);
     }
 
-    return position.value - Number(chart.querySelector('svg').dataset.base);
+    const { base, scale } = positionBase(chart);
+    return (position.value - base) * scale;
+}
+
+function positionBase(chart) {
+    const data = chart.querySelector('svg').dataset;
+    return { base: Number(data.base), scale: Number(data.positionScale ?? 1) };
 }
 
 function valueBase(chart, axis) {
@@ -803,11 +810,12 @@ export function formatPosition(chart, x) {
         return readCategories(chart)[x] ?? '';
     }
 
-    const position = Number(chart.querySelector('svg').dataset.base) + x;
+    const { base, scale } = positionBase(chart);
     if (kind === 'number') {
-        return formatValue(position, chart.dataset.xFormat, chart.dataset.culture);
+        return formatValue(base + (x / scale), chart.dataset.xFormat, chart.dataset.culture);
     }
 
+    const position = base + (Math.round((x / scale) * 1000) / 1000);
     return formatTime(position, offsetAt(chart.dataset.offset, chart.dataset.offsetChanges, position), chart.dataset.timeFormat ?? 'HH:mm:ss');
 }
 

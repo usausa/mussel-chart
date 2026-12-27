@@ -388,7 +388,7 @@ internal sealed class SeriesChunk
         builder.Append(x).Append(',').Append(CultureInfo.InvariantCulture, $"{y:G9}");
 
     internal static StringBuilder AppendMarker(StringBuilder builder, string x, double y) =>
-        AppendPoint(builder.Append('M'), x, y).Append("h0");
+        AppendPoint(builder.Append('M'), x, y).Append("h5e-4");
 }
 
 internal sealed class SeriesState

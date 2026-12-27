@@ -278,6 +278,20 @@ public sealed class MusselRadialBarViewTests : BunitContext
         Assert.Empty(cut.FindAll(".mussel-radial-caption"));
     }
 
+    [Theory]
+    [InlineData(Double.NaN)]
+    [InlineData(Double.PositiveInfinity)]
+    public void AMaximumOfAnItemThatIsNotFiniteLeavesTheOneOfTheView(double maximum)
+    {
+        var cut = Render<MusselRadialBarView>(parameters => parameters
+            .Add(static p => p.Items, [new ChartEntry("A", 30, null, maximum)])
+            .Add(static p => p.Maximum, 40)
+            .Add(static p => p.LegendValueMode, ChartLegendValueMode.Percent)
+            .Add(static p => p.Culture, CultureInfo.InvariantCulture));
+
+        Assert.Equal("75 %", cut.Find(".mussel-view-legend-value").TextContent);
+    }
+
     [Fact]
     public void TheTotalLeavesOutAnItemWithoutAValidRange()
     {

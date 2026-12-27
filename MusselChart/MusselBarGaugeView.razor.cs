@@ -169,7 +169,7 @@ public sealed partial class MusselBarGaugeView : IDisposable
         for (var i = 0; i < items.Count; i++)
         {
             var item = items[i];
-            var maximum = item.Maximum ?? Maximum;
+            var maximum = (item.Maximum is { } limit) && Double.IsFinite(limit) ? limit : Maximum;
             var range = (maximum / 2) - (Minimum / 2);
             var scaled = (range > 0) && Double.IsFinite(range);
             var known = Double.IsFinite(item.Value) && scaled;

@@ -180,6 +180,21 @@ public sealed class MusselWidgetTests : BunitContext
         Assert.Equal("0%", cut.Find(".mussel-gauge-bar > rect[fill-opacity='0.35']").GetAttribute("width"));
     }
 
+    [Theory]
+    [InlineData(Double.NaN)]
+    [InlineData(Double.PositiveInfinity)]
+    public void AMaximumOfAGaugeItemThatIsNotFiniteLeavesTheOneOfTheView(double maximum)
+    {
+        var cut = Render<MusselBarGaugeView>(parameters => parameters
+            .Add(static p => p.Items, [new ChartEntry("Shop", 30, null, maximum)])
+            .Add(static p => p.Maximum, 40)
+            .Add(static p => p.ValueMode, ChartBarGaugeValueMode.ValueOfMaximum)
+            .Add(static p => p.Culture, CultureInfo.InvariantCulture));
+
+        Assert.Equal("30 / 40", cut.Find(".mussel-gauge-value text").TextContent);
+        Assert.Equal("75%", cut.Find(".mussel-gauge-bar > rect[fill-opacity='0.35']").GetAttribute("width"));
+    }
+
     [Fact]
     public void GaugeDrawsRatioValueAndTarget()
     {

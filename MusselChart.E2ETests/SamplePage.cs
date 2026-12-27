@@ -17,7 +17,11 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
 
     public ILocator Message(string view) => page.Locator($".export-menu:has([data-view={view}]) .mud-error-text");
 
-    public Task OpenMenuAsync(string view) => page.Locator($"[data-action=export][data-view={view}] button").ClickAsync();
+    public async Task OpenMenuAsync(string view)
+    {
+        await Assertions.Expect(page.Locator("[data-action^=export-]")).ToHaveCountAsync(0).ConfigureAwait(true);
+        await page.Locator($"[data-action=export][data-view={view}] button").ClickAsync().ConfigureAwait(true);
+    }
 
     public Task<int[]> SizeAsync(string view) =>
         page.EvaluateAsync<int[]>(

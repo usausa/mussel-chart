@@ -128,7 +128,7 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         Assert.Equal("100", cut.Find("svg").GetAttribute("data-value-scale"));
         Assert.Equal(Pixels(cut, 0.001, 0.005, 0.003), Round(Points(cut.Find(".mussel-stroke path").GetAttribute("d")!).Select(x => Apply(matrix, x.X, x.Y).Y)));
 
-        foreach (var (second, value) in new[] { (6, 0d), (7, 50d), (8, 100d) })
+        foreach (var (second, value) in new[] { (6, 0d), (7, 5000d), (8, 10000d) })
         {
             buffer.Push(new Sample(Start.AddSeconds(second), value));
         }
@@ -136,7 +136,7 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         cut.Render();
 
         Assert.Null(cut.Find("svg").GetAttribute("data-value-scale"));
-        Assert.InRange(-Matrix(cut.Find(".mussel-plot"))[3], 1, 1000);
+        Assert.InRange(-Matrix(cut.Find(".mussel-plot"))[3], 0.001, 1000);
     }
 
     [Fact]
@@ -270,6 +270,24 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         Assert.Equal("0", line.GetAttribute("data-values")!.Split(' ')[2]);
     }
 
+    [Theory]
+    [InlineData(5e7)]
+    [InlineData(-5e7)]
+    public void ANewPointFarOutsideTheRangeIsWrittenWithinTheNumbersOfTheBrowsers(double value)
+    {
+        var buffer = new ChartRingBuffer<Sample>(10);
+        buffer.Push(new Sample(Start, 100));
+        var cut = RenderRange(buffer, -2400, 2400, ChartScaleDistribution.Linear);
+        Assert.Null(cut.Find("svg").GetAttribute("data-value-scale"));
+
+        buffer.Push(new Sample(Start.AddSeconds(1), value));
+        cut.Render();
+
+        var svg = cut.Find("svg");
+        Assert.Equal("0.1", svg.GetAttribute("data-value-scale"));
+        Assert.Equal((value - Number(svg, "data-value-base")) / 10, Points(cut.Find(".mussel-stroke path").GetAttribute("d")!).Last().Y);
+    }
+
     [Fact]
     public void WideningTheRangeAgainDrawsTheFarPointWhereItIs()
     {
@@ -300,25 +318,33 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         Assert.Equal(before + " 2,0.5", cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
 
-    [Fact]
-    public void StackedBarsOfANarrowSeriesTakeThePixelsOfTheSameBarsAThousandTimesTaller()
+    [Theory]
+    [InlineData(1, "100")]
+    [InlineData(1e10, "0.001")]
+    [InlineData(1e15, "1E-08")]
+    public void StackedBarsOfAnyHeightTakeThePixelsOfTheSameBarsOfPlainNumbers(double factor, string scale)
     {
-        var narrow = RenderStackedBars(1);
-        var wide = RenderStackedBars(1000);
+        var scaled = RenderStackedBars(factor);
+        var plain = RenderStackedBars(1000);
 
-        Assert.Equal("100", narrow.Find("svg").GetAttribute("data-value-scale"));
-        Assert.Equal(BarPixels(wide), BarPixels(narrow));
+        Assert.Equal(scale, scaled.Find("svg").GetAttribute("data-value-scale"));
+        Assert.Null(plain.Find("svg").GetAttribute("data-value-scale"));
+        Assert.InRange(-Matrix(scaled.Find(".mussel-plot"))[3], 0.001, 1000);
+        Assert.Equal(BarPixels(plain), BarPixels(scaled));
     }
 
-    [Fact]
-    public void AStackedSmoothAreaOfANarrowSeriesTakesThePixelsOfTheSameAreaAThousandTimesTaller()
+    [Theory]
+    [InlineData(1, "100")]
+    [InlineData(1e10, "0.001")]
+    [InlineData(1e15, "1E-08")]
+    public void AStackedSmoothAreaOfAnyHeightTakesThePixelsOfTheSameAreaOfPlainNumbers(double factor, string scale)
     {
-        var narrow = RenderStackedAreas(1);
-        var wide = RenderStackedAreas(1000);
+        var scaled = RenderStackedAreas(factor);
+        var plain = RenderStackedAreas(1000);
 
-        Assert.Equal("100", narrow.Find("svg").GetAttribute("data-value-scale"));
-        Assert.Equal(PathPixels(wide, ".mussel-fill path"), PathPixels(narrow, ".mussel-fill path"));
-        Assert.Equal(PathPixels(wide, ".mussel-stroke path"), PathPixels(narrow, ".mussel-stroke path"));
+        Assert.Equal(scale, scaled.Find("svg").GetAttribute("data-value-scale"));
+        Assert.Equal(PathPixels(plain, ".mussel-fill path"), PathPixels(scaled, ".mussel-fill path"));
+        Assert.Equal(PathPixels(plain, ".mussel-stroke path"), PathPixels(scaled, ".mussel-stroke path"));
     }
 
     [Fact]

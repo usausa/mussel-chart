@@ -36,6 +36,8 @@ public sealed partial class MusselChartView
 
     private double drawnScale;
 
+    private double PositionLength => drawnLength > 0 ? drawnLength : Orientation == ChartOrientation.Horizontal ? Height : Width;
+
     private bool AppendsInOrder()
     {
         foreach (var (state, _, start, count) in reads)
@@ -137,8 +139,7 @@ public sealed partial class MusselChartView
         var (first, last) = MeasureDownsampledSpan();
         var start = Double.IsFinite(window.Start) ? window.Start : first;
         var end = Double.IsFinite(window.End) ? window.End : last;
-        var length = drawnLength > 0 ? drawnLength : Orientation == ChartOrientation.Horizontal ? Height : Width;
-        var shift = ChooseShift((end - start) / length, downsampleShift, xKind == ChartXKind.Time);
+        var shift = ChooseShift((end - start) / PositionLength, downsampleShift, xKind == ChartXKind.Time);
         var reset = rebuilt || (shift != downsampleShift) || !window.HasSameEnds(downsampleWindow);
         downsampleShift = shift;
         Downsample(reset, window);
@@ -200,9 +201,7 @@ public sealed partial class MusselChartView
     {
         if (xKind == ChartXKind.Time)
         {
-            var axis = xAxis as DateTimeAxis;
-            var size = axis?.WindowSize;
-            var (fixedStart, fixedEnd) = ChartTime.FixedEnds(size is null ? axis?.Minimum : null, axis?.Maximum, zone);
+            var (fixedStart, fixedEnd, size) = FixedTimeEnds();
             double? start = fixedStart;
             double? end = fixedEnd;
             if (size is { } window)
@@ -587,7 +586,7 @@ public sealed partial class MusselChartView
         var log = IsLogOf(state);
         var text = FormatX(point.X);
         var (top, bottom) = Place(state, point.Top, point.Bottom, log);
-        var entry = new ChunkPoint(point.Sequence, text, xKind == ChartXKind.Number ? point.X - numberBase : point.X, top, bottom, point.Value)
+        var entry = new ChunkPoint(point.Sequence, text, PlaceX(point.X), top, bottom, point.Value)
         {
             Owner = point.Owner,
             Thinned = true

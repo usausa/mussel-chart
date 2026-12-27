@@ -517,6 +517,20 @@ public sealed class MusselHeatmapViewTests : BunitContext
         Assert.All(layout.ScaleLabels, static x => Assert.True(x.X + ChartText.Measure(x.Text, HeatmapLayout.LabelFontSize) <= 592, x.Text));
     }
 
+    [Theory]
+    [InlineData(ChartLegendPosition.Right, 40d)]
+    [InlineData(ChartLegendPosition.Right, 1e5)]
+    [InlineData(ChartLegendPosition.Right, Double.PositiveInfinity)]
+    [InlineData(ChartLegendPosition.Bottom, Double.PositiveInfinity)]
+    public void AScaleOfAnyHeightHasAThousandLabelsAtMost(ChartLegendPosition position, double height)
+    {
+        var layout = new HeatmapLayout();
+
+        layout.Update(600, height, new HeatmapLayoutOptions { LegendPosition = position, Culture = CultureInfo.InvariantCulture }, [new HeatmapEntry(null, "1", null, 0), new HeatmapEntry(null, "2", null, 1e6)]);
+
+        Assert.InRange(layout.ScaleLabels.Count, 2, 1000);
+    }
+
     [Fact]
     public void ScaleLabelsOnTheLeftStayClearOfTheRowNames()
     {

@@ -12,6 +12,8 @@ public sealed partial class MusselChartView
 
     private const double AnnotationLabelBaseline = 12;
 
+    private const double FarAnnotationReach = 1e6;
+
     private const string DefaultAnnotationDash = "4 4";
 
     private readonly string annotationClipId = "mussel-" + Guid.NewGuid().ToString("N")[..12];
@@ -209,8 +211,10 @@ public sealed partial class MusselChartView
     {
         var map = primary.Map;
         var horizontal = map.Horizontal;
-        var scaleP = map.ScaleP;
-        var shift = (xKind == ChartXKind.Time) && (baseTicks == 0) ? Math.Floor(position.Start) : 0;
+        var drawn = map.DrawnP;
+        var positionOrigin = OriginOf(position.Start);
+        var shift = xKind == ChartXKind.Time ? positionOrigin : 0;
+        var far = Math.Max(FarAnnotationReach / positionScale.Value, MeasureReach(position.Start, position.End) * 2);
         foreach (var (key, annotation) in xAnnotations)
         {
             var (low, high) = PositionSpan(annotation);
@@ -247,8 +251,8 @@ public sealed partial class MusselChartView
                 continue;
             }
 
-            var start = FormatX(low - shift);
-            var end = FormatX(high - shift);
+            var start = FormatX(Math.Max(low, positionOrigin - far) - shift);
+            var end = FormatX(Math.Min(high, positionOrigin + far) - shift);
             var visible = Math.Max(low, position.Start);
             var corner = FormatX(visible - shift);
             if (horizontal)
@@ -259,7 +263,7 @@ public sealed partial class MusselChartView
             else
             {
                 xAnnotationBands.Add(new AnnotationBand(key, $"M{start},{plotTopText}H{end}V{plotBottomText}H{start}Z", annotation.Color));
-                AddAnnotationLabel(xAnnotationLabels, key, ChartFormat.Pixel(AnnotationLabelGap), ChartFormat.Pixel(plot.Top + AnnotationLabelBaseline), "start", Truncate(annotation.Label, (Math.Min(high, position.End) - visible) * scaleP), annotation.Color, $"translate:{corner}px 0px");
+                AddAnnotationLabel(xAnnotationLabels, key, ChartFormat.Pixel(AnnotationLabelGap), ChartFormat.Pixel(plot.Top + AnnotationLabelBaseline), "start", Truncate(annotation.Label, (Math.Min(high, position.End) - visible) * map.ScaleP), annotation.Color, $"translate:{corner}px 0px");
             }
         }
 
@@ -272,13 +276,13 @@ public sealed partial class MusselChartView
 
         xAnnotationClipWidth = ChartFormat.Pixel(plot.Right - plot.Left);
         xAnnotationClipHeight = ChartFormat.Pixel(plot.Bottom - plot.Top);
-        var origin = (horizontal ? map.OriginY : map.OriginX) + (shift * scaleP);
+        var origin = (horizontal ? map.OriginY : map.OriginX) + (shift * map.ScaleP);
         xAnnotationTransform = horizontal
-            ? String.Create(CultureInfo.InvariantCulture, $"matrix(1 0 0 {scaleP:G9} 0 {origin:0.###})")
-            : String.Create(CultureInfo.InvariantCulture, $"matrix({scaleP:G9} 0 0 1 {origin:0.###} 0)");
+            ? String.Create(CultureInfo.InvariantCulture, $"matrix(1 0 0 {drawn:G9} 0 {origin:0.###})")
+            : String.Create(CultureInfo.InvariantCulture, $"matrix({drawn:G9} 0 0 1 {origin:0.###} 0)");
         xAnnotationStyle = horizontal
-            ? String.Create(CultureInfo.InvariantCulture, $"--mussel-inverse-y:{1 / scaleP:G9}")
-            : String.Create(CultureInfo.InvariantCulture, $"--mussel-inverse-x:{1 / scaleP:G9}");
+            ? String.Create(CultureInfo.InvariantCulture, $"--mussel-inverse-y:{1 / drawn:G9}")
+            : String.Create(CultureInfo.InvariantCulture, $"--mussel-inverse-x:{1 / drawn:G9}");
     }
 
     private (double Low, double High) PositionSpan(ChartAnnotation annotation)

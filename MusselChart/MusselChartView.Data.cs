@@ -1,6 +1,7 @@
 namespace MusselChart;
 
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 using MusselChart.Internal;
 
@@ -26,6 +27,12 @@ public sealed partial class MusselChartView
 
     private readonly List<string> categories = [];
 
+    private readonly WrittenScale positionScale = new();
+
+    private readonly WrittenScale valueScale = new();
+
+    private readonly WrittenScale secondaryValueScale = new();
+
     private bool rebuildRequired = true;
 
     private bool refreshRequested;
@@ -43,10 +50,6 @@ public sealed partial class MusselChartView
     private double secondaryValueBase;
 
     private bool hasSecondaryValueBase;
-
-    private double valueScale = 1;
-
-    private double secondaryValueScale = 1;
 
     private ChartXKind xKind;
 
@@ -66,8 +69,10 @@ public sealed partial class MusselChartView
         refreshRequested = false;
         var ordered = orderedStates;
         ordered.Clear();
+        hasSecondaryAxis = secondaryAxis is not null;
         foreach (var series in seriesList)
         {
+            hasSecondaryAxis = hasSecondaryAxis || (series.YAxis == ChartAxisTarget.Secondary);
             WatchSource(series.Source);
             if (!states.TryGetValue(series, out var state))
             {
@@ -113,6 +118,9 @@ public sealed partial class MusselChartView
             secondary.ClearFrame();
         }
 
+        primary.Prepare(yAxis, primaryLog);
+        secondary.Prepare(secondaryAxis, secondaryLog);
+        PrepareAnnotations();
         var appendable = (xKind == ChartXKind.Time) && (stackMode == ChartStackMode.Normal) && StacksShareSources(ordered);
         var appended = Read(ordered);
         var rebuild = rebuildRequired || !appendable || !appended || !AppendsInOrder() || !CanRevise();
@@ -134,14 +142,20 @@ public sealed partial class MusselChartView
             }
 
             var leftmost = Double.PositiveInfinity;
+            var rightmost = Double.NegativeInfinity;
             if (xKind != ChartXKind.Time)
             {
                 foreach (var (state, _, start, count) in reads)
                 {
-                    for (var i = start; i < start + count; i++)
+                    var numeric = state.Visible && (state.Series.XKind == ChartXKind.Number);
+                    foreach (ref readonly var point in CollectionsMarshal.AsSpan(state.Data).Slice(start, count))
                     {
-                        var point = state.Data[i];
-                        leftmost = state.Visible && (state.Series.XKind == ChartXKind.Number) && Double.IsFinite(point.Number) ? Math.Min(leftmost, point.Number) : leftmost;
+                        if (numeric && Double.IsFinite(point.Number))
+                        {
+                            leftmost = Math.Min(leftmost, point.Number);
+                            rightmost = Math.Max(rightmost, point.Number);
+                        }
+
                         if ((xKind == ChartXKind.Category) && (point.Category is { } category))
                         {
                             AddCategory(category);
@@ -152,6 +166,7 @@ public sealed partial class MusselChartView
 
             baseTicks = (xKind == ChartXKind.Time) && (OldestVisibleTicks() is { } first) ? first - (first % TimeSpan.TicksPerSecond) : 0;
             numberBase = (xKind == ChartXKind.Number) && Double.IsFinite(leftmost) ? leftmost : 0;
+            EstimatePositionScale(leftmost, rightmost);
             baseText = xKind == ChartXKind.Time
                 ? ((baseTicks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerSecond).ToString(CultureInfo.InvariantCulture)
                 : numberBase.ToString(CultureInfo.InvariantCulture);
@@ -186,18 +201,20 @@ public sealed partial class MusselChartView
             }
         }
 
-        if (!hasValueBase && (FindOrigin(ChartAxisTarget.Primary, primaryLog) is { } lowest))
+        if (!hasValueBase && (MeasureReads(ChartAxisTarget.Primary, primaryLog) is { } primaryReads))
         {
-            valueBase = primary.ResolveOrigin(lowest);
+            valueBase = primary.ResolveOrigin(primaryReads.Lowest);
             valueBaseText = valueBase.ToString(CultureInfo.InvariantCulture);
             hasValueBase = true;
+            EstimateValueScale(valueScale, primary, primaryReads, valueBase);
         }
 
-        if (!hasSecondaryValueBase && (FindOrigin(ChartAxisTarget.Secondary, secondaryLog) is { } secondaryLowest))
+        if (!hasSecondaryValueBase && (MeasureReads(ChartAxisTarget.Secondary, secondaryLog) is { } secondaryReads))
         {
-            secondaryValueBase = secondary.ResolveOrigin(secondaryLowest);
+            secondaryValueBase = secondary.ResolveOrigin(secondaryReads.Lowest);
             secondaryValueBaseText = secondaryValueBase.ToString(CultureInfo.InvariantCulture);
             hasSecondaryValueBase = true;
+            EstimateValueScale(secondaryValueScale, secondary, secondaryReads, secondaryValueBase);
         }
 
         foreach (var (state, read, start, count) in reads)
@@ -301,6 +318,25 @@ public sealed partial class MusselChartView
         }
 
         return oldest;
+    }
+
+    private long? NewestVisibleTicks()
+    {
+        long? newest = null;
+        foreach (var (state, _, start, count) in reads)
+        {
+            for (var i = start + count - 1; state.Visible && (i >= start); i--)
+            {
+                var time = state.Data[i].Ticks;
+                if (time != 0)
+                {
+                    newest = Math.Max(newest ?? time, time);
+                    break;
+                }
+            }
+        }
+
+        return newest;
     }
 
     private static long? FirstTicks(SeriesState state, long kept, int start, int count)
@@ -450,38 +486,55 @@ public sealed partial class MusselChartView
     private long GetStackSlot(double x, in ChartPointData point) =>
         xKind == ChartXKind.Time ? point.Ticks : BitConverter.DoubleToInt64Bits(x);
 
-    private string FormatX(double x) => xKind switch
-    {
-        ChartXKind.Time => ChartFormat.Coordinate(x),
-        ChartXKind.Number => ChartFormat.Position(x - numberBase),
-        _ => ChartFormat.Position(x)
-    };
+    private double PlaceX(double x) => (xKind == ChartXKind.Number ? x - numberBase : x) * positionScale.Value;
+
+    private string FormatX(double x) => xKind == ChartXKind.Time ? ChartFormat.Time(x, positionScale.Value) : ChartFormat.Position(PlaceX(x));
 
     private double ValueBaseOf(SeriesState state) => state.Series.YAxis == ChartAxisTarget.Secondary ? secondaryValueBase : valueBase;
 
-    private double ValueScaleOf(SeriesState state) => state.Series.YAxis == ChartAxisTarget.Secondary ? secondaryValueScale : valueScale;
+    private double ValueScaleOf(SeriesState state) => state.Series.YAxis == ChartAxisTarget.Secondary ? secondaryValueScale.Value : valueScale.Value;
 
     private bool IsLogOf(SeriesState state) => state.Series.YAxis == ChartAxisTarget.Secondary ? secondaryLog : primaryLog;
 
-    private double? FindOrigin(ChartAxisTarget axis, bool log)
+    private ValueReads? MeasureReads(ChartAxisTarget axis, bool log)
     {
-        var lowest = Double.PositiveInfinity;
+        var percent = stackMode == ChartStackMode.Percent;
+        var origin = Double.PositiveInfinity;
+        var (low, high) = (Double.PositiveInfinity, Double.NegativeInfinity);
+        var (stackLow, stackHigh) = (0d, 0d);
         var found = false;
+        var fromZero = false;
         foreach (var (state, _, start, count) in reads)
         {
-            if (!state.Visible || (state.Series.YAxis != axis))
+            var series = state.Series;
+            if (!state.Visible || (series.YAxis != axis))
             {
                 continue;
             }
 
-            var range = state.Series.Kind == ChartSeriesKind.RangeBar;
-            for (var i = start; i < start + count; i++)
+            var range = series.Kind == ChartSeriesKind.RangeBar;
+            var (lowest, highest) = (Double.PositiveInfinity, Double.NegativeInfinity);
+            foreach (ref readonly var point in CollectionsMarshal.AsSpan(state.Data).Slice(start, count))
             {
-                var point = state.Data[i];
                 found = found || Double.IsFinite(point.Value);
-                lowest = Lower(lowest, point.Value, log);
-                lowest = range ? Lower(lowest, point.Low, log) : lowest;
+                Include(point.Value, log, ref lowest, ref highest);
+                if (range)
+                {
+                    Include(point.Low, log, ref lowest, ref highest);
+                }
             }
+
+            fromZero = fromZero || (series.Kind is ChartSeriesKind.Area or ChartSeriesKind.Bar);
+            origin = Math.Min(origin, lowest);
+            if (series.StackKey is not null)
+            {
+                stackLow += percent ? 0 : Math.Min(lowest, 0);
+                stackHigh = percent ? 100 : stackHigh + Math.Max(highest, 0);
+                (lowest, highest) = (stackLow, stackHigh);
+            }
+
+            low = Math.Min(low, lowest);
+            high = Math.Max(high, highest);
         }
 
         if (!found)
@@ -491,14 +544,46 @@ public sealed partial class MusselChartView
 
         if (log)
         {
-            return Double.IsFinite(lowest) ? Math.Log10(lowest) : 0;
+            return Double.IsFinite(origin) ? new ValueReads(Math.Log10(origin), Math.Log10(origin), Math.Log10(high), fromZero) : default;
         }
 
-        return stackMode == ChartStackMode.Percent ? 0 : lowest;
+        return new ValueReads(percent ? 0 : origin, low, high, fromZero);
     }
 
-    private static double Lower(double lowest, double value, bool log) =>
-        Double.IsFinite(value) && (!log || (value > 0)) ? Math.Min(lowest, value) : lowest;
+    private static void Include(double value, bool log, ref double lowest, ref double highest)
+    {
+        if (Double.IsFinite(value) && (!log || (value > 0)))
+        {
+            lowest = Math.Min(lowest, value);
+            highest = Math.Max(highest, value);
+        }
+    }
+
+    private void EstimatePositionScale(double leftmost, double rightmost)
+    {
+        switch (xKind)
+        {
+            case ChartXKind.Category:
+                positionScale.Reset();
+                break;
+            case ChartXKind.Number:
+                var scale = ResolveNumberScale(leftmost, rightmost, PositionLength);
+                positionScale.Estimate(PositionLength / (scale.Maximum - scale.Minimum), Math.Max(MeasureReach(scale.Minimum, scale.Maximum), rightmost - numberBase));
+                break;
+            default:
+                var newest = NewestVisibleTicks();
+                var window = ResolveTimeWindow(FixedTimeEnds(), OldestVisibleTicks(), newest, 0);
+                positionScale.Estimate(PositionLength / (window.End - window.Start), Math.Max(MeasureReach(window.Start, window.End), newest is { } last ? ToSeconds(last) : 0));
+                break;
+        }
+    }
+
+    private void EstimateValueScale(WrittenScale scale, ValueAxisState axis, in ValueReads values, double origin)
+    {
+        var (length, spacing) = Orientation == ChartOrientation.Horizontal ? (Width, TickGenerator.HorizontalLabelSpacing) : (Height, TickGenerator.VerticalLabelSpacing);
+        var range = ResolveValueRange(axis, values.Low, values.High, values.FromZero, length, spacing, null);
+        scale.Estimate(length / (range.Maximum - range.Minimum), Math.Abs(Math.Max(range.Maximum, values.High) - origin));
+    }
 
     private void CollectTotals()
     {
@@ -559,7 +644,7 @@ public sealed partial class MusselChartView
         var ownerSequence = 0L;
         if (!state.Downsampled && (kind == ChartSeriesKind.Area) && (stackKey is not null) && (state.Chunks.Count > 0) && (state.Chunks[^1].Last.Owner is { } previousOwner))
         {
-            state.Chunks[^1].RefreshOwnerTangent(^1, GetOwnerTangent(previousOwner, state.Chunks[^1].Last.OwnerSequence, log) * scale);
+            state.Chunks[^1].RefreshOwnerTangent(^1, GetOwnerTangent(previousOwner, state.Chunks[^1].Last.OwnerSequence, log) * scale / positionScale.Value);
         }
 
         if ((stackKey is not null) && Double.IsFinite(value))
@@ -569,7 +654,7 @@ public sealed partial class MusselChartView
         }
 
         state.AddPoint(new SeriesPoint(sequence, point.Ticks, x, value, top, bottom) { Owner = owner });
-        if (state.Downsampled)
+        if (state.Downsampled || !state.Visible)
         {
             return;
         }
@@ -599,11 +684,11 @@ public sealed partial class MusselChartView
         }
 
         var (drawnTop, drawnBottom) = Place(state, top, bottom, log);
-        var entry = new ChunkPoint(sequence, text, xKind == ChartXKind.Number ? x - numberBase : x, drawnTop, drawnBottom, value)
+        var entry = new ChunkPoint(sequence, text, PlaceX(x), drawnTop, drawnBottom, value)
         {
             Owner = owner,
             OwnerSequence = ownerSequence,
-            OwnerTangent = GetOwnerTangent(owner, ownerSequence, log) * scale
+            OwnerTangent = GetOwnerTangent(owner, ownerSequence, log) * scale / positionScale.Value
         };
         AddChunkPoint(state, entry, stackKey is not null, log);
         if (!log || (top > 0))
@@ -643,7 +728,7 @@ public sealed partial class MusselChartView
 
     private void DropLeftPoints(List<SeriesState> visible, double start)
     {
-        var limit = xKind == ChartXKind.Number ? start - numberBase : start;
+        var limit = PlaceX(start);
         foreach (var state in visible)
         {
             var dropped = state.DropBefore(limit);
@@ -652,7 +737,7 @@ public sealed partial class MusselChartView
                 var chunk = state.Chunks[i];
                 if (chunk.First.Owner is { } owner)
                 {
-                    chunk.RefreshOwnerTangent(0, GetOwnerTangent(owner, chunk.First.OwnerSequence, IsLogOf(state)) * ValueScaleOf(state));
+                    chunk.RefreshOwnerTangent(0, GetOwnerTangent(owner, chunk.First.OwnerSequence, IsLogOf(state)) * ValueScaleOf(state) / positionScale.Value);
                 }
             }
         }
@@ -759,4 +844,6 @@ public sealed partial class MusselChartView
             }
         }
     }
+
+    private readonly record struct ValueReads(double Lowest, double Low, double High, bool FromZero);
 }

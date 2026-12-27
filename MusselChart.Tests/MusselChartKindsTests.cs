@@ -409,6 +409,25 @@ public sealed class MusselChartKindsTests : BunitContext
     }
 
     [Theory]
+    [InlineData(0d)]
+    [InlineData(5d)]
+    public void ASingleBarOnANumericXAxisStandsInTheMiddle(double x)
+    {
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.Culture, CultureInfo.InvariantCulture)
+            .AddChildContent<NumericXAxis>()
+            .AddChildContent<BarSeries<PointItem>>(series => series
+                .Add(static p => p.Items, [new PointItem(x, 3)])
+                .Add(static p => p.XValue, static x => x.X)
+                .Add(static p => p.Y, static x => x.Y)));
+
+        var plot = cut.Find("clipPath rect");
+        var middle = Double.Parse(plot.GetAttribute("x")!, CultureInfo.InvariantCulture) + (Double.Parse(plot.GetAttribute("width")!, CultureInfo.InvariantCulture) / 2);
+        var label = cut.FindAll(".mussel-axis text[text-anchor='middle']").Single(t => t.TextContent == x.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(middle, Double.Parse(label.GetAttribute("x")!, CultureInfo.InvariantCulture), 2);
+    }
+
+    [Theory]
     [InlineData(ChartMarkerShape.Square)]
     [InlineData(ChartMarkerShape.Diamond)]
     public void ScatterShapesAreDrawnAsPaths(ChartMarkerShape shape)

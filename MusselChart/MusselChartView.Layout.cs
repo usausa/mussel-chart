@@ -58,10 +58,6 @@ public sealed partial class MusselChartView
 
     private const double TickLength = 4;
 
-    private const double MaxPlotScale = 1000;
-
-    private const double MinPlotScale = 1;
-
     private const double MaxOriginDistance = 1e5;
 
     private const double MinFarDistance = 1e6;
@@ -147,10 +143,6 @@ public sealed partial class MusselChartView
     private string valueBaseText = "0";
 
     private string secondaryValueBaseText = "0";
-
-    private string? valueScaleText;
-
-    private string? secondaryValueScaleText;
 
     private string clipX = string.Empty;
 
@@ -238,7 +230,6 @@ public sealed partial class MusselChartView
         visible.Clear();
         primary.Visible.Clear();
         secondary.Visible.Clear();
-        hasSecondaryAxis = secondaryAxis is not null;
         var hasData = false;
         var live = false;
         var markerMargin = 0d;
@@ -247,7 +238,6 @@ public sealed partial class MusselChartView
             var series = seriesList[i];
             var state = states[series];
             state.Color = series.Color ?? ChartColor.At(palette, i);
-            hasSecondaryAxis = hasSecondaryAxis || (series.YAxis == ChartAxisTarget.Secondary);
             if (!state.Visible)
             {
                 continue;
@@ -265,13 +255,10 @@ public sealed partial class MusselChartView
             }
         }
 
-        PrepareAnnotations();
         var horizontal = Orientation == ChartOrientation.Horizontal;
         var positionLabelsVisible = (xAxis?.IsVisible ?? true) && (xAxis?.LabelsVisible ?? true);
         secondary.Shown = secondary.Visible.Count > 0;
         primary.Shown = !secondary.Shown || (primary.Visible.Count > 0);
-        primary.Prepare(yAxis, primaryLog);
-        secondary.Prepare(secondaryAxis, secondaryLog);
         TrackValueZoom(hasData);
         var titles = horizontal
             ? new TitleAxes(TitleOf(xAxis, true), null, TitleOf(yAxis, primary.Shown), TitleOf(secondaryAxis, secondary.Shown))
@@ -342,10 +329,10 @@ public sealed partial class MusselChartView
         drawnLength = positionLength;
         drawnScale = scaleP;
         var offsetP = (horizontal ? plotTop : plotLeft) - (position.Start * scaleP);
-        MapValueAxis(primary, horizontal, scaleP, offsetP, valueLength, horizontal ? plotLeft : plotBottom, valueBase, valueScale);
+        MapValueAxis(primary, horizontal, scaleP, offsetP, valueLength, horizontal ? plotLeft : plotBottom, valueBase, valueScale.Value);
         if (hasSecondaryAxis)
         {
-            MapValueAxis(secondary, horizontal, scaleP, offsetP, valueLength, horizontal ? plotLeft : plotBottom, secondaryValueBase, secondaryValueScale);
+            MapValueAxis(secondary, horizontal, scaleP, offsetP, valueLength, horizontal ? plotLeft : plotBottom, secondaryValueBase, secondaryValueScale.Value);
         }
 
         foreach (var state in visible)
@@ -453,43 +440,34 @@ public sealed partial class MusselChartView
         var scale = axis.Scale;
         var scaleV = valueLength / (scale.Maximum - scale.Minimum);
         axis.Map = horizontal
-            ? new PlotMap(true, scaleP, offsetP, scaleV, valueStart - (scale.Minimum * scaleV), numberBase, origin, valueFactor)
-            : new PlotMap(false, scaleP, offsetP, scaleV, valueStart + (scale.Minimum * scaleV), numberBase, origin, valueFactor);
+            ? new PlotMap(true, scaleP, offsetP, scaleV, valueStart - (scale.Minimum * scaleV), numberBase, origin, positionScale.Value, valueFactor)
+            : new PlotMap(false, scaleP, offsetP, scaleV, valueStart + (scale.Minimum * scaleV), numberBase, origin, positionScale.Value, valueFactor);
         axis.Transform = axis.Map.Matrix;
         axis.MarkerTransform = axis.Map.Translation;
     }
 
     private bool Refit()
     {
-        var primaryScale = FitValueScale(valueScale, primary.Map.ScaleV);
-        var secondaryScale = hasSecondaryAxis ? FitValueScale(secondaryValueScale, secondary.Map.ScaleV) : secondaryValueScale;
-        var reframed = primary.Reframe(hasValueBase ? valueBase : null);
-        reframed = (hasSecondaryAxis && secondary.Reframe(hasSecondaryValueBase ? secondaryValueBase : null)) || reframed;
-        if (primaryScale.Equals(valueScale) && secondaryScale.Equals(secondaryValueScale) && !reframed)
-        {
-            return false;
-        }
-
-        valueScale = primaryScale;
-        secondaryValueScale = secondaryScale;
-        valueScaleText = ScaleText(primaryScale);
-        secondaryValueScaleText = ScaleText(secondaryScale);
-        rebuildRequired = true;
-        return true;
+        var changed = FitValueAxis(primary, valueScale, hasValueBase ? valueBase : null);
+        changed = (hasSecondaryAxis && FitValueAxis(secondary, secondaryValueScale, hasSecondaryValueBase ? secondaryValueBase : null)) || changed;
+        changed = ((xKind != ChartXKind.Category) && positionScale.Fit(drawnScale, MeasureReach(drawnPosition.Start, drawnPosition.End))) || changed;
+        rebuildRequired = rebuildRequired || changed;
+        return changed;
     }
 
-    private static double FitValueScale(double current, double scaleV)
+    private static bool FitValueAxis(ValueAxisState axis, WrittenScale scale, double? origin)
     {
-        var drawn = scaleV / current;
-        if (!Double.IsFinite(scaleV) || ((drawn <= MaxPlotScale) && ((current <= 1) || (drawn >= MinPlotScale))))
-        {
-            return current;
-        }
-
-        return scaleV > MaxPlotScale ? Math.Pow(10, Math.Ceiling(Math.Log10(scaleV / MaxPlotScale))) : 1;
+        var reframed = axis.Reframe(origin);
+        return scale.Fit(axis.Map.ScaleV, axis.MeasureReach(axis.ResolveOrigin(origin ?? 0))) || reframed;
     }
 
-    private static string? ScaleText(double scale) => scale > 1 ? scale.ToString(CultureInfo.InvariantCulture) : null;
+    private double MeasureReach(double start, double end)
+    {
+        var origin = OriginOf(start);
+        return Math.Max(Math.Abs(start - origin), Math.Abs(end - origin));
+    }
+
+    private double OriginOf(double start) => xKind == ChartXKind.Number ? numberBase : (xKind == ChartXKind.Time) && (baseTicks == 0) ? Math.Floor(start) : 0;
 
     private void GroupPlots()
     {
@@ -618,12 +596,10 @@ public sealed partial class MusselChartView
             return new PositionWindow(Double.NegativeInfinity, Double.PositiveInfinity);
         }
 
-        var axisTime = xAxis as DateTimeAxis;
-        var size = axisTime?.WindowSize;
-        var (fixedStart, fixedEnd) = ChartTime.FixedEnds(size is null ? axisTime?.Minimum : null, axisTime?.Maximum, zone);
+        var ends = FixedTimeEnds();
         long? earliest = null;
         long? latest = null;
-        if (hasData && (((size is null) && (fixedStart is null)) || (fixedEnd is null)))
+        if (hasData && (((ends.Size is null) && (ends.Start is null)) || (ends.End is null)))
         {
             foreach (var state in visible)
             {
@@ -650,7 +626,20 @@ public sealed partial class MusselChartView
             }
         }
 
-        var half = (long)(MeasureBarSpacing(visible) * TimeSpan.TicksPerSecond / 2);
+        return ResolveTimeWindow(ends, earliest, latest, (long)(MeasureBarSpacing(visible) * TimeSpan.TicksPerSecond / 2));
+    }
+
+    private (long? Start, long? End, TimeSpan? Size) FixedTimeEnds()
+    {
+        var axis = xAxis as DateTimeAxis;
+        var size = axis?.WindowSize;
+        var (start, end) = ChartTime.FixedEnds(size is null ? axis?.Minimum : null, axis?.Maximum, zone);
+        return (start, end, size);
+    }
+
+    private PositionWindow ResolveTimeWindow(in (long? Start, long? End, TimeSpan? Size) ends, long? earliest, long? latest, long half)
+    {
+        var (fixedStart, fixedEnd, size) = ends;
         var end = fixedEnd ?? (latest + half) ?? DateTime.UtcNow.Ticks;
         var start = size is { } window ? end - window.Ticks : fixedStart ?? (earliest - half) ?? (end - TimeSpan.TicksPerMinute);
         if (end <= start)
@@ -729,7 +718,6 @@ public sealed partial class MusselChartView
 
     private PositionRange ResolveNumberPosition(List<SeriesState> visible, double length)
     {
-        var axis = xAxis as NumericAxisBase;
         var minimum = Double.PositiveInfinity;
         var maximum = Double.NegativeInfinity;
         foreach (var state in visible)
@@ -764,10 +752,16 @@ public sealed partial class MusselChartView
         }
 
         (minimum, maximum) = ChartRange.Pad(minimum, maximum, bubbleExtent, length);
+        var scale = ResolveNumberScale(minimum, maximum, length);
+        return new PositionRange(scale.Minimum, scale.Maximum, scale);
+    }
+
+    private AxisScale ResolveNumberScale(double minimum, double maximum, double length)
+    {
+        var axis = xAxis as NumericAxisBase;
         var options = new ChartRangeOptions(axis?.Minimum, axis?.Maximum, axis?.SoftMinimum, axis?.SoftMaximum, false, axis?.NiceRange ?? false);
         var divisions = TickGenerator.GetMaxDivisions(length, Orientation == ChartOrientation.Horizontal ? TickGenerator.VerticalLabelSpacing : TickGenerator.HorizontalLabelSpacing, xAxis?.MaxLabelCount);
-        var scale = ChartRange.Resolve(minimum, maximum, options, divisions);
-        return new PositionRange(scale.Minimum, scale.Maximum, scale);
+        return ChartRange.Resolve(minimum, maximum, options, divisions);
     }
 
     private void ResolveValueScales(in PositionWindow window, double length, double spacing)
@@ -803,10 +797,15 @@ public sealed partial class MusselChartView
             maximum = Math.Max(maximum, high);
         }
 
+        return ResolveValueRange(axis, minimum, maximum, axis.Visible.Exists(static x => x.Series.Kind is ChartSeriesKind.Area or ChartSeriesKind.Bar), length, spacing, aligned);
+    }
+
+    private static AxisScale ResolveValueRange(ValueAxisState axis, double minimum, double maximum, bool fromZero, double length, double spacing, ValueAxisState? aligned)
+    {
         IncludeAnnotations(axis, ref minimum, ref maximum);
         (minimum, maximum) = ChartRange.Pad(minimum, maximum, axis.BubbleExtent, length);
         var settings = axis.Axis;
-        var includeZero = settings?.IncludeZero ?? axis.Visible.Exists(static x => x.Series.Kind is ChartSeriesKind.Area or ChartSeriesKind.Bar);
+        var includeZero = (settings?.IncludeZero ?? fromZero) || (minimum == 0);
         var options = new ChartRangeOptions(settings?.Minimum, settings?.Maximum, settings?.SoftMinimum, settings?.SoftMaximum, includeZero, settings?.NiceRange ?? true);
         return CreateValueScale(axis, minimum, maximum, options, length, spacing, aligned);
     }
@@ -1208,6 +1207,7 @@ public sealed partial class MusselChartView
             total += width;
         }
 
+        var drawn = scaleP / positionScale.Value;
         foreach (var state in visible)
         {
             if (!IsBarKind(state.Series.Kind))
@@ -1222,7 +1222,7 @@ public sealed partial class MusselChartView
             }
 
             var width = widths[state.BarSlot];
-            state.PlaceBars((start + (width / 2)) / scaleP, width / scaleP, xKind != ChartXKind.Time);
+            state.PlaceBars((start + (width / 2)) / drawn, width / drawn, xKind != ChartXKind.Time);
             state.BarHitStart = (state.BarSlot == 0 ? -column / 2 : start - (gap / 2)) / scaleP;
             state.BarHitEnd = (state.BarSlot == count - 1 ? column / 2 : start + width + (gap / 2)) / scaleP;
         }
@@ -1625,17 +1625,19 @@ public sealed partial class MusselChartView
 
     private readonly record struct PositionRange(double Start, double End, AxisScale Scale);
 
-    private readonly record struct PlotMap(bool Horizontal, double ScaleP, double OffsetP, double ScaleV, double OffsetV, double PositionBase, double ValueBase, double ValueScale)
+    private readonly record struct PlotMap(bool Horizontal, double ScaleP, double OffsetP, double ScaleV, double OffsetV, double PositionBase, double ValueBase, double PositionScale, double ValueScale)
     {
         public string Matrix => Horizontal
-            ? String.Create(CultureInfo.InvariantCulture, $"matrix(0 {ScaleP:G9} {DrawnScale:G9} 0 {OriginX:0.###} {OriginY:0.###})")
-            : String.Create(CultureInfo.InvariantCulture, $"matrix({ScaleP:G9} 0 0 {-DrawnScale:G9} {OriginX:0.###} {OriginY:0.###})");
+            ? String.Create(CultureInfo.InvariantCulture, $"matrix(0 {DrawnP:G9} {DrawnV:G9} 0 {OriginX:0.###} {OriginY:0.###})")
+            : String.Create(CultureInfo.InvariantCulture, $"matrix({DrawnP:G9} 0 0 {-DrawnV:G9} {OriginX:0.###} {OriginY:0.###})");
 
         public string Translation => String.Create(CultureInfo.InvariantCulture, $"translate({OriginX:0.###} {OriginY:0.###})");
 
-        public string InverseScale => String.Create(CultureInfo.InvariantCulture, $"--mussel-inverse-x:{1 / ScaleP:G9};--mussel-inverse-y:{1 / DrawnScale:G9}");
+        public string InverseScale => String.Create(CultureInfo.InvariantCulture, $"--mussel-inverse-x:{1 / DrawnP:G9};--mussel-inverse-y:{1 / DrawnV:G9}");
 
-        public double DrawnScale => ScaleV / ValueScale;
+        public double DrawnP => ScaleP / PositionScale;
+
+        public double DrawnV => ScaleV / ValueScale;
 
         public double OriginX => Horizontal ? OffsetV + (ValueBase * ScaleV) : OffsetP + (PositionBase * ScaleP);
 
@@ -1697,7 +1699,7 @@ public sealed partial class MusselChartView
 
         public bool Shown { get; set; }
 
-        public bool LabelsVisible { get; private set; }
+        public bool LabelsVisible => Shown && (Axis?.IsVisible ?? true) && (Axis?.LabelsVisible ?? true);
 
         public bool Percent { get; set; }
 
@@ -1720,7 +1722,6 @@ public sealed partial class MusselChartView
             Axis = axis;
             Log = log;
             LogBase = axis?.LogBase ?? 10;
-            LabelsVisible = Shown && (axis?.IsVisible ?? true) && (axis?.LabelsVisible ?? true);
         }
 
         public double Coordinate(double value) => Log ? LogScale.Coordinate(value) : value;
@@ -1748,6 +1749,13 @@ public sealed partial class MusselChartView
         }
 
         public double ResolveOrigin(double origin) => pinnedOrigin ?? origin;
+
+        public double MeasureReach(double origin)
+        {
+            var low = Math.Min(Scale.Minimum, readLow);
+            var high = Math.Max(Scale.Maximum, readHigh);
+            return Math.Max(Math.Abs(low - origin), Math.Abs(high - origin));
+        }
 
         public bool Reframe(double? origin)
         {

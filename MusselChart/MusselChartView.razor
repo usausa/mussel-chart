@@ -14,7 +14,7 @@
             @{
                 void DrawChart(string css, string width, string height, string viewBox, bool still)
                 {
-                    <svg class="@css" role="@(summaryText is null ? null : "img")" aria-label="@summaryText" width="@width" height="@height" viewBox="@viewBox" data-base="@baseText" data-value-base="@valueBaseText" data-value-scale="@valueScaleText" data-secondary-value-base="@(hasSecondaryAxis ? secondaryValueBaseText : null)" data-secondary-value-scale="@(hasSecondaryAxis ? secondaryValueScaleText : null)">
+                    <svg class="@css" role="@(summaryText is null ? null : "img")" aria-label="@summaryText" width="@width" height="@height" viewBox="@viewBox" data-base="@baseText" data-position-scale="@positionScale.Text" data-value-base="@valueBaseText" data-value-scale="@valueScale.Text" data-secondary-value-base="@(hasSecondaryAxis ? secondaryValueBaseText : null)" data-secondary-value-scale="@(hasSecondaryAxis ? secondaryValueScale.Text : null)">
                         @{
                             DrawParts(true, still);
                         }

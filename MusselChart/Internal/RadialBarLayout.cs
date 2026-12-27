@@ -193,7 +193,7 @@ internal sealed class RadialBarLayout
         for (var i = 0; i < items.Count; i++)
         {
             var item = items[i];
-            var maximum = item.Maximum ?? options.Maximum;
+            var maximum = (item.Maximum is { } limit) && Double.IsFinite(limit) ? limit : options.Maximum;
             var range = (maximum / 2) - (options.Minimum / 2);
             var valid = Double.IsFinite(item.Value) && (range > 0) && Double.IsFinite(range);
             if (valid)

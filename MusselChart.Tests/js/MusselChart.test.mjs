@@ -237,6 +237,14 @@ test('a numeric position adds the base of its chart', () => {
     assert.equal(fromPosition(chart('999990'), position), 12);
 });
 
+test('a position is carried between charts of different scales', () => {
+    const chart = (base, positionScale) => ({ dataset: { xKind: 'number' }, querySelector: () => ({ dataset: { base, positionScale } }) });
+    const position = toPosition(chart('1000000', '0.01'), 2);
+    assert.deepEqual(position, { kind: 'number', value: 1000200 });
+    assert.equal(fromPosition(chart('999990', '10'), position), 2100);
+    assert.equal(fromPosition(chart('999990'), position), 210);
+});
+
 test('series values add the value base unless the line keeps its own values', () => {
     const element = (attributes, dataset = {}) => ({ getAttribute: (name) => attributes[name] ?? null, dataset });
     const lines = [element({ d: 'M0,0 1,65' }), element({ d: 'M2,3' }, { values: '7' })];
@@ -287,6 +295,12 @@ test('a position is written with the base of its chart, and a time with the offs
     const time = chart({ offset: '60', offsetChanges: '1792890000,120', timeFormat: 'HH:mm:ss' }, '1792889000');
     assert.equal(formatPosition(time, 999), '02:59:59');
     assert.equal(formatPosition(time, 1000), '02:00:00');
+});
+
+test('a position written smaller is shown as the number or the second it stands for', () => {
+    const chart = (dataset, base) => ({ dataset, querySelector: () => ({ dataset: { base, positionScale: '0.01' } }) });
+    assert.equal(formatPosition(chart({ xKind: 'number', xFormat: 'N0', culture: 'en-US' }, '1000000'), 2), '1,000,200');
+    assert.equal(formatPosition(chart({ offset: '0', timeFormat: 'HH:mm:ss' }, '0'), 0.29), '00:00:29');
 });
 
 test('a horizontal tooltip starts at the plot and stays inside the chart', () => {

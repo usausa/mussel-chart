@@ -226,6 +226,9 @@ internal static class ChartFormat
 
     public static string Position(double value) => value.ToString("G9", CultureInfo.InvariantCulture);
 
+    public static string Time(double seconds, double scale) =>
+        scale < 1 ? (Math.Round(seconds * 1000) / (1000 / scale)).ToString(CultureInfo.InvariantCulture) : Coordinate(seconds * scale);
+
     public static string LevelClass(ChartThresholdLevel level) => level switch
     {
         ChartThresholdLevel.Good => "mussel-good",

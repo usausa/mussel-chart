@@ -60,6 +60,8 @@ internal sealed class HeatmapLayout
 
     private const double ScaleVerticalSpacing = 20;
 
+    private const int MaxScaleLabels = 1000;
+
     private const double LabelWidthRatio = 1d / 3;
 
     private readonly Dictionary<string, int> rowIndexes = new(StringComparer.Ordinal);
@@ -242,7 +244,7 @@ internal sealed class HeatmapLayout
 
         ResolveRange();
         scaleCount = 0;
-        PlaceScale(MeasureScaleEnds(Math.Max(2, (int)Math.Floor(bounds.Height / (LabelHeight + ScaleVerticalSpacing)))));
+        PlaceScale(MeasureScaleEnds(GetScaleCapacity(bounds.Height, LabelHeight + ScaleVerticalSpacing)));
         PlaceCells();
         if (ShowsScale && IsScaleVertical && (CellCount > 0) && ((Maximum / 2) - (Minimum / 2) > 0))
         {
@@ -773,7 +775,7 @@ internal sealed class HeatmapLayout
     private int ChooseScaleCount(double length)
     {
         var widest = Math.Max(ChartText.Measure(FormatValue(Minimum), LabelFontSize), ChartText.Measure(FormatValue(Maximum), LabelFontSize));
-        var count = Math.Max(2, (int)Math.Floor(length / (IsScaleVertical ? LabelHeight + ScaleVerticalSpacing : widest + ScaleLabelSpacing)));
+        var count = GetScaleCapacity(length, IsScaleVertical ? LabelHeight + ScaleVerticalSpacing : widest + ScaleLabelSpacing);
         while ((count > 2) && !FitsScale(count, length))
         {
             count--;
@@ -781,6 +783,8 @@ internal sealed class HeatmapLayout
 
         return count;
     }
+
+    private static int GetScaleCapacity(double length, double extent) => Math.Clamp((int)Math.Floor(length / extent), 2, MaxScaleLabels);
 
     private bool FitsScale(int count, double length)
     {
