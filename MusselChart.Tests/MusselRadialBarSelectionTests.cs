@@ -123,6 +123,63 @@ public sealed class MusselRadialBarSelectionTests : BunitContext
     }
 
     [Fact]
+    public async Task TheCenterShowsTheRingThatWasSelectedLast()
+    {
+        var lists = new List<IReadOnlyList<ChartEntry>>();
+        var cut = RenderRings([], parameters => parameters.Add(static p => p.MultiSelectEnabled, true).Add(static p => p.SelectedItemsChanged, lists.Add));
+
+        await Tap(cut, RingStart(cut, 2));
+        await Tap(cut, RingStart(cut, 1));
+        var center = cut.Find(".mussel-radial-center").TextContent;
+        var classes = cut.FindAll("g.mussel-ring").Select(static x => x.GetAttribute("class")).ToList();
+        await Tap(cut, RingStart(cut, 1));
+
+        Assert.Equal("25%", center);
+        Assert.Equal(["mussel-ring mussel-dimmed", "mussel-ring", "mussel-ring"], classes);
+        Assert.Equal("75%", cut.Find(".mussel-radial-center").TextContent);
+        Assert.Equal([[Entries[2]], [Entries[2], Entries[1]], [Entries[2]]], lists);
+    }
+
+    [Fact]
+    public void AnEntryThatIsNotThereYetDimsNoRing()
+    {
+        var cut = RenderRings([], static parameters => parameters.Add(static p => p.SelectedItem, new ChartEntry("D", 10)));
+
+        Assert.Empty(cut.FindAll(".mussel-dimmed"));
+    }
+
+    [Fact]
+    public void ALastRingWhoseValueDoesNotFitLeavesTheCenterEmpty()
+    {
+        ChartEntry[] entries = [new("A", 5), new("B", 1000000)];
+        var layout = new RadialBarLayout();
+
+        ChartCenterText? Center(double size, int[] selected)
+        {
+            layout.Update(size, size, new RadialBarLayoutOptions { CenterValueMode = ChartCenterValueMode.Selected, Selected = selected }, entries);
+            return layout.Center;
+        }
+
+        var size = Enumerable.Range(10, 200).First(x => (Center(x, [0]) is not null) && (Center(x, [1]) is null));
+
+        Assert.Null(Center(size, [0, 1]));
+        Assert.NotNull(Center(size, [1, 0]));
+    }
+
+    [Fact]
+    public void TheCenterSkipsASelectedRingWithoutAValue()
+    {
+        ChartEntry[] entries = [Entries[0], Entries[1], new("C", Double.NaN)];
+        var cut = Render<MusselRadialBarView>(parameters => parameters
+            .Add(static p => p.Items, entries)
+            .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
+            .Add(static p => p.MultiSelectEnabled, true)
+            .Add(static p => p.SelectedItems, [entries[1], entries[2]]));
+
+        Assert.Equal("25%", cut.Find(".mussel-radial-center").TextContent);
+    }
+
+    [Fact]
     public async Task ASelectedRingTakesTheCenterFromCenterText()
     {
         var cut = RenderRings([], static parameters => parameters.Add(static p => p.CenterText, "Goal"));
@@ -146,6 +203,18 @@ public sealed class MusselRadialBarSelectionTests : BunitContext
     }
 
     [Fact]
+    public async Task ATapTellsWhetherItSelectedARing()
+    {
+        var cut = RenderRings([]);
+
+        Assert.Equal(
+            [true, true, false, true, false],
+            new[] { await Tap(cut, RingStart(cut, 0)), await Tap(cut, RingStart(cut, 1)), await Tap(cut, RingStart(cut, 1)), await Tap(cut, RingStart(cut, 0)), await Tap(cut, (-1, -1)) });
+        cut.Render(static parameters => parameters.Add(static p => p.SelectionMode, ChartSelectionMode.None));
+        Assert.Null(await Tap(cut, RingStart(cut, 0)));
+    }
+
+    [Fact]
     public void TheTotalCenterStaysWhenARingIsSelected()
     {
         var cut = RenderRings([], static parameters => parameters
@@ -156,7 +225,7 @@ public sealed class MusselRadialBarSelectionTests : BunitContext
         Assert.Equal(2, cut.FindAll("g.mussel-ring.mussel-dimmed").Count);
     }
 
-    private static Task Tap(IRenderedComponent<MusselRadialBarView> cut, (double X, double Y) point) =>
+    private static Task<bool?> Tap(IRenderedComponent<MusselRadialBarView> cut, (double X, double Y) point) =>
         cut.InvokeAsync(() => new ChartScriptBridge(cut.Instance).OnTapAsync(point.X, point.Y));
 
     private static (double X, double Y) RingStart(IRenderedComponent<MusselRadialBarView> cut, int ring)

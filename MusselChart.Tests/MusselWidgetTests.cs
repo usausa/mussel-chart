@@ -77,14 +77,14 @@ public sealed class MusselWidgetTests : BunitContext
             .Add(static p => p.Value, 1d)
             .Add(p => p.TrendValues, [value, value, value]));
 
-        Assert.Equal("0,50 1,50 2,50", cut.Find(".mussel-stat-trend-line").GetAttribute("points"));
+        Assert.Equal("M0,50 1,50 2,50", cut.Find(".mussel-stat-trend-line").GetAttribute("d"));
     }
 
     [Theory]
-    [InlineData(null, null, "0,50 1,50 2,50")]
-    [InlineData(0.3, null, "0,96 1,96 2,96")]
-    [InlineData(null, 0.3, "0,4 1,4 2,4")]
-    [InlineData(0.3, 0.1 + 0.2, "0,96 1,4 2,96")]
+    [InlineData(null, null, "M0,50 1,50 2,50")]
+    [InlineData(0.3, null, "M0,96 1,96 2,96")]
+    [InlineData(null, 0.3, "M0,4 1,4 2,4")]
+    [InlineData(0.3, 0.1 + 0.2, "M0,96 1,4 2,96")]
     public void ASparklineOfASpanBelowThePrecisionOfItsValuesIsFlatWithoutBothEnds(double? minimum, double? maximum, string points)
     {
         var cut = Render<MusselSparklineView>(parameters => parameters
@@ -92,7 +92,7 @@ public sealed class MusselWidgetTests : BunitContext
             .Add(static p => p.Minimum, minimum)
             .Add(static p => p.Maximum, maximum));
 
-        Assert.Equal(points, cut.Find("polyline").GetAttribute("points"));
+        Assert.Equal(points, cut.Find(".mussel-sparkline-line").GetAttribute("d"));
     }
 
     [Theory]
@@ -365,7 +365,7 @@ public sealed class MusselWidgetTests : BunitContext
 
         cut.Render();
 
-        Assert.Equal(3, cut.Find("polyline").GetAttribute("points")!.Split(' ').Length);
+        Assert.Equal(3, cut.Find(".mussel-sparkline-line").GetAttribute("d")!.Split(' ').Length);
     }
 
     [Fact]
@@ -373,7 +373,7 @@ public sealed class MusselWidgetTests : BunitContext
     {
         var cut = Render<MusselSparklineView>(parameters => parameters.Add(static p => p.Values, new[] { 1e308, -1e308, 0 }));
 
-        Assert.DoesNotContain("NaN", cut.Find("polyline").GetAttribute("points"), StringComparison.Ordinal);
+        Assert.DoesNotContain("NaN", cut.Find(".mussel-sparkline-line").GetAttribute("d"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -383,7 +383,7 @@ public sealed class MusselWidgetTests : BunitContext
             .Add(static p => p.Values, new[] { -1e308 })
             .Add(static p => p.Maximum, -1.7e308));
 
-        Assert.DoesNotContain("NaN", cut.Find("polyline").GetAttribute("points"), StringComparison.Ordinal);
+        Assert.DoesNotContain("NaN", cut.Find(".mussel-sparkline-line").GetAttribute("d"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -405,6 +405,29 @@ public sealed class MusselWidgetTests : BunitContext
         Assert.Equal(plain.Find(".mussel-gauge-value text").TextContent, wide.Find(".mussel-gauge-value text").TextContent);
     }
 
+    [Theory]
+    [InlineData(new[] { 0, 1, Double.NaN, 1, 0 }, "M0,96 1,4 M3,4 4,96", "M0,100 0,96 1,4 1,100ZM3,100 3,4 4,96 4,100Z")]
+    [InlineData(new[] { Double.NaN, 0, 1, Double.PositiveInfinity, Double.NegativeInfinity, 1, 0, Double.NaN }, "M1,96 2,4 M5,4 6,96", "M1,100 1,96 2,4 2,100ZM5,100 5,4 6,96 6,100Z")]
+    [InlineData(new[] { 0, Double.NaN, 1, Double.NaN, 0 }, "M0,96 M2,4 M4,96", "M0,100 0,96 0,100ZM2,100 2,4 2,100ZM4,100 4,96 4,100Z")]
+    [InlineData(new[] { Double.NaN, Double.NaN }, "", "")]
+    public void AMissingValueBreaksALineAndAnArea(double[] values, string line, string area)
+    {
+        var sparkline = Render<MusselSparklineView>(parameters => parameters
+            .Add(p => p.Values, values)
+            .Add(static p => p.Kind, ChartSparklineKind.Area));
+        var stat = Render<MusselStatView>(parameters => parameters
+            .Add(static p => p.Value, 1d)
+            .Add(p => p.TrendValues, values));
+        var background = Render<MusselStatView>(parameters => parameters
+            .Add(static p => p.Value, 1d)
+            .Add(p => p.TrendValues, values)
+            .Add(static p => p.TrendPlacement, ChartTrendPlacement.Background));
+
+        Assert.Equal([area, line], sparkline.FindAll("path").Select(static x => x.GetAttribute("d")));
+        Assert.Equal([area, line], stat.FindAll(".mussel-stat-trend path").Select(static x => x.GetAttribute("d")));
+        Assert.Equal([area, line], background.FindAll(".mussel-stat-trend-background path").Select(static x => x.GetAttribute("d")));
+    }
+
     [Fact]
     public void SparklineDrawsLineOrBars()
     {
@@ -414,7 +437,7 @@ public sealed class MusselWidgetTests : BunitContext
             .Add(static p => p.Values, [1d, -2, 3])
             .Add(static p => p.Kind, ChartSparklineKind.Bar));
 
-        Assert.Equal(4, line.Find("polyline").GetAttribute("points")!.Split(' ').Length);
+        Assert.Equal(4, line.Find(".mussel-sparkline-line").GetAttribute("d")!.Split(' ').Length);
         Assert.Equal("0 0 3 100", line.Find("svg").GetAttribute("viewBox"));
         Assert.Equal(3, bars.FindAll("rect").Count);
     }
@@ -438,9 +461,7 @@ public sealed class MusselWidgetTests : BunitContext
         Assert.Equal(["-", "-"], gauge.FindAll(".mussel-gauge-value text").Select(static x => x.TextContent));
         Assert.Equal(["#5794F2", "#5794F2"], gauge.FindAll(".mussel-gauge-value text").Select(static x => x.GetAttribute("fill")));
         Assert.Equal(["0%", "0%"], gauge.FindAll(".mussel-gauge-bar > rect[fill-opacity='0.35']").Select(static x => x.GetAttribute("width")));
-        var points = area.Find("polygon").GetAttribute("points")!.Split(' ');
-        Assert.StartsWith("2,", points[0], StringComparison.Ordinal);
-        Assert.StartsWith("3,", points[^1], StringComparison.Ordinal);
+        Assert.Equal("M2,100 2,96 3,4 3,100Z", area.Find(".mussel-sparkline-area").GetAttribute("d"));
     }
 
     [Fact]
@@ -461,8 +482,8 @@ public sealed class MusselWidgetTests : BunitContext
 
         Assert.Equal("color: " + ChartColor.Other, stat.Find(".mussel-stat-value").GetAttribute("style"));
         Assert.Equal(ChartColor.Other, gauge.Find(".mussel-gauge-value text").GetAttribute("fill"));
-        Assert.Equal(ChartColor.Other, line.Find("polyline").GetAttribute("stroke"));
-        Assert.Equal(ChartPalettes.DefaultLight[0], plain.Find("polyline").GetAttribute("stroke"));
+        Assert.Equal(ChartColor.Other, line.Find(".mussel-sparkline-line").GetAttribute("stroke"));
+        Assert.Equal(ChartPalettes.DefaultLight[0], plain.Find(".mussel-sparkline-line").GetAttribute("stroke"));
     }
 
     [Theory]
@@ -497,8 +518,8 @@ public sealed class MusselWidgetTests : BunitContext
             .Add(static p => p.Values, [102d, 105])
             .Add(static p => p.Maximum, 100d));
 
-        Assert.Equal("0,96 1,96 2,96", below.Find("polyline").GetAttribute("points"));
-        Assert.Equal("0,4 1,4", above.Find("polyline").GetAttribute("points"));
+        Assert.Equal("M0,96 1,96 2,96", below.Find(".mussel-sparkline-line").GetAttribute("d"));
+        Assert.Equal("M0,4 1,4", above.Find(".mussel-sparkline-line").GetAttribute("d"));
     }
 
     [Fact]

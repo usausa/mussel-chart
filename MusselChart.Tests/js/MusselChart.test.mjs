@@ -1,80 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attach, barEntry, clipBounds, compact, fillTooltip, formatPosition, formatTime, fromPosition, horizontalTooltipLeft, hoverEntries, inView, isSafeColor, nearestMarker, offsetAt, pathPoints, plotMatrix, readSeries, seenBounds, toPosition, viewOf } from '../../MusselChart/wwwroot/MusselChart.js';
+import { attach, barEntry, clipBounds, fillTooltip, fromPosition, horizontalTooltipLeft, hoverDots, inView, isSafeColor, nearestMarker, pathPoints, plotMatrix, readSeries, seenBounds, toPosition, viewOf } from '../../MusselChart/wwwroot/MusselChart.js';
 
 const parentNode = { dataset: { offset: '0.5' } };
 const rect = (attributes, dataset) => ({ getAttribute: (name) => attributes[name], dataset, parentNode });
 
-test('compact notation moves to the next unit after rounding', () => {
-    const cases = [
-        [0, '0'],
-        [0.004, '0.004'],
-        [1234.567, '1,234.57'],
-        [2.675, '2.68'],
-        [1.005, '1.01'],
-        [-2.675, '-2.68'],
-        [12350, '12.4K'],
-        [-12350, '-12.4K'],
-        [9999.999, '10,000'],
-        [12345, '12.3K'],
-        [99995, '100K'],
-        [999499, '999K'],
-        [999999, '1M'],
-        [-999999, '-1M'],
-        [1234567, '1.23M'],
-        [999999999, '1B'],
-        [1e15, '1,000T'],
-        [1e33, '1,000,000,000,000,000,000,000T'],
-        [1e34, '10,000,000,000,000,000,000,000T'],
-    ];
-    for (const [value, expected] of cases) {
-        assert.equal(compact(value, 'en-US'), expected, String(value));
-    }
-});
-
-test('compact notation keeps three significant digits below one and an exponent below a millionth', () => {
-    const cases = [
-        [0.003, '0.003'],
-        [0.0123, '0.0123'],
-        [0.456, '0.456'],
-        [0.12345, '0.123'],
-        [-0.0123, '-0.0123'],
-        [0.0004565, '0.000457'],
-        [0.9996, '1'],
-        [0.000001, '0.000001'],
-        [0.0000012345, '0.00000123'],
-        [1.23e-7, '1.23e-7'],
-        [-1.235e-7, '-1.24e-7'],
-        [1e-7, '1e-7'],
-        [9.996e-7, '1e-6'],
-        [5e-324, '5e-324'],
-    ];
-    for (const [value, expected] of cases) {
-        assert.equal(compact(value, 'en-US'), expected, String(value));
-    }
-
-    assert.equal(compact(0.0123, 'de-DE'), '0,0123');
-    assert.equal(compact(1.23e-7, 'de-DE'), '1,23e-7');
-});
-
-test('compact notation groups the thousands of four digits in every culture', () => {
-    assert.equal(compact(1234.5, 'es-ES'), '1.234,5');
-    assert.equal(compact(-1234.5, 'es-ES'), '-1.234,5');
-    assert.equal(compact(1e15, 'es-ES'), '1.000T');
-});
-
-test('hover dots leave out the points outside the clip and keep their rows', () => {
+test('hover dots leave out the points outside the clip and the series without a point there', () => {
     const matrix = { a: 10, b: 0, c: 0, d: -1, e: 50, f: 200 };
     const bounds = { left: 40, top: 8, right: 600, bottom: 212 };
     const series = [
-        { title: 'in', color: '#111', format: '', kind: 'Line', values: new Map([[1, { y: 100, value: 100 }]]) },
-        { title: 'out', color: '#222', format: '', kind: 'Line', values: new Map([[1, { y: 250, value: 250 }]]) },
+        { color: '#111', kind: 'Line', values: new Map([[1, { y: 100 }]]) },
+        { color: '#222', kind: 'Line', values: new Map([[1, { y: 250 }]]) },
+        { color: '#333', kind: 'Line', values: new Map([[2, { y: 100 }]]) },
+        { color: '#444', kind: 'Bar', values: new Map([[1, { y: 50, center: 1.5 }]]) },
     ];
 
-    const { dots, rows } = hoverEntries(series, 1, matrix, bounds, 'en-US');
-
-    assert.deepEqual(dots, [[60, 100, '#111']]);
-    assert.deepEqual(rows, [['#111', 'in', '100'], ['#222', 'out', '250']]);
+    assert.deepEqual(hoverDots(series, 1, matrix, bounds), [[60, 100, '#111'], [65, 150, '#444']]);
 });
 
 test('the nearest marker is chosen among the markers inside the clip', () => {
@@ -84,7 +25,8 @@ test('the nearest marker is chosen among the markers inside the clip', () => {
     const matrix = { a: 10, b: 0, c: 0, d: -1, e: 0, f: 100 };
     const bounds = { left: 0, top: 0, right: 100, bottom: 100 };
 
-    assert.equal(nearestMarker([{ group: { querySelectorAll: () => [outside, inside] } }], matrix, matrix, bounds, 10, -50).marker, inside);
+    const item = { group: { querySelectorAll: () => [outside, inside] } };
+    assert.deepEqual(nearestMarker([item], matrix, matrix, bounds, 10, -50), { item, x: 2, y: 50, matrix });
     assert.equal(nearestMarker([{ group: { querySelectorAll: () => [outside] } }], matrix, matrix, bounds, 10, -50), null);
 });
 
@@ -94,12 +36,12 @@ test('a marker drawn past an end of the plot is neither found nor read', () => {
     const matrix = { a: 10, b: 0, c: 0, d: -1, e: 0, f: 100 };
     const bounds = { left: 0, top: 0, right: 100, bottom: 100 };
     const group = {
-        dataset: { title: 'p', color: '#fff', format: '', kind: 'Bubble' },
+        dataset: { color: '#fff', kind: 'Bubble' },
         querySelectorAll: (selector) => (selector === '.mussel-markers > *' ? [past, inside] : []),
     };
-    const chart = { querySelectorAll: () => [group], querySelector: () => ({ dataset: { valueBase: '0' } }) };
+    const chart = { querySelectorAll: () => [group], querySelector: () => null };
 
-    assert.equal(nearestMarker([{ group }], matrix, matrix, bounds, 10, -50).marker, inside);
+    assert.equal(nearestMarker([{ group }], matrix, matrix, bounds, 10, -50).x, 2);
     assert.equal(nearestMarker([{ group: { querySelectorAll: () => [past] } }], matrix, matrix, bounds, 10, -50), null);
     assert.deepEqual([...readSeries(chart)[0].values.keys()], [2]);
 });
@@ -138,25 +80,6 @@ test('the clip bounds come from the rect of the clip path', () => {
     assert.deepEqual(clipBounds(chart), { left: 40, top: 6, right: 630, bottom: 222 });
 });
 
-test('times are written as Unix seconds plus the time zone offset', () => {
-    assert.equal(formatTime(1803859200, 0, 'M/d'), '3/1');
-    assert.equal(formatTime(1803859200, 540, 'yyyy-M-d HH:mm'), '2027-3-1 09:00');
-});
-
-test('a time before an offset change uses the earlier offset', () => {
-    assert.equal(offsetAt('60', '1792890000,120', 1792889999), 120);
-    assert.equal(offsetAt('60', '1792890000,120', 1792890000), 60);
-    assert.equal(offsetAt('540', undefined, 1792889999), 540);
-});
-
-test('a time between two offset changes uses the offset of its period', () => {
-    const changes = '1772953200,-300 1793512800,-240';
-    assert.equal(offsetAt('-300', changes, 1772953199), -300);
-    assert.equal(offsetAt('-300', changes, 1772953200), -240);
-    assert.equal(offsetAt('-300', changes, 1793512799), -240);
-    assert.equal(offsetAt('-300', changes, 1793512800), -300);
-});
-
 test('the root loses its mark when the script is disposed', () => {
     const saved = [globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.cancelAnimationFrame];
     globalThis.ResizeObserver = class { observe() { } disconnect() { } };
@@ -175,59 +98,28 @@ test('the root loses its mark when the script is disposed', () => {
     }
 });
 
-test('a range bar takes its low end from the rect and puts the dot on the high end', () => {
-    assert.deepEqual(barEntry(rect({ x: '1', y: '12345.67', height: '4.45' }, { v: '12350.12' }), true, 0, 1), { y: 12350.12, value: 12350.12, low: 12345.67, high: 12350.12, center: 1.5 });
-    assert.deepEqual(barEntry(rect({ x: '1', y: '0', height: '7' }, { v: '-5' }), true, -12, 1), { y: 7, value: -5, low: -12, high: -5, center: 1.5 });
+test('the dot of a bar is on its upper end, or on the value that a cut bar or a bar below zero keeps', () => {
+    assert.deepEqual(barEntry(rect({ x: '1', y: '10', height: '4' }, {})), { y: 14, center: 1.5 });
+    assert.deepEqual(barEntry(rect({ x: '2', y: '-3', height: '3' }, { y: '-3' })), { y: -3, center: 2.5 });
+    assert.deepEqual(barEntry(rect({ x: '1', y: '0', height: '600' }, { y: '700' })), { y: 700, center: 1.5 });
 });
 
-test('a range bar shows its ends with the value base, and every bar keeps its dot in the plot', () => {
-    assert.deepEqual(barEntry(rect({ x: '2', y: '-3', height: '3' }, { v: '-3' }), false, 0, 1), { y: -3, value: -3, center: 2.5 });
-    assert.deepEqual(barEntry(rect({ x: '1', y: '0', height: '75' }, { v: '1234567955' }), true, 1234567880, 1), { y: 75, value: 1234567955, low: 1234567880, high: 1234567955, center: 1.5 });
-    assert.deepEqual(barEntry(rect({ x: '1', y: '-210', height: '275' }, { v: '1234567955' }), false, 1234567890, 1), { y: 65, value: 1234567955, center: 1.5 });
-});
-
-test('a bar cut at the end of the value axis puts the dot on its value', () => {
-    assert.deepEqual(barEntry(rect({ x: '1', y: '0', height: '600' }, { v: '700', y: '700' }), false, 0, 1), { y: 700, value: 700, center: 1.5 });
-    assert.deepEqual(barEntry(rect({ x: '1', y: '-600', height: '580' }, { v: '-700', y: '-700' }), false, 0, 1), { y: -700, value: -700, center: 1.5 });
-});
-
-test('a log axis passes the original values of range bars and markers', () => {
-    assert.deepEqual(barEntry(rect({ x: '1', y: '-400', height: '402' }, { v: '100', y: '2', low: '0' }), true, 0, 1), { y: 2, value: 100, low: 0, high: 100, center: 1.5 });
-    const element = (dataset) => ({ getAttribute: () => null, dataset });
-    const markers = [element({ x: '1', y: '2', v: '100' }), element({ x: '2', y: '-0.301029996', v: '0.5' })];
-    const group = {
-        dataset: { title: 's', color: '#fff', format: '', kind: 'Scatter' },
-        querySelectorAll: (selector) => (selector === '.mussel-markers > *' ? markers : []),
-    };
-    const chart = { querySelectorAll: () => [group], querySelector: () => ({ dataset: { valueBase: '0' } }) };
-
-    const [series] = readSeries(chart);
-
-    assert.deepEqual([...series.values], [[1, { y: 2, value: 100, size: undefined }], [2, { y: -0.301029996, value: 0.5, size: undefined }]]);
-});
-
-test('a range bar undoes the value scale of its axis', () => {
-    assert.deepEqual(barEntry(rect({ x: '1', y: '-50', height: '250' }, { v: '3' }), true, 1, 100), { y: 200, value: 3, low: 0.5, high: 3, center: 1.5 });
-});
-
-test('series values undo the value scale of their axis', () => {
+test('a series reads the places of its lines, bars and markers with its color, kind and plot', () => {
     const element = (attributes, dataset = {}) => ({ getAttribute: (name) => attributes[name] ?? null, dataset });
-    const lines = [element({ d: 'M0,0 1,250' })];
-    const markers = [element({}, { x: '3', y: '50' })];
-    const group = (axis) => ({
-        dataset: { title: 't', color: '#fff', format: '', kind: 'Line', axis },
-        closest: () => null,
-        querySelectorAll: (selector) => (selector === '.mussel-stroke path' ? lines : (selector === '.mussel-markers > *' ? markers : [])),
-    });
-    const chart = {
-        querySelectorAll: () => [group(undefined), group('secondary')],
-        querySelector: () => ({ dataset: { valueBase: '1', valueScale: '100', secondaryValueBase: '2', secondaryValueScale: '10' } }),
+    const plots = { undefined: { name: 'primary' }, secondary: { name: 'secondary' } };
+    const parts = {
+        '.mussel-stroke path': [element({ d: 'M0,0 1,65' }), element({ d: 'M2,3' }), element({})],
+        '.mussel-bars rect': [rect({ x: '3', y: '0', height: '5' }, {})],
+        '.mussel-markers > *': [element({}, { x: '4', y: '10' })],
     };
+    const group = (axis, dataset) => ({ dataset: { ...dataset, axis }, closest: () => plots[axis], querySelectorAll: (selector) => (axis === undefined ? parts[selector] : []) });
+    const groups = [group(undefined, { color: '#fff', kind: 'Bar' }), group('secondary', {})];
 
-    const [primary, secondary] = readSeries(chart);
+    const [first, second] = readSeries({ querySelectorAll: () => groups, querySelector: () => null });
 
-    assert.deepEqual([...primary.values], [[0, { y: 0, value: 1 }], [1, { y: 250, value: 3.5 }], [3, { y: 50, value: 1.5, size: undefined }]]);
-    assert.deepEqual([...secondary.values], [[0, { y: 0, value: 2 }], [1, { y: 250, value: 27 }], [3, { y: 50, value: 7, size: undefined }]]);
+    assert.deepEqual([...first.values], [[0, { y: 0 }], [1, { y: 65 }], [2, { y: 3 }], [3, { y: 5, center: 3.5 }], [4, { y: 10 }]]);
+    assert.deepEqual([first.color, first.kind, first.group, first.plot], ['#fff', 'Bar', groups[0], plots.undefined]);
+    assert.deepEqual([second.color, second.kind, second.group, second.plot], ['#B5B3AA', 'Line', groups[1], plots.secondary]);
 });
 
 test('a numeric position adds the base of its chart', () => {
@@ -245,62 +137,20 @@ test('a position is carried between charts of different scales', () => {
     assert.equal(fromPosition(chart('999990'), position), 210);
 });
 
-test('series values add the value base unless the line keeps its own values', () => {
-    const element = (attributes, dataset = {}) => ({ getAttribute: (name) => attributes[name] ?? null, dataset });
-    const lines = [element({ d: 'M0,0 1,65' }), element({ d: 'M2,3' }, { values: '7' })];
-    const markers = [element({}, { x: '3', y: '10', size: '2' })];
-    const group = {
-        dataset: { title: 'a', color: '#fff', format: '', kind: 'Line' },
-        querySelectorAll: (selector) => (selector === '.mussel-stroke path' ? lines : (selector === '.mussel-markers > *' ? markers : [])),
-    };
-    const chart = { querySelectorAll: () => [group], querySelector: () => ({ dataset: { valueBase: '1234567890' } }) };
-
-    const [series] = readSeries(chart);
-
-    assert.deepEqual([...series.values], [[0, { y: 0, value: 1234567890 }], [1, { y: 65, value: 1234567955 }], [2, { y: 3, value: 7 }], [3, { y: 10, value: 1234567900, size: '2' }]]);
-});
-
 test('a step line reads its points and leaves out the corners between them', () => {
     const read = (step, points) => {
         const line = { getAttribute: (name) => (name === 'd' ? points : null), dataset: {} };
         const group = {
-            dataset: { title: 's', color: '#fff', format: '', kind: 'Line', step },
+            dataset: { color: '#fff', kind: 'Line', step },
             querySelectorAll: (selector) => (selector === '.mussel-stroke path' ? [line] : []),
         };
-        const chart = { querySelectorAll: () => [group], querySelector: () => ({ dataset: { valueBase: '0' } }) };
+        const chart = { querySelectorAll: () => [group], querySelector: () => null };
         return [...readSeries(chart)[0].values].map(([x, entry]) => [x, entry.y]);
     };
 
     assert.deepEqual(read('after', 'M0,0 1,0 1,2 2,2 2,1'), [[0, 0], [1, 2], [2, 1]]);
     assert.deepEqual(read('before', 'M0,0 0,2 1,2 1,1 2,1'), [[0, 0], [1, 2], [2, 1]]);
     assert.deepEqual(read(undefined, 'M0,0 0,2 1,2'), [[0, 2], [1, 2]]);
-});
-
-test('a series of range bars reads its bars as ranges', () => {
-    const bars = [rect({ x: '1', y: '0', height: '5' }, { v: '-5' })];
-    const group = {
-        dataset: { title: 'r', color: '#fff', format: '', kind: 'RangeBar' },
-        querySelectorAll: (selector) => (selector === '.mussel-bars rect' ? bars : []),
-    };
-    const chart = { querySelectorAll: () => [group], querySelector: () => ({ dataset: { valueBase: '-10' } }) };
-
-    const [series] = readSeries(chart);
-
-    assert.deepEqual([...series.values], [[1, { y: 5, value: -5, low: -10, high: -5, center: 1.5 }]]);
-});
-
-test('a position is written with the base of its chart, and a time with the offset of its period', () => {
-    const chart = (dataset, base) => ({ dataset, querySelector: () => ({ dataset: { base } }) });
-    assert.equal(formatPosition(chart({ xKind: 'number', xFormat: 'N0', culture: 'en-US' }, '1000000'), 2), '1,000,002');
-    const time = chart({ offset: '60', offsetChanges: '1792890000,120', timeFormat: 'HH:mm:ss' }, '1792889000');
-    assert.equal(formatPosition(time, 999), '02:59:59');
-    assert.equal(formatPosition(time, 1000), '02:00:00');
-});
-
-test('a position written smaller is shown as the number or the second it stands for', () => {
-    const chart = (dataset, base) => ({ dataset, querySelector: () => ({ dataset: { base, positionScale: '0.01' } }) });
-    assert.equal(formatPosition(chart({ xKind: 'number', xFormat: 'N0', culture: 'en-US' }, '1000000'), 2), '1,000,200');
-    assert.equal(formatPosition(chart({ offset: '0', timeFormat: 'HH:mm:ss' }, '0'), 0.29), '00:00:29');
 });
 
 test('a horizontal tooltip starts at the plot and stays inside the chart', () => {
@@ -335,34 +185,12 @@ test('a smooth line reads the end points of its curves and leaves out the contro
     assert.deepEqual(pathPoints(''), []);
 });
 
-test('a series of the second axis reads its values with the value base and the plot of its axis', () => {
-    const element = (attributes) => ({ getAttribute: (name) => attributes[name] ?? null, dataset: {} });
-    const lines = [element({ d: 'M0,0 1,5' })];
-    const primaryPlot = { name: 'primary' };
-    const secondaryPlot = { name: 'secondary' };
-    const group = (axis, plot) => ({
-        dataset: { title: 't', color: '#fff', format: '', kind: 'Line', axis },
-        closest: () => plot,
-        querySelectorAll: (selector) => (selector === '.mussel-stroke path' ? lines : []),
-    });
-    const chart = {
-        querySelectorAll: () => [group(undefined, primaryPlot), group('secondary', secondaryPlot)],
-        querySelector: () => ({ dataset: { valueBase: '100', secondaryValueBase: '0.5' } }),
-    };
-
-    const [primary, secondary] = readSeries(chart);
-
-    assert.deepEqual([...primary.values], [[0, { y: 0, value: 100 }], [1, { y: 5, value: 105 }]]);
-    assert.deepEqual([...secondary.values], [[0, { y: 0, value: 0.5 }], [1, { y: 5, value: 5.5 }]]);
-    assert.deepEqual([primary.plot, secondary.plot], [primaryPlot, secondaryPlot]);
-});
-
 test('points outside the plots find the plot of their axis', () => {
     const plots = { '.mussel-plot[data-axis="secondary"]': { name: 'secondary' }, '.mussel-plot:not([data-axis])': { name: 'primary' } };
-    const group = (axis) => ({ dataset: { title: 'p', color: '#fff', format: '', kind: 'Scatter', axis }, closest: () => null, querySelectorAll: () => [] });
+    const group = (axis) => ({ dataset: { color: '#fff', kind: 'Scatter', axis }, closest: () => null, querySelectorAll: () => [] });
     const chart = {
         querySelectorAll: () => [group(undefined), group('secondary')],
-        querySelector: (selector) => plots[selector] ?? { dataset: { valueBase: '0', secondaryValueBase: '0' } },
+        querySelector: (selector) => plots[selector] ?? null,
     };
 
     assert.deepEqual(readSeries(chart).map((item) => item.plot.name), ['primary', 'secondary']);
@@ -374,13 +202,11 @@ test('hover dots of each series take the matrix of its own plot', () => {
     const secondary = { a: 10, b: 0, c: 0, d: -100, e: 50, f: 200 };
     const bounds = { left: 0, top: 0, right: 600, bottom: 300 };
     const series = [
-        { title: 'p', color: '#111', format: '', kind: 'Line', plot: plot(primary), values: new Map([[1, { y: 100, value: 100 }]]) },
-        { title: 's', color: '#222', format: '', kind: 'Line', plot: plot(secondary), values: new Map([[1, { y: 1, value: 1 }]]) },
+        { color: '#111', kind: 'Line', plot: plot(primary), values: new Map([[1, { y: 100 }]]) },
+        { color: '#222', kind: 'Line', plot: plot(secondary), values: new Map([[1, { y: 1 }]]) },
     ];
 
-    const { dots } = hoverEntries(series, 1, primary, bounds, 'en-US');
-
-    assert.deepEqual(dots, [[60, 100, '#111'], [60, 100, '#222']]);
+    assert.deepEqual(hoverDots(series, 1, primary, bounds), [[60, 100, '#111'], [60, 100, '#222']]);
 });
 
 test('the nearest point is measured with the matrices of the plot of its axis', () => {
@@ -398,8 +224,7 @@ test('the nearest point is measured with the matrices of the plot of its axis', 
 
     const best = nearestMarker(series, primary, primary, bounds, 20, 50);
 
-    assert.equal(best.marker, near);
-    assert.equal(best.matrix, secondary);
+    assert.deepEqual([best.item, best.x, best.y, best.matrix], [series[1], 2, 0.5, secondary]);
 });
 
 function pointerChart(dataset, run, prepare) {
@@ -428,13 +253,17 @@ function openPointerChart(dataset, prepare) {
     const saved = [globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.cancelAnimationFrame, globalThis.DOMPoint, globalThis.document, globalThis.window, globalThis.Node];
     const keys = new Map();
     const scrolls = new Map();
+    const downs = new Map();
+    const ups = new Map();
+    const heard = { scroll: scrolls, keydown: keys, pointerdown: downs, pointerup: ups };
     const probes = [];
     const observers = [];
     const watched = [];
+    const pending = [];
     globalThis.window = {
-        addEventListener: (name, handler, capture) => (name === 'scroll' ? scrolls : keys).set(handler, capture),
+        addEventListener: (name, handler, capture) => heard[name].set(handler, capture),
         removeEventListener: (name, handler, capture) => {
-            const map = name === 'scroll' ? scrolls : keys;
+            const map = heard[name];
             if (map.get(handler) === capture) {
                 map.delete(handler);
             }
@@ -453,12 +282,15 @@ function openPointerChart(dataset, prepare) {
         constructor(callback) {
             observers.push(callback);
             watched.push(null);
+            pending.push([]);
             this.index = watched.length - 1;
         }
 
         observe(target, options) { watched[this.index] = options; }
 
         disconnect() { watched[this.index] = null; }
+
+        takeRecords() { return pending[this.index].splice(0); }
     };
     globalThis.cancelAnimationFrame = () => { };
     globalThis.DOMPoint = class {
@@ -511,6 +343,7 @@ function openPointerChart(dataset, prepare) {
             }
         },
         contains: () => false,
+        closest: () => null,
         querySelectorAll: selector => lists[selector]?.() ?? [],
         querySelector: selector => parts[selector] ?? null
     };
@@ -528,6 +361,7 @@ function openPointerChart(dataset, prepare) {
         return e;
     };
     const scroll = () => [...scrolls.keys()].forEach(handler => handler({}));
+    const beside = (name, e) => [...heard[name].keys()].forEach(handler => handler({ isPrimary: true, button: 0, pointerId: 1, target: 'elsewhere', ...e }));
     const shown = () => {
         const clip = layer.firstElementChild;
         assert.deepEqual(pans.map(pan => pan.parentNode.style.clipPath), [clip === null ? '' : `url(#${clip.attributes.id})`, '']);
@@ -541,7 +375,7 @@ function openPointerChart(dataset, prepare) {
             [globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.cancelAnimationFrame, globalThis.DOMPoint, globalThis.document, globalThis.window, globalThis.Node] = saved;
         }
     };
-    return { fire, calls, close, chart: { element, layer, axis, pans, parts, captures, phases, classes, keys, scrolls, ctm, scroll, press, shown, answers, probes, observers, watched, listeners, dataset } };
+    return { fire, calls, close, chart: { element, lists, layer, axis, pans, parts, captures, phases, classes, keys, scrolls, ctm, scroll, press, beside, heard, shown, answers, probes, observers, watched, pending, listeners, dataset } };
 }
 
 test('a press that moves less than five pixels is sent as one tap at the press in svg coordinates', () => {
@@ -1329,7 +1163,11 @@ function openWideChart(dataset, scroller, points = null) {
     const clip = horizontal ? { x: 47, y: 7, width: 406, height: 1206 } : { x: 47, y: 7, width: 1206, height: 196 };
     const line = attributes => ({ getAttribute: name => String(attributes[name]), setAttribute(name, value) { attributes[name] = value; }, attributes });
     const cross = { along: line({ visibility: 'hidden' }), across: line({ x1: 50, visibility: 'hidden' }) };
-    const tooltip = { hidden: true, style: {}, offsetWidth: 100, offsetHeight: 40, rows: [], replaceChildren() { this.rows = []; }, appendChild(child) { this.rows.push(child); } };
+    const classes = new Set();
+    const tooltip = { hidden: true, style: {}, offsetWidth: 100, offsetHeight: 40, scrollTop: 0, classes, classList: { add: name => classes.add(name), remove: name => classes.delete(name) }, rows: [], replaceChildren() {
+            this.rows = [];
+            this.scrollTop = 0;
+        }, appendChild(child) { this.rows.push(child); } };
     const plot = {
         transform: { baseVal: { numberOfItems: 1, getItem: () => ({ matrix }) } },
         getScreenCTM: () => ({
@@ -1344,9 +1182,9 @@ function openWideChart(dataset, scroller, points = null) {
                 : { a: 0.05, b: 0, c: 0, d: 0, e: (scroller.scrollLeft - 80) / 40, f: 0 })
         })
     };
-    const bars = [...Array(30).keys()].map(index => rect({ x: String(index), y: '0', height: '80' }, { v: '80' }));
+    const bars = [...Array(30).keys()].map(index => rect({ x: String(index), y: '0', height: '80' }, {}));
     const group = {
-        dataset: { title: 'Sales', color: '#5794F2', format: '', kind: points === null ? 'Bar' : 'Scatter' },
+        dataset: { color: '#5794F2', kind: points === null ? 'Bar' : 'Scatter' },
         closest: () => plot,
         querySelectorAll: selector => ({ '.mussel-bars rect': points === null ? bars : [], '.mussel-markers > *': points ?? [] })[selector] ?? []
     };
@@ -1358,10 +1196,10 @@ function openWideChart(dataset, scroller, points = null) {
         parts['.mussel-plot .mussel-series'] = points === null ? group : null;
         parts['.mussel-cross:not(.mussel-cross-across)'] = cross.along;
         parts['.mussel-cross-across'] = cross.across;
-        parts['.mussel-hover'] = { replaceChildren() { }, appendChild() { } };
+        parts['.mussel-hover'] = { dots: [], replaceChildren() { this.dots = []; }, appendChild(child) { this.dots.push(child); } };
         parts['.mussel-tooltip'] = tooltip;
         parts['clipPath rect'] = { getAttribute: name => String(clip[name]) };
-        Object.assign(parts.svg, { dataset: { base: '0', valueBase: '0' }, getAttribute: () => '1260', getBoundingClientRect: () => ({ width: 630 }) });
+        Object.assign(parts.svg, { dataset: { base: '0' }, getAttribute: () => '1260', getBoundingClientRect: () => ({ width: 630 }) });
         lists['.mussel-series'] = () => [group];
         lists['.mussel-cross'] = () => Object.values(cross);
     });
@@ -1371,13 +1209,26 @@ function openWideChart(dataset, scroller, points = null) {
         const lines = [[cross.along, 'x1'], [cross.across, 'y1']].filter(([part]) => part.attributes.visibility === 'visible').map(([part, name]) => part.attributes[name]);
         return tooltip.hidden ? { lines } : { lines, title: tooltip.rows[0].textContent, left: tooltip.style.left, top: tooltip.style.top };
     };
-    return { ...opened, seen, tooltip };
+    let replied = 0;
+    const reply = async () => {
+        while (replied < opened.calls.length) {
+            const [name, , , ...place] = opened.calls[replied];
+            opened.chart.answers[replied++].resolve(tipOf(name === 'OnTooltipAsync' ? place[0] : place[1]));
+            await turn();
+        }
+    };
+    const asked = () => opened.calls.map(call => call[3]);
+    return { ...opened, seen, tooltip, reply, asked };
 }
 
-function wideChart(dataset, scroller, run, points) {
+const tipOf = title => JSON.stringify({ t: String(title), r: [['#5794F2', 'Sales', '80']] });
+
+const turn = () => new Promise(resolve => { setImmediate(resolve); });
+
+async function wideChart(dataset, scroller, run, points) {
     const opened = openWideChart(dataset, scroller, points);
     try {
-        run(opened);
+        await run(opened);
     } finally {
         opened.close();
     }
@@ -1411,56 +1262,66 @@ test('a position is kept in the part in view and stays as it is in a chart that 
     assert.equal(inView(chart(null, null), 40), 40);
 });
 
-test('the crosshair of a scrolled chart is drawn in the whole drawing and the tooltip beside it in the view', () => {
-    wideChart({}, scrollerOf('50 10 450 200', 400), ({ fire, seen }) => {
+test('the crosshair of a scrolled chart is drawn in the whole drawing and the tooltip beside it in the view', async () => {
+    await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, seen, reply }) => {
         fire('pointermove', { clientX: 100, clientY: 50 });
+        await reply();
         assert.deepEqual(seen(), { lines: [590], title: '13', left: '107px', top: '4px' });
         fire('pointermove', { clientX: 200, clientY: 50 });
+        await reply();
         assert.deepEqual(seen(), { lines: [790], title: '18', left: '83px', top: '4px' });
     });
-    wideChart({ orientation: 'horizontal' }, scrollerOf('50 10 450 200', 0, 400), ({ fire, seen }) => {
+    await wideChart({ orientation: 'horizontal' }, scrollerOf('50 10 450 200', 0, 400), async ({ fire, seen, reply }) => {
         fire('pointermove', { clientX: 100, clientY: 50 });
+        await reply();
         assert.deepEqual(seen(), { lines: [470], title: '11', left: '33px', top: '47px' });
         fire('pointermove', { clientX: 100, clientY: 100 });
+        await reply();
         assert.deepEqual(seen(), { lines: [590], title: '14', left: '33px', top: '43px' });
     });
 });
 
-test('beside the plot of a scrolled chart the category at the edge of the view is shown', () => {
-    const titles = (dataset, scroller, places) => {
+test('beside the plot of a scrolled chart the category at the edge of the view is shown', async () => {
+    const titles = async (dataset, scroller, places) => {
         const found = [];
-        wideChart(dataset, scroller, ({ fire, seen }) => places.forEach(([clientX, clientY]) => {
-            fire('pointermove', { clientX, clientY });
-            found.push(seen().title);
-        }));
+        await wideChart(dataset, scroller, async ({ fire, seen, reply }) => {
+            for (const [clientX, clientY] of places) {
+                fire('pointermove', { clientX, clientY });
+                await reply();
+                found.push(seen().title);
+            }
+        });
         return found;
     };
 
-    assert.deepEqual(titles({}, scrollerOf('50 10 450 200', 400), [[2, 50], [30, 50], [229, 50], [250, 50]]), ['10', '10', '19', '19']);
-    assert.deepEqual(titles({ orientation: 'horizontal' }, scrollerOf('50 10 450 200', 0, 400), [[100, 2], [100, 15], [100, 109], [100, 119]]), ['10', '10', '14', '14']);
+    assert.deepEqual(await titles({}, scrollerOf('50 10 450 200', 400), [[2, 50], [30, 50], [229, 50], [250, 50]]), ['10', '10', '19', '19']);
+    assert.deepEqual(await titles({ orientation: 'horizontal' }, scrollerOf('50 10 450 200', 0, 400), [[100, 2], [100, 15], [100, 109], [100, 119]]), ['10', '10', '14', '14']);
 });
 
-test('a category cut by the edge of the view is still shown under the pointer', () => {
-    wideChart({}, scrollerOf('50 10 450 200', 430), ({ fire, seen }) => {
+test('a category cut by the edge of the view is still shown under the pointer', async () => {
+    await wideChart({}, scrollerOf('50 10 450 200', 430), async ({ fire, seen, reply }) => {
         fire('pointermove', { clientX: 32, clientY: 50 });
+        await reply();
         assert.deepEqual(seen(), { lines: [470], title: '10', left: '32px', top: '4px' });
     });
 });
 
-test('the other charts of a group show the category only while its center is in view', () => {
+test('the other charts of a group show the category only while its center is in view', async () => {
     const other = scrollerOf('50 10 450 200', 400);
     const first = openWideChart({ group: 'g', groupMode: 'tooltip' }, scrollerOf('50 10 450 200'));
     try {
         const second = openWideChart({ group: 'g', groupMode: 'tooltip' }, other);
         try {
             globalThis.document.querySelectorAll = () => [first.chart.element, second.chart.element];
-            const shown = scrollLeft => {
+            const shown = async scrollLeft => {
                 other.scrollLeft = scrollLeft;
                 first.fire('pointermove', { clientX: 200, clientY: 50 });
+                await first.reply();
+                await second.reply();
                 return [first.seen().title, second.seen().title];
             };
 
-            assert.deepEqual([0, 340, 345, 400].map(shown), [['8', '8'], ['8', '8'], ['8', undefined], ['8', undefined]]);
+            assert.deepEqual([await shown(0), await shown(340), await shown(345), await shown(400)], [['8', '8'], ['8', '8'], ['8', undefined], ['8', undefined]]);
             assert.equal(other.moves.length, 0);
         } finally {
             second.close();
@@ -1470,59 +1331,344 @@ test('the other charts of a group show the category only while its center is in 
     }
 });
 
-test('a scroll picks the category under the pointer again', () => {
+test('a scroll picks the category under the pointer again', async () => {
     const scroller = scrollerOf('50 10 450 200', 400);
-    wideChart({}, scroller, ({ fire, chart, seen }) => {
+    await wideChart({}, scroller, async ({ fire, chart, seen, reply }) => {
         fire('pointermove', { clientX: 100, clientY: 50 });
+        await reply();
         const before = seen().title;
         scroller.scrollLeft = 480;
         fire('scroll');
+        await reply();
 
         assert.deepEqual([before, seen().title, seen().lines], ['13', '15', [670]]);
         assert.deepEqual(chart.listeners.scroll.map(handler => chart.phases.get(handler)), [true]);
     });
 });
 
-test('a scroll without the pointer in the chart takes the crosshair and the tooltip away', () => {
+test('a scroll without the pointer in the chart takes the crosshair and the tooltip away', async () => {
     const scroller = scrollerOf('50 10 450 200', 400);
-    wideChart({}, scroller, ({ fire, seen, tooltip }) => {
+    await wideChart({}, scroller, async ({ fire, seen, tooltip, reply }) => {
         fire('pointermove', { clientX: 100, clientY: 50 });
+        await reply();
         fire('pointerleave');
         tooltip.hidden = false;
         fire('scroll');
+        await reply();
 
         assert.deepEqual(seen(), { lines: [] });
     });
 });
 
-test('nothing is shown over the scroll bar', () => {
+test('nothing is shown over the scroll bar', async () => {
     const scroller = scrollerOf('50 10 450 200', 400);
-    wideChart({}, scroller, ({ fire, seen }) => {
+    await wideChart({}, scroller, async ({ fire, seen, reply }) => {
         fire('pointermove', { clientX: 100, clientY: 50 });
+        await reply();
         const before = seen().lines.length;
         fire('pointermove', { clientX: 100, clientY: 112, target: targetWith('mussel-scroll') });
+        await reply();
         const over = seen();
         fire('scroll');
+        await reply();
 
         assert.deepEqual([before, over, seen()], [1, { lines: [] }, { lines: [] }]);
     });
 });
 
-test('only points in view are found and their tooltip is placed in the view', () => {
+test('only points in view are found and their tooltip is placed in the view', async () => {
     const marker = (x, y) => ({ dataset: { x: String(x), y: String(y) } });
     const points = [marker(9, 100), marker(12, 100), marker(25, 100)];
-    wideChart({}, scrollerOf('50 10 450 200', 400), ({ fire, seen }) => {
+    await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, seen, reply }) => {
         fire('pointermove', { clientX: 30, clientY: 60 });
+        await reply();
         assert.deepEqual(seen(), { lines: [550, 100], title: '12', left: '87px', top: '62px' });
     }, points);
-    wideChart({}, scrollerOf('50 10 450 200', 400), ({ fire, seen }) => {
+    await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, seen, reply }) => {
         fire('pointermove', { clientX: 30, clientY: 60 });
+        await reply();
         assert.deepEqual(seen(), { lines: [] });
     }, [points[0], points[2]]);
-    wideChart({ orientation: 'horizontal' }, scrollerOf('50 10 450 200', 0, 400), ({ fire, seen }) => {
+    await wideChart({ orientation: 'horizontal' }, scrollerOf('50 10 450 200', 0, 400), async ({ fire, seen, reply }) => {
         fire('pointermove', { clientX: 80, clientY: 10 });
+        await reply();
         assert.deepEqual(seen(), { lines: [150, 510], title: '12', left: '87px', top: '67px' });
     }, points);
+});
+
+test('the crosshair and the dots move at once and the tooltip changes its text and place together with the answer', async () => {
+    await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, chart, calls, seen, reply }) => {
+        const dots = () => chart.parts['.mussel-hover'].dots.map(dot => dot.attributes.cx);
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        assert.deepEqual([seen(), dots()], [{ lines: [590] }, [610]]);
+        await reply();
+        assert.deepEqual(seen(), { lines: [590], title: '13', left: '107px', top: '4px' });
+        fire('pointermove', { clientX: 120, clientY: 50 });
+        assert.deepEqual([seen(), dots()], [{ lines: [630], title: '13', left: '107px', top: '4px' }, [650]]);
+        await reply();
+        assert.deepEqual(seen(), { lines: [630], title: '14', left: '3px', top: '4px' });
+        assert.deepEqual(calls, [['OnTooltipAsync', '0', undefined, 13], ['OnTooltipAsync', '0', undefined, 14]]);
+        fire('pointerleave');
+        assert.deepEqual([seen(), dots()], [{ lines: [] }, []]);
+    });
+});
+
+test('while an answer is on its way only the last point waits for the next question', async () => {
+    await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, chart, asked, seen }) => {
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 120, clientY: 50 });
+        fire('pointermove', { clientX: 140, clientY: 50 });
+        assert.deepEqual(asked(), [13]);
+        chart.answers[0].resolve(tipOf(13));
+        await turn();
+        assert.deepEqual([asked(), seen()], [[13, 15], { lines: [670], title: '13', left: '107px', top: '4px' }]);
+        chart.answers[1].resolve(tipOf(15));
+        await turn();
+        assert.deepEqual([asked(), seen()], [[13, 15], { lines: [670], title: '15', left: '23px', top: '4px' }]);
+    });
+});
+
+test('a point that waits for its question while it is answered is placed without another', async () => {
+    await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, chart, asked, seen }) => {
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 120, clientY: 50 });
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        chart.answers[0].resolve(tipOf(13));
+        await turn();
+        assert.deepEqual([asked(), seen().title], [[13], '13']);
+        fire('pointermove', { clientX: 120, clientY: 50 });
+        assert.deepEqual(asked(), [13, 14]);
+    });
+});
+
+test('an answer that comes after the pointer left is dropped and the next visit asks again', async () => {
+    await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, chart, asked, seen }) => {
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        fire('pointerleave');
+        chart.answers[0].resolve(tipOf(13));
+        await turn();
+        assert.deepEqual(seen(), { lines: [] });
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        assert.deepEqual(asked(), [13, 13]);
+        fire('pointerleave');
+        fire('pointermove', { clientX: 120, clientY: 50 });
+        chart.answers[1].resolve(tipOf(13));
+        await turn();
+        assert.deepEqual([asked(), seen()], [[13, 13, 14], { lines: [630] }]);
+        chart.answers[2].resolve(tipOf(14));
+        await turn();
+        assert.equal(seen().title, '14');
+        fire('pointerleave');
+        fire('pointermove', { clientX: 120, clientY: 50 });
+        assert.deepEqual([asked(), seen()], [[13, 13, 14, 14], { lines: [630] }]);
+    });
+});
+
+test('a question that is never answered is asked again when the pointer comes back', async () => {
+    const first = openWideChart({ group: 'g', groupMode: 'tooltip' }, scrollerOf('50 10 450 200'));
+    const second = openWideChart({ group: 'g', groupMode: 'tooltip' }, scrollerOf('50 10 450 200'));
+    try {
+        globalThis.document.querySelectorAll = () => [first.chart.element, second.chart.element];
+        first.fire('pointermove', AT);
+        first.fire('pointermove', NEXT);
+        assert.deepEqual([first.asked(), second.asked()], [[3], [3]]);
+        first.fire('pointerleave');
+        first.fire('pointermove', NEXT);
+        assert.deepEqual([first.asked(), second.asked()], [[3, 4], [3, 4]]);
+        for (const { chart, seen } of [first, second]) {
+            chart.answers[0].resolve(tipOf('late'));
+            await turn();
+            assert.equal(seen().title, undefined);
+            chart.answers[1].resolve(tipOf(4));
+            await turn();
+            assert.equal(seen().title, '4');
+        }
+
+        first.fire('pointermove', AT);
+        assert.deepEqual([first.asked(), second.asked()], [[3, 4, 3], [3, 4, 3]]);
+    } finally {
+        second.close();
+        first.close();
+    }
+});
+
+test('a pinned chart whose question is never answered asks again when the pointer comes back', async () => {
+    await pinnedChart(async ({ fire, chart, asked, seen, update }) => {
+        press(fire, AT);
+        fire('pointerleave');
+        fire('pointermove', NEXT);
+        assert.deepEqual(asked(), [3, 3]);
+        chart.answers[0].resolve(tipOf('late'));
+        await turn();
+        assert.equal(seen().title, undefined);
+        chart.answers[1].resolve(tipOf(3));
+        await turn();
+        assert.deepEqual([asked(), seen().title], [[3, 3], '3']);
+        fire('pointerleave');
+        fire('pointermove', NEXT);
+        assert.deepEqual(asked(), [3, 3]);
+        await update();
+        assert.deepEqual(asked(), [3, 3, 3]);
+    });
+});
+
+test('leaving while a point waits asks nothing more', async () => {
+    await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, chart, asked, seen }) => {
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        fire('pointermove', { clientX: 120, clientY: 50 });
+        fire('pointerleave');
+        chart.answers[0].resolve(tipOf(13));
+        await turn();
+        assert.deepEqual([asked(), seen()], [[13], { lines: [] }]);
+    });
+});
+
+test('the point already shown moves its tooltip without a question', async () => {
+    const scroller = scrollerOf('50 10 450 200', 400);
+    await wideChart({}, scroller, async ({ fire, asked, seen, reply }) => {
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        await reply();
+        scroller.scrollLeft = 410;
+        fire('scroll');
+        assert.deepEqual([asked(), seen()], [[13], { lines: [590], title: '13', left: '102px', top: '4px' }]);
+    });
+});
+
+test('back at the point already shown the answers for the points between are dropped', async () => {
+    await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, chart, asked, seen, reply }) => {
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        await reply();
+        fire('pointermove', { clientX: 120, clientY: 50 });
+        fire('pointermove', { clientX: 140, clientY: 50 });
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        chart.answers[1].resolve(tipOf(14));
+        await turn();
+        assert.deepEqual([asked(), seen()], [[13, 14], { lines: [590], title: '13', left: '107px', top: '4px' }]);
+    });
+});
+
+test('a chart that is drawn again is asked again for the same point', async () => {
+    await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, chart, asked, reply }) => {
+        const change = own => chart.observers[3]([{ target: { nodeType: 1, closest: () => null } }, { target: { nodeType: 1, closest: () => ({}) } }].slice(own ? 1 : 0));
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        assert.deepEqual(chart.watched[3], { subtree: true, childList: true, attributes: true });
+        await reply();
+        change(true);
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        assert.deepEqual(asked(), [13]);
+        change(false);
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        assert.deepEqual(asked(), [13, 13]);
+        fire('pointerleave');
+        assert.equal(chart.watched[3], null);
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        assert.notEqual(chart.watched[3], null);
+    });
+});
+
+test('an answer without a point and a question that fails leave the tooltip as it is', async () => {
+    await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, chart, asked, seen, reply }) => {
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        await reply();
+        fire('pointermove', { clientX: 120, clientY: 50 });
+        chart.answers[1].resolve(null);
+        await turn();
+        assert.equal(seen().title, '13');
+        fire('pointermove', { clientX: 120, clientY: 50 });
+        chart.answers[2].reject(new Error('gone'));
+        await turn();
+        assert.equal(seen().title, '13');
+        fire('pointermove', { clientX: 120, clientY: 50 });
+        chart.answers[3].resolve(tipOf(14));
+        await turn();
+        assert.deepEqual([asked(), seen().title], [[13, 14, 14, 14], '14']);
+    });
+});
+
+test('a chart without a tooltip asks nothing and one whose tooltip is turned off hides it', async () => {
+    const points = [{ dataset: { x: '12', y: '100' } }];
+    for (const [places, lines] of [[undefined, [590]], [points, [550, 100]]]) {
+        await wideChart({ tooltip: 'false' }, scrollerOf('50 10 450 200', 400), ({ fire, calls, seen }) => {
+            fire('pointermove', { clientX: 100, clientY: 50 });
+            assert.deepEqual([calls, seen()], [[], { lines }]);
+        }, places);
+        await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, chart, seen, reply }) => {
+            fire('pointermove', { clientX: 100, clientY: 50 });
+            await reply();
+            const before = seen().title !== undefined;
+            chart.dataset.tooltip = 'false';
+            fire('pointermove', { clientX: 100, clientY: 50 });
+            assert.deepEqual([before, seen()], [true, { lines }]);
+        }, places);
+    }
+});
+
+test('each chart of a group is asked for its own point and only when the group shows tooltips', async () => {
+    for (const [groupMode, asks] of [['tooltip', [[8], [8]]], ['crosshair', [[8], []]]]) {
+        const first = openWideChart({ group: 'g', groupMode }, scrollerOf('50 10 450 200'));
+        const second = openWideChart({ group: 'g', groupMode }, scrollerOf('50 10 450 200'));
+        try {
+            globalThis.document.querySelectorAll = () => [first.chart.element, second.chart.element];
+            first.fire('pointermove', { clientX: 200, clientY: 50 });
+            assert.deepEqual([first.asked(), second.asked()], asks);
+            await first.reply();
+            await second.reply();
+            assert.deepEqual([first.seen().title, second.seen().title], asks.map(([x]) => x?.toString()));
+            assert.deepEqual([first.seen().lines, second.seen().lines], [[390], [390]]);
+        } finally {
+            second.close();
+            first.close();
+        }
+    }
+});
+
+test('a point is asked with the place of its series, and the base and the scale of the drawing are sent back', async () => {
+    const marker = (x, y) => ({ dataset: { x: String(x), y: String(y) } });
+    await wideChart({}, scrollerOf('50 10 450 200', 400), async ({ fire, chart, calls }) => {
+        const plot = chart.parts['.mussel-plot'];
+        const matrix = plot.transform.baseVal.getItem(0).matrix;
+        const shifted = { transform: { baseVal: { numberOfItems: 1, getItem: () => ({ matrix: { ...matrix, e: matrix.e + 40 } }) } }, getScreenCTM: () => ({ ...plot.getScreenCTM(), e: plot.getScreenCTM().e + 20 }) };
+        const group = (own, items) => ({ dataset: { kind: 'Scatter' }, closest: () => own, querySelectorAll: selector => (selector === '.mussel-markers > *' ? items : []) });
+        const groups = [group(shifted, [marker(18, 100)]), group(plot, [marker(12, 100), marker(12, 60), marker(18, 60), marker(18, 100)])];
+        chart.element.querySelectorAll = selector => (selector === '.mussel-series' ? groups : []);
+        Object.assign(chart.parts.svg.dataset, { base: '1000', positionScale: '0.1' });
+        for (const [clientX, clientY] of [[80, 60], [80, 80], [200, 80], [200, 60], [220, 60]]) {
+            fire('pointermove', { clientX, clientY });
+            chart.answers.at(-1).resolve(tipOf(clientX));
+            await turn();
+        }
+
+        assert.deepEqual(calls.map(([name, base, scale]) => [name, base, scale]), Array(5).fill(['OnPointTooltipAsync', '1000', '0.1']));
+        assert.deepEqual(calls.map(call => call.slice(3)), [[1, 12, 100], [1, 12, 60], [1, 18, 60], [1, 18, 100], [0, 18, 100]]);
+    }, []);
+    await wideChart({}, scrollerOf('50 10 450 200', 400), ({ fire, chart, calls }) => {
+        chart.parts.svg.dataset.positionScale = '0.1';
+        fire('pointermove', { clientX: 100, clientY: 50 });
+        assert.deepEqual(calls, [['OnTooltipAsync', '0', '0.1', 13]]);
+    });
+});
+
+test('a chart of the group that is not attached shows the crosshair without a question', async () => {
+    const first = openWideChart({ group: 'g', groupMode: 'tooltip' }, scrollerOf('50 10 450 200'));
+    try {
+        const second = openWideChart({ group: 'g', groupMode: 'tooltip' }, scrollerOf('50 10 450 200'));
+        second.close();
+        globalThis.document.querySelectorAll = () => [second.chart.element, first.chart.element];
+        first.fire('pointermove', { clientX: 200, clientY: 50 });
+        assert.deepEqual([first.asked(), second.asked(), second.seen()], [[8], [], { lines: [390] }]);
+    } finally {
+        first.close();
+    }
+});
+
+test('an answer after the chart is disposed changes nothing', async () => {
+    const opened = openWideChart({}, scrollerOf('50 10 450 200', 400));
+    opened.fire('pointermove', { clientX: 100, clientY: 50 });
+    opened.close();
+    opened.chart.answers[0].resolve(tipOf(13));
+    await turn();
+
+    assert.deepEqual(opened.seen(), { lines: [] });
 });
 
 test('a chart that asks for its end is scrolled there once', () => {
@@ -1554,7 +1700,7 @@ test('disposing the chart ends the watch for its first position', () => {
         watched = chart.watched;
     });
 
-    assert.deepEqual(watched, [null, null, null]);
+    assert.deepEqual(watched, [null, null, null, null]);
 });
 
 test('a press beside the plot of a wide chart clears the selection and one on its scroll bar does nothing', () => {
@@ -1585,4 +1731,662 @@ test('a drag with shift and a double click of a wide chart need the part in view
     assert.deepEqual(drag(0, 155), []);
     assert.deepEqual(drag(100, 155), sent);
     assert.deepEqual(drag(200, 100), []);
+});
+
+const press = (fire, e, up = {}) => {
+    fire('pointerdown', e);
+    fire('pointerup', { ...e, ...up });
+};
+
+const AT = { clientX: 100, clientY: 50 };
+const NEXT = { clientX: 120, clientY: 50 };
+const LEFT = { clientX: 10, clientY: 50 };
+
+const changed = chart => chart.observers[0]([{ target: { closest: () => null } }]);
+
+async function pinnedChart(run, dataset = {}, scroller = scrollerOf('50 10 450 200'), points = undefined) {
+    await wideChart({ pin: '', ...dataset }, scroller, async opened => {
+        const { fire, chart, reply } = opened;
+        const update = async () => {
+            chart.pending[3].push({ target: { closest: () => null } });
+            changed(chart);
+            await reply();
+        };
+        chart.ctm.e = -10 + scroller.scrollLeft;
+        await run({ ...opened, update, isPinned: () => opened.tooltip.classes.has('mussel-pinned') });
+        assert.deepEqual([...chart.heard.pointerdown.keys()].length > 0, opened.tooltip.classes.has('mussel-pinned'));
+        fire('pointerleave');
+    }, points);
+}
+
+test('a press pins the tooltip of the point under it while the pointer moves on and leaves', async () => {
+    await pinnedChart(async ({ fire, asked, seen, reply, isPinned }) => {
+        fire('pointermove', AT);
+        await reply();
+        press(fire, AT);
+        const shown = seen();
+        assert.deepEqual([isPinned(), shown], [true, { lines: [190], title: '3', left: '107px', top: '4px' }]);
+        fire('pointermove', NEXT);
+        assert.deepEqual(seen(), shown);
+        fire('pointerleave');
+        assert.deepEqual([asked(), seen()], [[3], shown]);
+    });
+});
+
+test('a press on another point moves the pin and one on the same point or beside the plot ends it until the next move', async () => {
+    await pinnedChart(async ({ fire, chart, seen, reply, isPinned }) => {
+        press(fire, AT);
+        await reply();
+        fire('pointermove', NEXT);
+        press(fire, NEXT);
+        await reply();
+        assert.deepEqual([isPinned(), seen().lines, seen().title], [true, [230], '4']);
+        press(fire, NEXT);
+        assert.deepEqual([isPinned(), seen()], [false, { lines: [] }]);
+        changed(chart);
+        assert.deepEqual(seen(), { lines: [] });
+        fire('pointermove', NEXT);
+        await reply();
+        assert.deepEqual([isPinned(), seen().title], [false, '4']);
+        press(fire, NEXT);
+        press(fire, LEFT);
+        assert.deepEqual([isPinned(), seen()], [false, { lines: [] }]);
+        press(fire, { clientX: 100, clientY: 3 });
+        assert.equal(isPinned(), false);
+    });
+});
+
+test('a drag, another button and a chart without the pin do not pin', async () => {
+    for (const [dataset, act] of [
+        [{}, fire => press(fire, AT, { clientX: 105 })],
+        [{}, fire => press(fire, { ...AT, button: 2 })],
+        [{ pin: undefined }, fire => press(fire, AT)]
+    ]) {
+        await pinnedChart(({ fire, isPinned }) => {
+            fire('pointermove', AT);
+            act(fire);
+            assert.equal(isPinned(), false);
+        }, dataset);
+    }
+});
+
+test('a drag keeps the pin', async () => {
+    await pinnedChart(async ({ fire, chart, seen, reply, isPinned }) => {
+        press(fire, AT);
+        await reply();
+        fire('pointerdown', NEXT);
+        fire('pointermove', { clientX: 140, clientY: 50 });
+        assert.equal(chart.press('Escape').stopped, true);
+        fire('pointerup', { clientX: 140, clientY: 50 });
+        assert.deepEqual([isPinned(), seen().title], [true, '3']);
+    }, { range: '1' });
+});
+
+test('escape and a press outside the chart end the pin', async () => {
+    const outside = (chart, up = {}, down = {}) => {
+        chart.beside('pointerdown', { clientX: 500, clientY: 500, ...down });
+        chart.beside('pointerup', { clientX: 500, clientY: 500, ...up });
+    };
+    for (const [act, pinned] of [
+        [chart => chart.press('Enter'), true],
+        [chart => {
+            const { prevented, stopped } = chart.press('Escape');
+            assert.deepEqual([prevented, stopped], [true, true]);
+        }, false],
+        [chart => outside(chart), false],
+        [chart => outside(chart, { clientX: 504 }), false],
+        [chart => outside(chart, { clientX: 505 }), true],
+        [chart => outside(chart, { pointerId: 2 }), true],
+        [chart => outside(chart, {}, { button: 2 }), true],
+        [chart => outside(chart, {}, { isPrimary: false }), true],
+        [chart => outside(chart, {}, { target: 'plot' }), true],
+        [chart => chart.beside('pointerup', { clientX: 500, clientY: 500 }), true]
+    ]) {
+        await pinnedChart(async ({ fire, chart, seen, reply, isPinned }) => {
+            press(fire, AT);
+            await reply();
+            fire('pointerleave');
+            act(chart);
+            assert.deepEqual([isPinned(), seen().lines, chart.watched[0] !== null], [pinned, pinned ? [190] : [], pinned]);
+        });
+    }
+});
+
+test('a press on the legend of a view keeps the pin', async () => {
+    await pinnedChart(({ fire, chart, isPinned }) => {
+        chart.element.closest = selector => (selector === '.mussel-view' ? { contains: target => target === 'legend' } : null);
+        press(fire, AT);
+        for (const [target, pinned] of [['legend', true], ['elsewhere', false]]) {
+            chart.beside('pointerdown', { clientX: 5, clientY: 5, target });
+            chart.beside('pointerup', { clientX: 5, clientY: 5, target });
+            assert.equal(isPinned(), pinned);
+        }
+    });
+});
+
+test('a pinned time stays with its point when the chart moves and goes when the point is out of view or gone', async () => {
+    await pinnedChart(async ({ fire, chart, asked, seen, tooltip, reply, update, isPinned }) => {
+        const { dataset } = chart.parts.svg;
+        dataset.base = '1000';
+        press(fire, AT);
+        await reply();
+        fire('pointerleave');
+        tooltip.scrollTop = 30;
+        dataset.base = '1002';
+        await update();
+        assert.deepEqual([seen().lines, seen().title, tooltip.scrollTop, asked()], [[110], '1', 30, [3, 1]]);
+        dataset.base = '1002.02';
+        await update();
+        assert.deepEqual([isPinned(), asked()], [true, [3, 1, 1]]);
+        dataset.base = '1002.5';
+        await update();
+        assert.deepEqual([isPinned(), seen()], [false, { lines: [] }]);
+    }, { xKind: 'time' });
+    await pinnedChart(async ({ fire, chart, update, isPinned }) => {
+        chart.parts.svg.dataset.base = '1000';
+        press(fire, AT);
+        chart.parts.svg.dataset.base = '990';
+        await update();
+        assert.equal(isPinned(), false);
+    }, { xKind: 'time' });
+});
+
+test('a pinned category is followed by its name and repeated names by their place', async () => {
+    const names = [...Array(30).keys()].map(String);
+    await pinnedChart(async ({ fire, chart, seen, reply, update, isPinned }) => {
+        press(fire, AT);
+        await reply();
+        chart.dataset.categories = JSON.stringify(names.slice(1));
+        await update();
+        assert.deepEqual(seen().lines, [150]);
+        chart.dataset.categories = JSON.stringify(['2', '2', '2', ...names.slice(5)]);
+        await update();
+        assert.equal(isPinned(), false);
+        chart.dataset.categories = JSON.stringify(names.fill('same'));
+        fire('pointermove', AT);
+        press(fire, AT);
+        await update();
+        assert.deepEqual([isPinned(), seen().lines], [true, [190]]);
+        press(fire, NEXT);
+        assert.deepEqual([isPinned(), seen().lines], [true, [230]]);
+    });
+});
+
+test('scrolling the pinned category out of view ends the pin and scrolling the tooltip does nothing', async () => {
+    const scroller = scrollerOf('50 10 450 200');
+    await pinnedChart(async ({ fire, seen, reply, isPinned }) => {
+        press(fire, AT);
+        await reply();
+        scroller.scrollLeft = 100;
+        fire('scroll', { target: { nodeType: 1, closest: () => ({}) } });
+        assert.equal(seen().left, '107px');
+        fire('scroll');
+        assert.deepEqual([isPinned(), seen().left], [true, '57px']);
+        scroller.scrollLeft = 200;
+        fire('scroll');
+        assert.equal(isPinned(), false);
+    }, {}, scroller);
+});
+
+test('the pointer in the chart finds its own point again when the pinned one is lost', async () => {
+    await pinnedChart(async ({ fire, chart, seen, reply, update, isPinned }) => {
+        press(fire, AT);
+        await reply();
+        fire('pointermove', NEXT);
+        chart.dataset.categories = '["a","b","c","d","e"]';
+        await update();
+        assert.deepEqual([isPinned(), seen().title, seen().lines], [false, '4', [230]]);
+    });
+});
+
+test('the pin ends when the chart turns it off', async () => {
+    await pinnedChart(async ({ fire, chart, update, isPinned }) => {
+        press(fire, AT);
+        delete chart.dataset.pin;
+        await update();
+        assert.equal(isPinned(), false);
+    });
+});
+
+test('the tooltip starts at its top when it is pinned', async () => {
+    await pinnedChart(async ({ fire, tooltip, reply }) => {
+        fire('pointermove', AT);
+        await reply();
+        tooltip.scrollTop = 30;
+        press(fire, AT);
+        assert.equal(tooltip.scrollTop, 0);
+    });
+});
+
+test('a press or a double click in the pinned tooltip is left to it', async () => {
+    await pinnedChart(async ({ fire, chart, calls, reply, isPinned }) => {
+        const tooltip = { nodeType: 1, closest: selector => (selector.includes('.mussel-tooltip') ? tooltip : null), classList: { contains: () => false } };
+        press(fire, AT);
+        await reply();
+        press(fire, { ...AT, target: tooltip });
+        fire('dblclick', { ...AT, target: tooltip });
+        chart.beside('pointerdown', { ...AT, target: 'plot' });
+        assert.deepEqual([isPinned(), calls.map(([name]) => name)], [true, ['OnTooltipAsync']]);
+    }, { range: '1' });
+});
+
+test('a pinned chart is hidden while it is shifted and comes back at its point', async () => {
+    await pinnedChart(async ({ fire, chart, seen, reply, isPinned }) => {
+        press(fire, AT);
+        await reply();
+        chart.classes.add('mussel-shifted');
+        changed(chart);
+        assert.deepEqual([isPinned(), seen()], [true, { lines: [] }]);
+        chart.classes.delete('mussel-shifted');
+        changed(chart);
+        await reply();
+        assert.deepEqual([isPinned(), seen().lines, seen().title], [true, [190], '3']);
+    });
+});
+
+test('dragging the axis of a pinned chart keeps the watch for its changes', async () => {
+    await pinnedChart(async ({ fire, chart, isPinned }) => {
+        press(fire, AT);
+        fire('pointerdown', { clientX: 100, clientY: 112, target: chart.axis });
+        assert.deepEqual([isPinned(), chart.watched[0] !== null], [true, true]);
+        fire('pointercancel');
+    }, { range: '1' });
+});
+
+test('the answer of the selection decides whether the pin stays', async () => {
+    const pin = (fire, chart) => {
+        press(fire, AT);
+        chart.answers.at(-1).resolve(true);
+    };
+    for (const [again, picked, pinned] of [[false, true, true], [false, null, true], [false, false, false], [true, true, true], [true, null, false], [true, false, false]]) {
+        await pinnedChart(async ({ fire, chart, calls, isPinned }) => {
+            if (again) {
+                pin(fire, chart);
+                await turn();
+            }
+
+            press(fire, AT);
+            assert.deepEqual([isPinned(), calls.at(-1)], [true, ['OnTapAsync', 190, 80]]);
+            chart.answers.at(-1).resolve(picked);
+            await turn();
+            assert.equal(isPinned(), pinned, `${again} ${picked}`);
+        }, { select: '' });
+    }
+});
+
+test('a late answer and a failed one leave the pin as it is', async () => {
+    await pinnedChart(async ({ fire, chart, calls, isPinned }) => {
+        const taps = () => calls.flatMap(([name], index) => (name === 'OnTapAsync' ? [chart.answers[index]] : []));
+        press(fire, AT);
+        press(fire, NEXT);
+        taps()[0].resolve(false);
+        await turn();
+        assert.equal(isPinned(), true);
+        taps()[1].reject(new Error('failed'));
+        await turn();
+        assert.equal(isPinned(), true);
+        press(fire, NEXT);
+        chart.press('Escape');
+        taps()[2].resolve(false);
+        await turn();
+        assert.equal(isPinned(), false);
+    }, { select: '' });
+});
+
+test('an answer that takes a new pin away leaves the point under the pointer', async () => {
+    await pinnedChart(async ({ fire, chart, calls, seen, isPinned }) => {
+        fire('pointermove', AT);
+        chart.answers[0].resolve(tipOf(3));
+        await turn();
+        press(fire, AT);
+        chart.answers[calls.findIndex(([name]) => name === 'OnTapAsync')].resolve(false);
+        await turn();
+        assert.deepEqual([isPinned(), seen().lines], [false, [190]]);
+    }, { select: '' });
+});
+
+test('a chart that only selects sends its taps without a pin', async () => {
+    await pinnedChart(async ({ fire, chart, calls, isPinned }) => {
+        press(fire, AT);
+        chart.answers.at(-1).resolve(true);
+        await turn();
+        assert.deepEqual([isPinned(), calls.at(-1)], [false, ['OnTapAsync', 190, 80]]);
+    }, { pin: undefined, select: '' });
+});
+
+test('a pinned chart of a group stays at its point while another one moves the crosshair', async () => {
+    const first = openWideChart({ group: 'g', groupMode: 'crosshair', pin: '' }, scrollerOf('50 10 450 200'));
+    const second = openWideChart({ group: 'g', groupMode: 'crosshair', pin: '' }, scrollerOf('50 10 450 200'));
+    try {
+        globalThis.document.querySelectorAll = () => [first.chart.element, second.chart.element];
+        first.fire('pointermove', AT);
+        press(first.fire, AT);
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[190], [190]]);
+        first.fire('pointermove', NEXT);
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[190], [190]]);
+        first.chart.dataset.categories = JSON.stringify([...Array(30).keys()].map(x => String(x + 1)));
+        second.chart.dataset.categories = JSON.stringify([...Array(30).keys()].map(x => String(x + 2)));
+        changed(first.chart);
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[150], [110]]);
+        await second.reply();
+        assert.equal(second.seen().title, undefined);
+        first.fire('pointerleave');
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[150], []]);
+        changed(first.chart);
+        assert.deepEqual(second.seen().lines, []);
+        second.fire('pointermove', NEXT);
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[150], [230]]);
+        second.fire('pointerleave');
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[150], []]);
+        second.fire('pointermove', NEXT);
+        second.chart.beside('pointerdown', NEXT);
+        second.chart.beside('pointerup', NEXT);
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[], [230]]);
+    } finally {
+        second.close();
+        first.close();
+    }
+});
+
+test('the pointer that comes back to a pinned chart shows its point in the group again', () => {
+    const first = openWideChart({ group: 'g', pin: '' }, scrollerOf('50 10 450 200'));
+    const second = openWideChart({ group: 'g', pin: '' }, scrollerOf('50 10 450 200'));
+    try {
+        globalThis.document.querySelectorAll = () => [first.chart.element, second.chart.element];
+        first.fire('pointermove', AT);
+        press(first.fire, AT);
+        first.fire('pointerleave');
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[190], []]);
+        first.fire('pointermove', NEXT);
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[190], [190]]);
+    } finally {
+        second.close();
+        first.close();
+    }
+});
+
+test('a pinned chart keeps its question while the pointer comes to another chart of its group', async () => {
+    const first = openWideChart({ group: 'g', pin: '' }, scrollerOf('50 10 450 200'));
+    const second = openWideChart({ group: 'g', pin: '' }, scrollerOf('50 10 450 200'));
+    try {
+        globalThis.document.querySelectorAll = () => [first.chart.element, second.chart.element];
+        press(first.fire, AT);
+        first.fire('pointerleave');
+        second.fire('pointermove', NEXT);
+        await first.reply();
+        assert.deepEqual([first.asked(), first.seen().title], [[3], '3']);
+    } finally {
+        second.close();
+        first.close();
+    }
+});
+
+test('a pinned point does not move the crosshair of its group', () => {
+    const first = openWideChart({ group: 'g', pin: '' }, scrollerOf('50 10 450 200'), [{ dataset: { x: '3', y: '100' } }]);
+    const second = openWideChart({ group: 'g', pin: '' }, scrollerOf('50 10 450 200'));
+    try {
+        globalThis.document.querySelectorAll = () => [first.chart.element, second.chart.element];
+        press(first.fire, AT);
+        changed(first.chart);
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[190, 100], []]);
+    } finally {
+        second.close();
+        first.close();
+    }
+});
+
+test('the pointer between points far apart takes the nearest one', async () => {
+    await pinnedChart(async ({ fire, chart, seen }) => {
+        const [group] = chart.element.querySelectorAll('.mussel-series');
+        const bars = [0, 1, 7].map(x => rect({ x: String(x), y: '0', height: '80' }, {}));
+        chart.lists['.mussel-series'] = () => [{ ...group, querySelectorAll: selector => (selector === '.mussel-bars rect' ? bars : []) }];
+        fire('pointermove', NEXT);
+        assert.deepEqual(seen().lines, [110]);
+    });
+});
+
+test('a chart pressed while it is shifted is watched once it is pinned', async () => {
+    await pinnedChart(async ({ fire, chart, isPinned }) => {
+        chart.classes.add('mussel-shifted');
+        fire('pointerdown', AT);
+        chart.classes.delete('mussel-shifted');
+        fire('pointerup', AT);
+        assert.deepEqual([isPinned(), chart.watched[0] !== null], [true, true]);
+    });
+});
+
+test('an answer for a pin that was lost leaves the point under the pointer', async () => {
+    await pinnedChart(async ({ fire, chart, calls, seen, isPinned }) => {
+        press(fire, AT);
+        press(fire, AT);
+        const last = calls.length - 1;
+        chart.dataset.categories = '["a","b","c","d","e"]';
+        changed(chart);
+        assert.deepEqual([isPinned(), seen().lines], [false, [190]]);
+        chart.answers[last].resolve(false);
+        await turn();
+        assert.deepEqual(seen().lines, [190]);
+    }, { select: '' });
+});
+
+test('a change under the resting pointer is counted before the tooltip asks', async () => {
+    await pinnedChart(async ({ fire, asked, reply, update }) => {
+        fire('pointermove', AT);
+        await reply();
+        await update();
+        assert.deepEqual(asked(), [3, 3]);
+    });
+});
+
+test('disposing a pinned chart ends its watches', async () => {
+    const opened = openWideChart({ pin: '' }, scrollerOf('50 10 450 200'));
+    press(opened.fire, AT);
+    opened.close();
+    assert.deepEqual([opened.tooltip.classes.size, ...Object.values(opened.chart.heard).map(map => map.size)], [0, 0, 0, 0, 0]);
+});
+
+test('a pinned point stays with its series when it moves or another series goes', async () => {
+    const markers = values => values.map(([x, y]) => ({ dataset: { x: String(x), y: String(y) } }));
+    const points = markers([[3, 100], [3, 40], [5, 60]]);
+    await pinnedChart(async ({ fire, chart, calls, seen, reply, update, isPinned }) => {
+        const [own] = chart.element.querySelectorAll('.mussel-series');
+        const other = { ...own, dataset: { ...own.dataset, color: '#73BF69' }, querySelectorAll: selector => (selector === '.mussel-markers > *' ? markers([[3, 150]]) : []) };
+        let shown = [own];
+        chart.lists['.mussel-series'] = () => shown;
+        press(fire, AT);
+        await reply();
+        assert.deepEqual([seen().lines, calls.at(-1).slice(3)], [[190, 100], [0, 3, 100]]);
+        shown = [other, own];
+        points[0].dataset.y = '90';
+        await update();
+        assert.deepEqual([seen().lines, calls.at(-1).slice(3)], [[190, 110], [1, 3, 90]]);
+        press(fire, { clientX: 100, clientY: 65 });
+        assert.equal(isPinned(), false);
+        press(fire, { clientX: 100, clientY: 65 });
+        await reply();
+        shown = [own];
+        await update();
+        assert.deepEqual(calls.at(-1).slice(3), [0, 3, 90]);
+        press(fire, { clientX: 100, clientY: 80 });
+        await reply();
+        assert.deepEqual([isPinned(), calls.at(-1).slice(3)], [true, [0, 3, 40]]);
+        press(fire, { clientX: 100, clientY: 80 });
+        assert.equal(isPinned(), false);
+        press(fire, AT);
+        points[0].dataset.outside = 'true';
+        points[1].dataset.y = '-90';
+        await update();
+        assert.equal(isPinned(), false);
+        delete points[0].dataset.outside;
+        press(fire, AT);
+        shown = [other];
+        await update();
+        assert.equal(isPinned(), false);
+    }, {}, undefined, points);
+});
+
+test('a point is asked with its place among the series of points while a line comes and goes', async () => {
+    const points = [{ dataset: { x: '3', y: '100' } }];
+    await pinnedChart(async ({ fire, chart, calls, seen, reply, update, isPinned }) => {
+        const [own] = chart.element.querySelectorAll('.mussel-series');
+        const line = { ...own, dataset: { color: '#73BF69', kind: 'Line' }, querySelectorAll: selector => (selector === '.mussel-stroke path' ? [{ getAttribute: () => 'M3,10 4,20' }] : []) };
+        let shown = [own];
+        chart.lists['.mussel-series'] = () => shown;
+        press(fire, AT);
+        await reply();
+        shown = [line, own];
+        await update();
+        assert.deepEqual([isPinned(), seen().lines, calls.at(-1).slice(3)], [true, [190, 100], [0, 3, 100]]);
+        shown = [own];
+        await update();
+        assert.deepEqual([isPinned(), calls.at(-1).slice(3)], [true, [0, 3, 100]]);
+    }, {}, undefined, points);
+});
+
+test('a pinned time stays when only the series of points are left', async () => {
+    await pinnedChart(async ({ fire, chart, calls, seen, reply, update, isPinned }) => {
+        const [own] = chart.element.querySelectorAll('.mussel-series');
+        const points = { ...own, dataset: { color: '#73BF69', kind: 'Scatter' }, querySelectorAll: selector => (selector === '.mussel-markers > *' ? [{ dataset: { x: '3', y: '100' } }] : []) };
+        let shown = [own, points];
+        chart.lists['.mussel-series'] = () => shown;
+        press(fire, AT);
+        await reply();
+        shown = [points];
+        await update();
+        assert.deepEqual([isPinned(), seen().lines, calls.at(-1)], [true, [190], ['OnTooltipAsync', '0', undefined, 3]]);
+        points.querySelectorAll = () => [];
+        await update();
+        assert.equal(isPinned(), false);
+    });
+});
+
+test('a pinned point is followed step by step and is not taken for another one of its color', async () => {
+    const markers = values => values.map(([x, y]) => ({ dataset: { x: String(x), y: String(y) } }));
+    const points = markers([[3, 100], [3, 40]]);
+    await pinnedChart(async ({ fire, chart, calls, reply, update, isPinned }) => {
+        const [own] = chart.element.querySelectorAll('.mussel-series');
+        const twin = { ...own, querySelectorAll: selector => (selector === '.mussel-markers > *' ? markers([[3, 180]]) : []) };
+        chart.lists['.mussel-series'] = () => [twin, own];
+        press(fire, AT);
+        await reply();
+        for (const [first, second] of [[70, 40], [48, 94]]) {
+            points[0].dataset.y = String(first);
+            points[1].dataset.y = String(second);
+            await update();
+            assert.deepEqual(calls.at(-1).slice(3), [1, 3, first]);
+        }
+
+        chart.dataset.xKind = 'number';
+        await update();
+        assert.equal(isPinned(), false);
+    }, {}, undefined, points);
+});
+
+function itemChart(run) {
+    const item = (tip, left, width) => ({ dataset: { tip: JSON.stringify(tip) }, box: { left, top: 20, width, height: 40 }, closest() { return this; }, getBoundingClientRect() { return this.box; } });
+    const items = [item({ t: 'One', r: [] }, 0, 100), item({ t: '', r: [['#5794F2', 'Two', '5']] }, 100, 100), item({ t: '10 – 12', r: [], k: '10 web' }, 200, 50)];
+    const classes = new Set();
+    const tooltip = { hidden: true, style: {}, scrollTop: 0, offsetWidth: 50, offsetHeight: 20, texts: [], classList: { add: name => classes.add(name), remove: name => classes.delete(name) }, replaceChildren() { this.texts = []; }, appendChild(child) { this.texts.push(child.textContent ?? child.parts[1].textContent); } };
+    const opened = openPointerChart({ trackball: 'hover', hover: 'item', tooltip: 'true', pin: '' }, ({ element, parts, lists }) => {
+        element.contains = target => items.includes(target);
+        element.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200 });
+        parts['.mussel-tooltip'] = tooltip;
+        parts.svg.contains = target => items.includes(target) || target.empty;
+        lists['[data-tip]'] = () => items;
+    });
+    globalThis.document.createElement = () => ({ style: {}, parts: [], append(...parts) { this.parts = [null, parts[1]]; }, appendChild() { } });
+    globalThis.document.elementFromPoint = () => null;
+    try {
+        run({ ...opened, items, item, tooltip, isPinned: () => classes.has('mussel-pinned'), update: () => opened.chart.observers[0]([{ target: { closest: () => null } }]) });
+    } finally {
+        opened.close();
+    }
+}
+
+test('a pinned item is found again by its name and its tooltip keeps the place inside it', () => {
+    itemChart(({ fire, items, tooltip, isPinned, update }) => {
+        press(fire, { clientX: 125, clientY: 30, target: items[1] });
+        assert.deepEqual([isPinned(), tooltip.texts, tooltip.style.left, tooltip.style.top], [true, ['5'], '137px', '42px']);
+        fire('pointerleave');
+        [items[0], items[1]] = [items[1], items[0]];
+        items[0].box = { left: 20, top: 40, width: 200, height: 80 };
+        update();
+        assert.deepEqual([isPinned(), tooltip.style.left, tooltip.style.top], [true, '82px', '72px']);
+        const [tip] = [items[0].dataset.tip];
+        items[0].dataset.tip = items[1].dataset.tip;
+        items[1].dataset.tip = tip.replace('"5"', '"6"');
+        update();
+        assert.deepEqual([isPinned(), tooltip.texts, tooltip.style.left], [true, ['6'], '37px']);
+        items.splice(1, 1);
+        update();
+        assert.deepEqual([isPinned(), tooltip.hidden], [false, true]);
+    });
+});
+
+test('an item with a key of its own is followed by it while its title changes', () => {
+    itemChart(({ fire, items, tooltip, isPinned, update }) => {
+        press(fire, { clientX: 210, clientY: 30, target: items[2] });
+        items[2].dataset.tip = '{"t":"10 – 13","r":[],"k":"10 web"}';
+        update();
+        assert.deepEqual([isPinned(), tooltip.texts], [true, ['10 – 13']]);
+        items[2].dataset.tip = '{"t":"10 – 13","r":[],"k":"11 web"}';
+        update();
+        assert.equal(isPinned(), false);
+    });
+});
+
+test('a press on the pinned item or between the items ends the pin and one on another item moves it', () => {
+    itemChart(({ fire, items, item, tooltip, isPinned }) => {
+        const at = (target, clientX) => press(fire, { clientX, clientY: 30, target });
+        at(items[0], 10);
+        at(items[1], 110);
+        assert.deepEqual([isPinned(), tooltip.texts], [true, ['5']]);
+        at(items[1], 150);
+        assert.equal(isPinned(), false);
+        at(items[1], 150);
+        at({ empty: true, closest: () => null }, 300);
+        assert.equal(isPinned(), false);
+        items.push(item({ t: 'One', r: [] }, 300, 50));
+        at(items[0], 10);
+        at(items[3], 310);
+        assert.equal(isPinned(), true);
+        at(items[3], 310);
+        assert.equal(isPinned(), false);
+    });
+});
+
+test('a pinned item keeps its tooltip while the pointer moves over another one', () => {
+    itemChart(({ fire, items, tooltip, isPinned }) => {
+        press(fire, { clientX: 10, clientY: 30, target: items[0] });
+        fire('pointermove', { clientX: 110, clientY: 30, target: items[1] });
+        assert.deepEqual([isPinned(), tooltip.texts], [true, ['One']]);
+    });
+});
+
+test('items without a title are told apart by the name of their row', () => {
+    itemChart(({ fire, items, tooltip, isPinned, update }) => {
+        items[0].dataset.tip = '{"t":"","r":[["#73BF69","Three","7"]]}';
+        press(fire, { clientX: 110, clientY: 30, target: items[1] });
+        [items[0].dataset.tip, items[1].dataset.tip] = [items[1].dataset.tip, items[0].dataset.tip];
+        update();
+        assert.deepEqual([isPinned(), tooltip.texts], [true, ['5']]);
+    });
+});
+
+test('an item without a name is pinned', () => {
+    itemChart(({ fire, items, isPinned }) => {
+        items[0].dataset.tip = '{"t":"","r":[]}';
+        press(fire, { clientX: 10, clientY: 30, target: items[0] });
+        assert.equal(isPinned(), true);
+    });
+});
+
+test('a tooltip whose text did not change is not written again', () => {
+    itemChart(({ fire, items, tooltip, update }) => {
+        press(fire, { clientX: 10, clientY: 30, target: items[0] });
+        const [first] = tooltip.texts;
+        tooltip.texts = [first, 'kept'];
+        update();
+        assert.deepEqual(tooltip.texts, ['One', 'kept']);
+    });
 });

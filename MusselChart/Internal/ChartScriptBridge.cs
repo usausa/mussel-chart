@@ -14,7 +14,7 @@ internal sealed class ChartScriptBridge(ChartViewBase view)
     }
 
     [JSInvokable]
-    public Task OnTapAsync(double x, double y) => RunAsync(() => view.OnTapAsync(x, y));
+    public Task<bool?> OnTapAsync(double x, double y) => AnswerAsync(() => Task.FromResult(view.Tap(x, y)));
 
     [JSInvokable]
     public Task OnRangeAsync(double start, double end) => RunAsync(() => view.OnRangeAsync(start, end));
@@ -28,5 +28,18 @@ internal sealed class ChartScriptBridge(ChartViewBase view)
     [JSInvokable]
     public Task OnDoubleTapAsync() => RunAsync(view.OnDoubleTapAsync);
 
-    private Task RunAsync(Func<Task> operation) => view.IsDisposed ? Task.CompletedTask : view.ReportAsync(operation());
+    [JSInvokable]
+    public Task<string?> OnTooltipAsync(string origin, string? scale, double x) => AnswerAsync(() => Task.FromResult(view.CreateTooltip(origin, scale, x)));
+
+    [JSInvokable]
+    public Task<string?> OnPointTooltipAsync(string origin, string? scale, int series, double x, double y) => AnswerAsync(() => Task.FromResult(view.CreatePointTooltip(origin, scale, series, x, y)));
+
+    private Task RunAsync(Func<Task> operation) => view.IsDisposed ? Task.CompletedTask : view.ReportAsync(operation);
+
+    private async Task<T?> AnswerAsync<T>(Func<Task<T?>> operation)
+    {
+        var answer = default(T);
+        await RunAsync(async () => answer = await operation().ConfigureAwait(true)).ConfigureAwait(true);
+        return answer;
+    }
 }

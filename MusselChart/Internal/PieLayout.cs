@@ -43,7 +43,7 @@ internal sealed record PieLayoutOptions
 
     public double Explode { get; init; }
 
-    public int Selected { get; init; } = -1;
+    public IReadOnlyList<int> Selected { get; init; } = [];
 
     public CultureInfo Culture { get; init; } = CultureInfo.InvariantCulture;
 }
@@ -87,6 +87,8 @@ internal sealed class PieLayout
 
     private readonly List<PieSlice> legendSlices = [];
 
+    private readonly List<PieSlice> selectedSlices = [];
+
     private readonly List<PieOutsideLabel> outsideLabels = [];
 
     private readonly List<PieCandidate> candidates = [];
@@ -121,7 +123,7 @@ internal sealed class PieLayout
 
     public ChartCenterText? Center { get; private set; }
 
-    public PieSlice? SelectedSlice { get; private set; }
+    public IReadOnlyList<PieSlice> SelectedSlices => selectedSlices;
 
     private double StartAngle => options.StartAngle;
 
@@ -141,7 +143,7 @@ internal sealed class PieLayout
         var inset = Padding + Math.Max(options.Explode, 0);
         area = (inset, inset, Math.Max(0, width - (inset * 2)), Math.Max(0, height - (inset * 2)));
         BuildSlices(items);
-        SelectedSlice = FindSelected();
+        BuildSelected();
         BuildLegend();
         PlacePie();
         PlaceOutsideLabels();
@@ -162,7 +164,7 @@ internal sealed class PieLayout
 
     public (double X, double Y) GetOffset(PieSlice slice)
     {
-        if (!ReferenceEquals(slice, SelectedSlice) || !(options.Explode > 0))
+        if (!(options.Explode > 0) || !IsSelected(slice))
         {
             return default;
         }
@@ -173,7 +175,7 @@ internal sealed class PieLayout
 
     public PieSlice? HitTest(double x, double y)
     {
-        if (SelectedSlice is { } selected)
+        foreach (var selected in selectedSlices)
         {
             var (dx, dy) = GetOffset(selected);
             if (ReferenceEquals(FindSliceAt(x - dx, y - dy), selected))
@@ -183,7 +185,7 @@ internal sealed class PieLayout
         }
 
         var slice = FindSliceAt(x, y);
-        return ReferenceEquals(slice, SelectedSlice) ? null : slice;
+        return (slice is null) || IsSelected(slice) ? null : slice;
     }
 
     public (double X, double Y)? GetInsideLabel(PieSlice slice)
@@ -198,17 +200,46 @@ internal sealed class PieLayout
         return FitsSlice(slice, x, y) ? (x, y) : null;
     }
 
-    private PieSlice? FindSelected()
+    public PieSlice? FindSelected(int index)
     {
-        foreach (var slice in slices)
+        foreach (var slice in selectedSlices)
         {
-            if (!slice.IsOthers && (slice.DataIndex == options.Selected))
+            if (slice.DataIndex == index)
             {
                 return slice;
             }
         }
 
         return null;
+    }
+
+    private void BuildSelected()
+    {
+        selectedSlices.Clear();
+        foreach (var index in options.Selected)
+        {
+            foreach (var slice in slices)
+            {
+                if (slice.DataIndex == index)
+                {
+                    selectedSlices.Add(slice);
+                    break;
+                }
+            }
+        }
+    }
+
+    private bool IsSelected(PieSlice slice)
+    {
+        foreach (var selected in selectedSlices)
+        {
+            if (ReferenceEquals(selected, slice))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private PieSlice? FindSliceAt(double x, double y)
@@ -681,9 +712,9 @@ internal sealed class PieLayout
             return;
         }
 
-        if ((mode != ChartCenterValueMode.Total) && (SelectedSlice is { } slice))
+        if (mode != ChartCenterValueMode.Total)
         {
-            Center = FitCenter(slice.Value, String.IsNullOrEmpty(slice.Label) ? slice.PercentText : slice.Label + " " + slice.PercentText);
+            Center = FitSelectedCenter();
         }
 
         if ((Center is not null) || (mode == ChartCenterValueMode.Selected))
@@ -693,6 +724,28 @@ internal sealed class PieLayout
 
         var value = options.CenterValue ?? Total;
         Center = Double.IsFinite(value) ? FitCenter(value, options.CenterLabel) : null;
+    }
+
+    private ChartCenterText? FitSelectedCenter()
+    {
+        if (selectedSlices.Count == 0)
+        {
+            return null;
+        }
+
+        if (selectedSlices.Count == 1)
+        {
+            var slice = selectedSlices[0];
+            return FitCenter(slice.Value, String.IsNullOrEmpty(slice.Label) ? slice.PercentText : slice.Label + " " + slice.PercentText);
+        }
+
+        var sum = 0d;
+        foreach (var slice in selectedSlices)
+        {
+            sum += slice.Value;
+        }
+
+        return FitCenter(sum, (sum / Total).ToString("P0", options.Culture));
     }
 
     private ChartCenterText? FitCenter(double number, string? caption)

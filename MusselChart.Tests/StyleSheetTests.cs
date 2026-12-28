@@ -88,7 +88,7 @@ public sealed partial class StyleSheetTests
     }
 
     [Fact]
-    public void TheLengthOfABasicBarMovesForASecondUnlessMotionIsReduced()
+    public void TheLengthOfABasicBarMovesForASecondAndARowFadesUnlessMotionIsReduced()
     {
         var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselChart", "MusselBarGaugeView.razor.css"));
         var rules = Rule().Matches(css).ToDictionary(static x => x.Groups["selector"].Value.Trim(), static x => x.Groups["body"].Value.Trim(), StringComparer.Ordinal);
@@ -96,9 +96,10 @@ public sealed partial class StyleSheetTests
 
         Assert.Equal("transition: width 1s, height 1s;", rules[".mussel-gauge-fill"]);
         Assert.Equal("transition: x 1s, y 1s;", rules[".mussel-gauge-end"]);
+        Assert.Contains("transition: opacity 150ms;", rules[".mussel-gauge-row"], StringComparison.Ordinal);
         Assert.True(reduced.Success);
         var rule = Assert.Single(Rule().Matches(reduced.Groups["body"].Value));
-        Assert.Equal([".mussel-gauge-fill", ".mussel-gauge-end"], TopLevelComma().Split(rule.Groups["selector"].Value).Select(static x => x.Trim()));
+        Assert.Equal([".mussel-gauge-row", ".mussel-gauge-fill", ".mussel-gauge-end"], TopLevelComma().Split(rule.Groups["selector"].Value).Select(static x => x.Trim()));
         Assert.Equal("transition: none;", rule.Groups["body"].Value.Trim());
     }
 

@@ -155,7 +155,7 @@ public sealed class MusselChartSummaryTests : BunitContext
             .Add(static p => p.TimeZone, TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo"))
             .AddChildContent<LineSeries<Sample>>(series => Line(series, items, static x => x.Value, null)));
 
-        Assert.Equal("M/d HH:mm", cut.Find(".mussel-chart").GetAttribute("data-time-format"));
+        Assert.Equal(["1/1 23:00", "1/2 00:00", "1/2 01:00"], cut.TipTitles(0, 3600, 7200));
         Assert.Equal("3 points, max 9 (1/2 00:00), min 1 (1/2 01:00)", Summary(cut).Label);
     }
 

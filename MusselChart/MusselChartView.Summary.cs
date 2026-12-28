@@ -38,14 +38,14 @@ public sealed partial class MusselChartView
             var (format, formatter) = ValueFormatOf(series);
             text.BeginSeries(series.Title, named ? i + 1 : 0);
             text.AddCount(statistics.Count);
-            text.AddMaximum(ChartFormat.Value(statistics.High, format, formatter, culture), FormatSummaryPosition(points[statistics.HighIndex]));
-            text.AddMinimum(ChartFormat.Value(range ? statistics.LowBottom : statistics.Low, format, formatter, culture), FormatSummaryPosition(points[range ? statistics.LowBottomIndex : statistics.LowIndex]));
+            text.AddMaximum(ChartFormat.Value(statistics.High, format, formatter, culture), FormatPosition(points[statistics.HighIndex]));
+            text.AddMinimum(ChartFormat.Value(range ? statistics.LowBottom : statistics.Low, format, formatter, culture), FormatPosition(points[range ? statistics.LowBottomIndex : statistics.LowIndex]));
         }
 
         summaryText = text.Build();
     }
 
-    private string FormatSummaryPosition(in SeriesPoint point) => xKind switch
+    private string FormatPosition(in SeriesPoint point) => xKind switch
     {
         ChartXKind.Time => new DateTime(Math.Clamp(ChartTime.ToZoneTicks(point.Ticks, zone), 0, DateTime.MaxValue.Ticks)).ToString(timeFormat, CultureInfo.InvariantCulture),
         ChartXKind.Number => ChartFormat.Value(point.X, xAxis?.LabelFormat, (xAxis as NumericAxisBase)?.LabelFormatter, culture),

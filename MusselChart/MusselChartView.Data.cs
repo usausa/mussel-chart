@@ -41,7 +41,9 @@ public sealed partial class MusselChartView
 
     private long baseTicks;
 
-    private double numberBase;
+    private double positionOrigin;
+
+    private bool originPinned;
 
     private double valueBase;
 
@@ -103,6 +105,7 @@ public sealed partial class MusselChartView
             xKind = kind;
             stackMode = StackMode;
             rebuildRequired = true;
+            originPinned = false;
             primary.ClearFrame();
             secondary.ClearFrame();
         }
@@ -129,6 +132,7 @@ public sealed partial class MusselChartView
             rebuild = true;
         }
 
+        tipOutdated |= rebuild;
         if (rebuild)
         {
             ReadAll();
@@ -164,16 +168,21 @@ public sealed partial class MusselChartView
                 }
             }
 
+            var pinnedTicks = originPinned && (xKind == ChartXKind.Time) ? ToTicks(positionOrigin) : 0;
             baseTicks = (xKind == ChartXKind.Time) && (OldestVisibleTicks() is { } first) ? first - (first % TimeSpan.TicksPerSecond) : 0;
-            numberBase = (xKind == ChartXKind.Number) && Double.IsFinite(leftmost) ? leftmost : 0;
+            if (!originPinned)
+            {
+                positionOrigin = (xKind == ChartXKind.Number) && Double.IsFinite(leftmost) ? leftmost : 0;
+            }
+            else if (xKind == ChartXKind.Time)
+            {
+                positionOrigin = ToSeconds(pinnedTicks);
+            }
+
             EstimatePositionScale(leftmost, rightmost);
-            baseText = xKind == ChartXKind.Time
-                ? ((baseTicks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerSecond).ToString(CultureInfo.InvariantCulture)
-                : numberBase.ToString(CultureInfo.InvariantCulture);
+            WriteBase();
             valueBase = 0;
-            valueBaseText = "0";
             secondaryValueBase = 0;
-            secondaryValueBaseText = "0";
             hasValueBase = false;
             hasSecondaryValueBase = false;
             primary.ClearReads();
@@ -196,6 +205,7 @@ public sealed partial class MusselChartView
             {
                 if (read.Revised > 0)
                 {
+                    tipOutdated = true;
                     redrawRequired |= state.Retract(read.Sequence - count + 1);
                 }
             }
@@ -204,7 +214,6 @@ public sealed partial class MusselChartView
         if (!hasValueBase && (MeasureReads(ChartAxisTarget.Primary, primaryLog) is { } primaryReads))
         {
             valueBase = primary.ResolveOrigin(primaryReads.Lowest);
-            valueBaseText = valueBase.ToString(CultureInfo.InvariantCulture);
             hasValueBase = true;
             EstimateValueScale(valueScale, primary, primaryReads, valueBase);
         }
@@ -212,7 +221,6 @@ public sealed partial class MusselChartView
         if (!hasSecondaryValueBase && (MeasureReads(ChartAxisTarget.Secondary, secondaryLog) is { } secondaryReads))
         {
             secondaryValueBase = secondary.ResolveOrigin(secondaryReads.Lowest);
-            secondaryValueBaseText = secondaryValueBase.ToString(CultureInfo.InvariantCulture);
             hasSecondaryValueBase = true;
             EstimateValueScale(secondaryValueScale, secondary, secondaryReads, secondaryValueBase);
         }
@@ -486,9 +494,47 @@ public sealed partial class MusselChartView
     private long GetStackSlot(double x, in ChartPointData point) =>
         xKind == ChartXKind.Time ? point.Ticks : BitConverter.DoubleToInt64Bits(x);
 
-    private double PlaceX(double x) => (xKind == ChartXKind.Number ? x - numberBase : x) * positionScale.Value;
+    private double PlaceX(double x) => (x - positionOrigin) * positionScale.Value;
 
-    private string FormatX(double x) => xKind == ChartXKind.Time ? ChartFormat.Time(x, positionScale.Value) : ChartFormat.Position(PlaceX(x));
+    private string FormatX(double x) => xKind == ChartXKind.Time ? ChartFormat.Time(x - positionOrigin, positionScale.Value) : ChartFormat.Position(PlaceX(x));
+
+    private void WriteBase()
+    {
+        var seconds = xKind == ChartXKind.Time ? (baseTicks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerSecond : 0;
+        baseText = (seconds + positionOrigin).ToString(CultureInfo.InvariantCulture);
+    }
+
+    private bool PinOrigin(double start, double end, double pixels)
+    {
+        if (!(MeasureReach(start, end) * pixels > MaxPositionDistance))
+        {
+            return false;
+        }
+
+        var unit = pixels > MaxPositionDistance ? TimeSpan.TicksPerSecond : 1d;
+        positionOrigin = xKind == ChartXKind.Time ? Math.Floor(start * unit) / unit : start;
+        originPinned = true;
+        return true;
+    }
+
+    private void RewritePositions(double previousOrigin)
+    {
+        (double X, string Text) Rewrite(SeriesState state, long sequence, double drawn)
+        {
+            var x = FindPoint(state, sequence)?.X ?? ((drawn / positionScale.Value) + previousOrigin);
+            return (PlaceX(x), FormatX(x));
+        }
+
+        WriteBase();
+        foreach (var state in orderedStates)
+        {
+            state.ForgetLevels();
+            if (!state.Downsampled)
+            {
+                state.RewritePositions((sequence, drawn) => Rewrite(state, sequence, drawn), FormatX);
+            }
+        }
+    }
 
     private double ValueBaseOf(SeriesState state) => state.Series.YAxis == ChartAxisTarget.Secondary ? secondaryValueBase : valueBase;
 
@@ -568,14 +614,28 @@ public sealed partial class MusselChartView
                 break;
             case ChartXKind.Number:
                 var scale = ResolveNumberScale(leftmost, rightmost, PositionLength);
-                positionScale.Estimate(PositionLength / (scale.Maximum - scale.Minimum), Math.Max(MeasureReach(scale.Minimum, scale.Maximum), rightmost - numberBase));
+                EstimatePositionScale(scale.Minimum, scale.Maximum, leftmost, rightmost);
                 break;
             default:
+                var oldest = OldestVisibleTicks();
                 var newest = NewestVisibleTicks();
-                var window = ResolveTimeWindow(FixedTimeEnds(), OldestVisibleTicks(), newest, 0);
-                positionScale.Estimate(PositionLength / (window.End - window.Start), Math.Max(MeasureReach(window.Start, window.End), newest is { } last ? ToSeconds(last) : 0));
+                var window = ResolveTimeWindow(FixedTimeEnds(), oldest, newest, 0);
+                if (oldest is null)
+                {
+                    positionOrigin = Math.Floor(window.Start);
+                    originPinned = false;
+                }
+
+                EstimatePositionScale(window.Start, window.End, oldest is { } first ? ToSeconds(first) : window.Start, newest is { } last ? ToSeconds(last) : window.End);
                 break;
         }
+    }
+
+    private void EstimatePositionScale(double start, double end, double first, double last)
+    {
+        var pixels = PositionLength / (end - start);
+        PinOrigin(start, end, pixels);
+        positionScale.Estimate(pixels, MeasureReach(Math.Min(start, first), Math.Max(end, last)));
     }
 
     private void EstimateValueScale(WrittenScale scale, ValueAxisState axis, in ValueReads values, double origin)
@@ -675,22 +735,19 @@ public sealed partial class MusselChartView
                 return;
             case ChartSeriesKind.Scatter:
             case ChartSeriesKind.Bubble:
-                state.Markers.Add(new SeriesMarker(sequence, text, ChartFormat.Position((CoordinateOf(value, log) - origin) * scale), kind == ChartSeriesKind.Bubble ? ChartFormat.Position(point.Size) : null, x, value, point.Size)
-                {
-                    ValueText = log ? value.ToString(CultureInfo.InvariantCulture) : null
-                });
+                state.Markers.Add(new SeriesMarker(sequence, text, ChartFormat.Position((CoordinateOf(value, log) - origin) * scale), x, value, point.Size));
                 state.MarkersSorted = false;
                 return;
         }
 
         var (drawnTop, drawnBottom) = Place(state, top, bottom, log);
-        var entry = new ChunkPoint(sequence, text, PlaceX(x), drawnTop, drawnBottom, value)
+        var entry = new ChunkPoint(sequence, text, PlaceX(x), drawnTop, drawnBottom)
         {
             Owner = owner,
             OwnerSequence = ownerSequence,
             OwnerTangent = GetOwnerTangent(owner, ownerSequence, log) * scale / positionScale.Value
         };
-        AddChunkPoint(state, entry, stackKey is not null, log);
+        AddChunkPoint(state, entry, stackKey is not null);
         if (!log || (top > 0))
         {
             state.PointMarks.Add(new PointMark(sequence, text, drawnTop));
@@ -706,12 +763,12 @@ public sealed partial class MusselChartView
         return ((axis.Fit(CoordinateOf(top, log)) - origin) * scale, (low - origin) * scale);
     }
 
-    private void AddChunkPoint(SeriesState state, in ChunkPoint entry, bool stacked, bool log)
+    private void AddChunkPoint(SeriesState state, in ChunkPoint entry, bool stacked)
     {
         var chunk = state.Chunks.Count > 0 ? state.Chunks[^1] : null;
         if ((chunk is null) || state.Gap || (chunk.Count >= ChunkSize))
         {
-            var next = new SeriesChunk(entry.Sequence, ChunkSize + 1, state.Series.Options.Interpolation, state.Series.Kind == ChartSeriesKind.Area, stacked, stacked || log || AxisOf(state.Series).Clamps, xKind == ChartXKind.Time);
+            var next = new SeriesChunk(entry.Sequence, ChunkSize + 1, state.Series.Options.Interpolation, state.Series.Kind == ChartSeriesKind.Area, stacked, xKind == ChartXKind.Time);
             if ((chunk is not null) && !state.Gap)
             {
                 next.Continue(chunk);
@@ -749,12 +806,7 @@ public sealed partial class MusselChartView
         var high = Math.Max(bottom, top);
         var lowText = stacked ? null : ChartFormat.Position((CoordinateOf(low, log) - origin) * scale);
         var heightText = stacked ? null : ChartFormat.Position((CoordinateOf(high, log) - CoordinateOf(low, log)) * scale);
-        var range = log && (state.Series.Kind == ChartSeriesKind.RangeBar);
-        state.Bars.Add(new SeriesBar(sequence, text, value.ToString(CultureInfo.InvariantCulture), lowText, heightText, low, high, value, slot, x)
-        {
-            AnchorText = range ? ChartFormat.Position((CoordinateOf(value, log) - origin) * scale) : null,
-            LowValueText = range ? low.ToString(CultureInfo.InvariantCulture) : null
-        });
+        state.Bars.Add(new SeriesBar(sequence, text, lowText, heightText, low, high, value, slot, x));
     }
 
     private static double GetOwnerTangent(SeriesState? owner, long sequence, bool log)

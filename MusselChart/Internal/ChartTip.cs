@@ -11,7 +11,7 @@ internal readonly record struct ChartTipLine(double X1, double Y1, double X2, do
 
 internal static class ChartTip
 {
-    public static string Create(string? title, IReadOnlyList<ChartTipRow> rows, IReadOnlyList<ChartTipMark>? marks = null, ChartTipLine? line = null)
+    public static string Create(string? title, IReadOnlyList<ChartTipRow> rows, IReadOnlyList<ChartTipMark>? marks = null, ChartTipLine? line = null, string? key = null)
     {
         var builder = ChartStringBuilder.Rent();
         builder.Append("{\"t\":");
@@ -67,6 +67,12 @@ internal static class ChartTip
             builder.Append(',');
             AppendNumber(builder, value.Y2);
             builder.Append(']');
+        }
+
+        if (key is not null)
+        {
+            builder.Append(",\"k\":");
+            AppendString(builder, key);
         }
 
         builder.Append('}');

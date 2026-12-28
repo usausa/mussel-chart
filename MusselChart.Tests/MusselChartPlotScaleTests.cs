@@ -26,7 +26,7 @@ public sealed class MusselChartPlotScaleTests : BunitContext
 
         var matrix = Matrix(cut.Find(".mussel-plot"));
         Assert.InRange(-matrix[3], 100, 1000);
-        Assert.Equal("100", cut.Find("svg").GetAttribute("data-value-scale"));
+        Assert.Equal(100, cut.ValueScale());
         Assert.Equal(Pixels(cut, 0.001, 0.005, 0.003), Round(Points(cut.Find(".mussel-stroke path").GetAttribute("d")!).Select(x => Apply(matrix, x.X, x.Y).Y)));
         Assert.Equal(Pixels(cut, 0.001, 0.005, 0.003), Round(Points(cut.Find(".mussel-point-markers path").GetAttribute("d")!).Select(x => Apply(matrix, x.X, x.Y).Y)));
     }
@@ -101,7 +101,7 @@ public sealed class MusselChartPlotScaleTests : BunitContext
 
         var matrix = Matrix(cut.Find(".mussel-plot"));
         Assert.InRange(matrix[2], 100, 1000);
-        Assert.Equal("1000", cut.Find("svg").GetAttribute("data-value-scale"));
+        Assert.Equal(1000, cut.ValueScale());
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         var cut = Render<MusselChartView>(parameters => parameters
             .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
             .AddChildContent<LineSeries<Sample>>(series => Line(series, buffer)));
-        Assert.Null(cut.Find("svg").GetAttribute("data-value-scale"));
+        Assert.Equal(1, cut.ValueScale());
 
         foreach (var (second, value) in new[] { (3, 0.001), (4, 0.005), (5, 0.003) })
         {
@@ -125,7 +125,7 @@ public sealed class MusselChartPlotScaleTests : BunitContext
 
         var matrix = Matrix(cut.Find(".mussel-plot"));
         Assert.InRange(-matrix[3], 100, 1000);
-        Assert.Equal("100", cut.Find("svg").GetAttribute("data-value-scale"));
+        Assert.Equal(100, cut.ValueScale());
         Assert.Equal(Pixels(cut, 0.001, 0.005, 0.003), Round(Points(cut.Find(".mussel-stroke path").GetAttribute("d")!).Select(x => Apply(matrix, x.X, x.Y).Y)));
 
         foreach (var (second, value) in new[] { (6, 0d), (7, 5000d), (8, 10000d) })
@@ -135,7 +135,7 @@ public sealed class MusselChartPlotScaleTests : BunitContext
 
         cut.Render();
 
-        Assert.Null(cut.Find("svg").GetAttribute("data-value-scale"));
+        Assert.Equal(1, cut.ValueScale());
         Assert.InRange(-Matrix(cut.Find(".mussel-plot"))[3], 0.001, 1000);
     }
 
@@ -205,7 +205,7 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         buffer.Push(new Sample(Start.AddSeconds(40), 0.002));
         cut.Render();
 
-        Assert.Equal("100", cut.Find("svg").GetAttribute("data-value-scale"));
+        Assert.Equal(100, cut.ValueScale());
         Assert.Equal(before, cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
 
@@ -226,7 +226,7 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         buffer.Push(new Sample(Start.AddSeconds(40), 0.03));
         cut.Render();
 
-        Assert.Equal("100", cut.Find("svg").GetAttribute("data-value-scale"));
+        Assert.Equal(100, cut.ValueScale());
         Assert.InRange(-Matrix(cut.Find(".mussel-plot"))[3], 1, 100);
         Assert.Equal(before, cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
@@ -238,7 +238,7 @@ public sealed class MusselChartPlotScaleTests : BunitContext
 
         var matrix = Matrix(cut.Find(".mussel-plot"));
         var points = Points(cut.Find(".mussel-stroke path").GetAttribute("d")!).Where(static (_, i) => i != 2).ToList();
-        Assert.Equal("1000000", cut.Find("svg").GetAttribute("data-value-base"));
+        Assert.Equal(1000000, cut.ValueBase());
         Assert.All(points.Zip(Frame(cut, 0, 0.5, 0.25)), x => Assert.Equal(x.Second, Apply(matrix, x.First.X, x.First.Y).Y, 0.01));
         Assert.All(points, x => Assert.Equal(Apply(matrix, x.X, x.Y).Y, Single(matrix, x.X, x.Y), 0.01));
     }
@@ -251,7 +251,7 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         var matrix = Matrix(cut.Find(".mussel-plot"));
         var points = Points(cut.Find(".mussel-stroke path").GetAttribute("d")!).Where(static (_, i) => i != 2).ToList();
         var fractions = new[] { 100, 100.0005, 100.001 }.Select(static x => (Math.Log10(x) - 2) / (Math.Log10(100.001) - 2)).ToArray();
-        Assert.Equal("2", cut.Find("svg").GetAttribute("data-value-base"));
+        Assert.Equal(2, cut.ValueBase());
         Assert.All(points.Zip(Frame(cut, fractions)), x => Assert.Equal(x.Second, Apply(matrix, x.First.X, x.First.Y).Y, 0.01));
         Assert.All(points, x => Assert.Equal(Apply(matrix, x.X, x.Y).Y, Single(matrix, x.X, x.Y), 0.01));
     }
@@ -267,7 +267,7 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         var line = cut.Find(".mussel-stroke path");
         var (x, y) = Points(line.GetAttribute("d")!).ElementAt(2);
         Assert.InRange(Apply(matrix, x, y).Y - Frame(cut, 0)[0], 1e6, 8e6);
-        Assert.Equal("0", line.GetAttribute("data-values")!.Split(' ')[2]);
+        Assert.Equal(["0"], cut.Tip(2)!.Values);
     }
 
     [Theory]
@@ -278,14 +278,13 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         var buffer = new ChartRingBuffer<Sample>(10);
         buffer.Push(new Sample(Start, 100));
         var cut = RenderRange(buffer, -2400, 2400, ChartScaleDistribution.Linear);
-        Assert.Null(cut.Find("svg").GetAttribute("data-value-scale"));
+        Assert.Equal(1, cut.ValueScale());
 
         buffer.Push(new Sample(Start.AddSeconds(1), value));
         cut.Render();
 
-        var svg = cut.Find("svg");
-        Assert.Equal("0.1", svg.GetAttribute("data-value-scale"));
-        Assert.Equal((value - Number(svg, "data-value-base")) / 10, Points(cut.Find(".mussel-stroke path").GetAttribute("d")!).Last().Y);
+        Assert.Equal(0.1, cut.ValueScale());
+        Assert.Equal((value - cut.ValueBase()) / 10, Points(cut.Find(".mussel-stroke path").GetAttribute("d")!).Last().Y);
     }
 
     [Fact]
@@ -299,7 +298,6 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         var line = cut.Find(".mussel-stroke path");
         var (x, y) = Points(line.GetAttribute("d")!).ElementAt(2);
         Assert.Equal(Frame(cut, 0)[0], Apply(matrix, x, y).Y, 0.01);
-        Assert.Null(line.GetAttribute("data-values"));
     }
 
     [Fact]
@@ -314,52 +312,51 @@ public sealed class MusselChartPlotScaleTests : BunitContext
         buffer.Push(new Sample(Start.AddSeconds(2), 1e6 + 0.5));
         cut.Render();
 
-        Assert.Equal("1000000", cut.Find("svg").GetAttribute("data-value-base"));
+        Assert.Equal(1000000, cut.ValueBase());
         Assert.Equal(before + " 2,0.5", cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
 
     [Theory]
-    [InlineData(1, "100")]
-    [InlineData(1e10, "0.001")]
-    [InlineData(1e15, "1E-08")]
-    public void StackedBarsOfAnyHeightTakeThePixelsOfTheSameBarsOfPlainNumbers(double factor, string scale)
+    [InlineData(1, 100)]
+    [InlineData(1e10, 0.001)]
+    [InlineData(1e15, 1e-8)]
+    public void StackedBarsOfAnyHeightTakeThePixelsOfTheSameBarsOfPlainNumbers(double factor, double scale)
     {
         var scaled = RenderStackedBars(factor);
         var plain = RenderStackedBars(1000);
 
-        Assert.Equal(scale, scaled.Find("svg").GetAttribute("data-value-scale"));
-        Assert.Null(plain.Find("svg").GetAttribute("data-value-scale"));
+        Assert.Equal(scale, scaled.ValueScale());
+        Assert.Equal(1, plain.ValueScale());
         Assert.InRange(-Matrix(scaled.Find(".mussel-plot"))[3], 0.001, 1000);
         Assert.Equal(BarPixels(plain), BarPixels(scaled));
     }
 
     [Theory]
-    [InlineData(1, "100")]
-    [InlineData(1e10, "0.001")]
-    [InlineData(1e15, "1E-08")]
-    public void AStackedSmoothAreaOfAnyHeightTakesThePixelsOfTheSameAreaOfPlainNumbers(double factor, string scale)
+    [InlineData(1, 100)]
+    [InlineData(1e10, 0.001)]
+    [InlineData(1e15, 1e-8)]
+    public void AStackedSmoothAreaOfAnyHeightTakesThePixelsOfTheSameAreaOfPlainNumbers(double factor, double scale)
     {
         var scaled = RenderStackedAreas(factor);
         var plain = RenderStackedAreas(1000);
 
-        Assert.Equal(scale, scaled.Find("svg").GetAttribute("data-value-scale"));
+        Assert.Equal(scale, scaled.ValueScale());
         Assert.Equal(PathPixels(plain, ".mussel-fill path"), PathPixels(scaled, ".mussel-fill path"));
         Assert.Equal(PathPixels(plain, ".mussel-stroke path"), PathPixels(scaled, ".mussel-stroke path"));
     }
 
     [Fact]
-    public void ARangeBarOnATallLogAxisPassesTheScaledLogOfItsHighForTheDot()
+    public void ARangeBarOnATallLogAxisEndsAtTheScaledLogOfItsHighForTheDot()
     {
         var cut = Render<MusselChartView>(parameters => parameters
             .Add(static p => p.Height, 1500)
             .AddChildContent<NumericAxis>(static axis => axis.Add(static p => p.ScaleDistribution, ChartScaleDistribution.Log))
             .AddChildContent<RangeBarSeries<CategoryItem>>(series => series.Add(static p => p.Items, [new("A", 2, 8), new("B", 3, 5)]).Add(static p => p.Category, static x => x.Name).Add(static p => p.Low, static x => x.Value).Add(static p => p.High, static x => x.Other)));
 
-        Assert.Equal("10", cut.Find("svg").GetAttribute("data-value-scale"));
-        foreach (var bar in cut.FindAll(".mussel-bars rect"))
-        {
-            Assert.Equal(Number(bar, "y") + Number(bar, "height"), Number(bar, "data-y"), 6);
-        }
+        Assert.Equal(10, cut.ValueScale());
+        var bars = cut.FindAll(".mussel-bars rect");
+        Assert.All(bars, static x => Assert.Null(x.GetAttribute("data-y")));
+        Assert.Equal([0.90309, 0.69897], bars.Select(x => Math.Round(cut.ValueBase() + ((Number(x, "y") + Number(x, "height")) / 10), 5)));
     }
 
     [Fact]
@@ -373,9 +370,8 @@ public sealed class MusselChartPlotScaleTests : BunitContext
                 .Add(static p => p.Y, static x => x.Value))
             .AddChildContent<LineSeries<Sample>>(series => Line(series, Narrow).Add(static p => p.YAxis, ChartAxisTarget.Secondary)));
 
-        var svg = cut.Find("svg");
-        Assert.Null(svg.GetAttribute("data-value-scale"));
-        Assert.Equal("100", svg.GetAttribute("data-secondary-value-scale"));
+        Assert.Equal(1, cut.ValueScale());
+        Assert.Equal(100, cut.SecondaryValueScale());
         Assert.InRange(-Matrix(cut.Find(".mussel-plot[data-axis='secondary']"))[3], 100, 1000);
     }
 

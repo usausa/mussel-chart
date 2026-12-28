@@ -60,6 +60,8 @@ public sealed partial class MusselChartView
 
     private const double MaxOriginDistance = 1e5;
 
+    private const double MaxPositionDistance = 1e6;
+
     private const double MinFarDistance = 1e6;
 
     private const double FarDistance = 3e6;
@@ -140,10 +142,6 @@ public sealed partial class MusselChartView
 
     private string baseText = "0";
 
-    private string valueBaseText = "0";
-
-    private string secondaryValueBaseText = "0";
-
     private string clipX = string.Empty;
 
     private string clipY = string.Empty;
@@ -168,19 +166,11 @@ public sealed partial class MusselChartView
 
     private string secondaryLabelY = string.Empty;
 
-    private string cultureName = string.Empty;
-
-    private string offsetText = string.Empty;
-
-    private string? offsetChangesText;
-
     private string timeFormat = string.Empty;
 
     private string emptyText = string.Empty;
 
     private string xKindText = string.Empty;
-
-    private string? xFormatText;
 
     private string? categoriesText;
 
@@ -395,7 +385,6 @@ public sealed partial class MusselChartView
             seriesViews.Add(new SeriesView(
                 state,
                 kind,
-                options.ValueFormat ?? (axis.Percent ? null : axis.Axis?.LabelFormat) ?? string.Empty,
                 stacked ? SegmentGap / map.ScaleV : 0,
                 stacked ? stacks.GetValueOrDefault((kind, series.StackKey!, series.YAxis)) : null,
                 IsMarkerKind(kind) ? CreateMarkers(state, options, axis, position) : null,
@@ -408,9 +397,10 @@ public sealed partial class MusselChartView
                 axis.Log)
             {
                 Class = SeriesClassOf(state, kind),
-                Picking = picking,
-                PickedKey = ReferenceEquals(state, pickedState) ? pickedSequence : -1,
-                PickedX = pickedX
+                Picking = picked.Count > 0,
+                PickedKey = (picked.Count == 1) && ReferenceEquals(state, picked[0].State) ? picked[0].Sequence : -1,
+                PickedX = picked.Count == 1 ? picked[0].X : Double.NaN,
+                Picks = picked.Count > 1 ? picks : null
             });
 
             if (options.Live && !IsBarKind(kind) && !IsMarkerKind(kind))
@@ -440,8 +430,8 @@ public sealed partial class MusselChartView
         var scale = axis.Scale;
         var scaleV = valueLength / (scale.Maximum - scale.Minimum);
         axis.Map = horizontal
-            ? new PlotMap(true, scaleP, offsetP, scaleV, valueStart - (scale.Minimum * scaleV), numberBase, origin, positionScale.Value, valueFactor)
-            : new PlotMap(false, scaleP, offsetP, scaleV, valueStart + (scale.Minimum * scaleV), numberBase, origin, positionScale.Value, valueFactor);
+            ? new PlotMap(true, scaleP, offsetP, scaleV, valueStart - (scale.Minimum * scaleV), positionOrigin, origin, positionScale.Value, valueFactor)
+            : new PlotMap(false, scaleP, offsetP, scaleV, valueStart + (scale.Minimum * scaleV), positionOrigin, origin, positionScale.Value, valueFactor);
         axis.Transform = axis.Map.Matrix;
         axis.MarkerTransform = axis.Map.Translation;
     }
@@ -461,13 +451,7 @@ public sealed partial class MusselChartView
         return scale.Fit(axis.Map.ScaleV, axis.MeasureReach(axis.ResolveOrigin(origin ?? 0))) || reframed;
     }
 
-    private double MeasureReach(double start, double end)
-    {
-        var origin = OriginOf(start);
-        return Math.Max(Math.Abs(start - origin), Math.Abs(end - origin));
-    }
-
-    private double OriginOf(double start) => xKind == ChartXKind.Number ? numberBase : (xKind == ChartXKind.Time) && (baseTicks == 0) ? Math.Floor(start) : 0;
+    private double MeasureReach(double start, double end) => Math.Max(Math.Abs(start - positionOrigin), Math.Abs(end - positionOrigin));
 
     private void GroupPlots()
     {
@@ -1385,17 +1369,17 @@ public sealed partial class MusselChartView
             var (x, y) = map.MapFromOrigin(marker.X, axis.Coordinate(marker.Y));
             markers.Add(new MarkerView(
                 marker.Key,
+                marker.X,
+                marker.Size,
                 marker.XText,
                 marker.YText,
-                marker.ValueText,
-                marker.SizeText,
                 ChartGeometry.Text(x),
                 ChartGeometry.Text(y),
                 sharedRadius ?? ChartGeometry.Text(radius),
                 MarkerGeometry.Path(x, y, radius, options.Shape),
                 (marker.X < position.Start) || (marker.X > position.End) ? "true" : null)
             {
-                Class = picking && IsPicked(state, marker.Key, marker.X) ? "mussel-selected" : null
+                Class = IsPicked(state, marker.Key, marker.X) ? "mussel-selected" : null
             });
         }
 
@@ -1404,17 +1388,13 @@ public sealed partial class MusselChartView
 
     private void ArrangeTracking(List<SeriesState> visible, in PositionRange position)
     {
-        cultureName = culture.Name.Length > 0 ? culture.Name : "en-US";
         xKindText = xKind switch
         {
             ChartXKind.Number => "number",
             ChartXKind.Category => "category",
             _ => "time"
         };
-        xFormatText = xKind == ChartXKind.Number ? xAxis?.LabelFormat : null;
         categoriesText = xKind == ChartXKind.Category ? ChartTip.CreateStrings(categories) : null;
-        offsetText = string.Empty;
-        offsetChangesText = null;
         timeFormat = string.Empty;
         if (xKind != ChartXKind.Time)
         {
@@ -1423,19 +1403,6 @@ public sealed partial class MusselChartView
 
         var start = ToTicks(position.Start);
         var end = ToTicks(position.End);
-        offsetText = (ChartTime.OffsetOf(end, zone) / TimeSpan.TicksPerMinute).ToString(CultureInfo.InvariantCulture);
-        if (offsetChanges.Count > 0)
-        {
-            var builder = ChartStringBuilder.Rent();
-            foreach (var change in offsetChanges)
-            {
-                builder.Append(builder.Length > 0 ? " " : string.Empty)
-                    .Append(CultureInfo.InvariantCulture, $"{(change - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerSecond},{ChartTime.OffsetOf(change - 1, zone) / TimeSpan.TicksPerMinute}");
-            }
-
-            offsetChangesText = ChartStringBuilder.ToStringAndReturn(builder);
-        }
-
         var zoneStart = ChartTime.ToZoneTicks(start, zone);
         var zoneEnd = ChartTime.ToZoneTicks(end, zone);
         var spansDays = (zoneStart / TimeSpan.TicksPerDay) != (zoneEnd / TimeSpan.TicksPerDay);
@@ -1714,8 +1681,6 @@ public sealed partial class MusselChartView
         public string Transform { get; set; } = string.Empty;
 
         public string MarkerTransform { get; set; } = string.Empty;
-
-        public bool Clamps => !Double.IsNegativeInfinity(farLow) || !Double.IsPositiveInfinity(farHigh);
 
         public void Prepare(NumericAxis? axis, bool log)
         {

@@ -1,7 +1,5 @@
 namespace MusselChart;
 
-using System.Diagnostics.CodeAnalysis;
-
 using Microsoft.AspNetCore.Components;
 
 using MusselChart.Internal;
@@ -14,36 +12,20 @@ public sealed partial class MusselRadarChartView
 
     private readonly List<MarkView> selectionMarks = [];
 
-    private object? givenSelectedItem;
+    private readonly SelectionTracker selection;
 
-    private RadarSeriesBase? givenSelectedSeries;
+    private readonly List<SelectionPick> picked = [];
 
-    private ChartSelectionMode givenSelectionMode;
-
-    private object? selectedItem;
-
-    private RadarSeriesBase? selectedSeries;
-
-    private RadarSeriesBase? selectedOwner;
-
-    private int selectedSource = -1;
-
-    private int selectedAxis = -1;
-
-    private bool selectionFound;
-
-    private bool seriesNotice;
-
-    private bool itemNotice;
-
-    private bool tapped;
-
-    private int pickedSeries = -1;
-
-    private int pickedAxis = -1;
+    public MusselRadarChartView()
+    {
+        selection = new SelectionTracker(this);
+    }
 
     [Parameter]
     public ChartSelectionMode SelectionMode { get; set; }
+
+    [Parameter]
+    public bool MultiSelectEnabled { get; set; }
 
     [Parameter]
     public object? SelectedItem { get; set; }
@@ -52,57 +34,24 @@ public sealed partial class MusselRadarChartView
     public EventCallback<object?> SelectedItemChanged { get; set; }
 
     [Parameter]
-    public RadarSeriesBase? SelectedSeries { get; set; }
+    public IReadOnlyList<RadarSelection> SelectedItems { get; set; } = [];
 
     [Parameter]
-    public EventCallback<RadarSeriesBase?> SelectedSeriesChanged { get; set; }
+    public EventCallback<IReadOnlyList<RadarSelection>> SelectedItemsChanged { get; set; }
 
     internal override bool Selectable => SelectionMode != ChartSelectionMode.None;
 
-    protected override void OnParametersSet()
-    {
-        if (SelectionMode != givenSelectionMode)
-        {
-            givenSelectionMode = SelectionMode;
-            if (SelectionMode == ChartSelectionMode.None)
-            {
-                ClearSelection();
-            }
-        }
-
-        if (!Equals(SelectedItem, givenSelectedItem))
-        {
-            givenSelectedItem = SelectedItem;
-            if (!Equals(SelectedItem, selectedItem))
-            {
-                selectedItem = SelectedItem;
-                itemNotice = false;
-                selectionFound = false;
-            }
-        }
-
-        if (!ReferenceEquals(SelectedSeries, givenSelectedSeries))
-        {
-            givenSelectedSeries = SelectedSeries;
-            if (!ReferenceEquals(SelectedSeries, selectedSeries))
-            {
-                selectedSeries = SelectedSeries;
-                seriesNotice = false;
-            }
-        }
-    }
+    protected override void OnParametersSet() => selection.Apply(Selectable, MultiSelectEnabled, SelectedItem, SelectedItems);
 
     protected override Task OnAfterRenderAsync(bool firstRender) => NotifySelectionAsync();
 
-    internal override async Task OnTapAsync(double x, double y)
+    private protected override bool? OnTap(double x, double y)
     {
         if (SelectionMode == ChartSelectionMode.None)
         {
-            return;
+            return null;
         }
 
-        var previousOwner = selectedOwner;
-        var previousSource = selectedSource;
         var (series, axis) = layout.FindNearestPoint(x, y, visible);
         if (SelectionMode == ChartSelectionMode.Category)
         {
@@ -111,162 +60,56 @@ public sealed partial class MusselRadarChartView
         }
 
         var source = (series >= 0) && (series < laidOut.Count) ? layout.GetSource(series, axis) : -1;
-        if ((source >= 0) && !IsSelected(laidOut[series], source, axis) && laidOut[series].TryGetItem(source, out var item) && (item is not null))
-        {
-            Select(laidOut[series], source, item);
-        }
-        else
-        {
-            ClearSelection();
-        }
-
-        tapped = true;
-        if (!ReferenceEquals(previousOwner, selectedOwner) || (previousSource != selectedSource) || seriesNotice || itemNotice)
+        var removed = (source >= 0) && RemoveSelection(laidOut[series], source, axis);
+        var added = !removed && (source >= 0) && AddSelection(laidOut[series], source);
+        if (removed || added || selection.Clear())
         {
             StateHasChanged();
         }
 
-        await NotifySelectionAsync().ConfigureAwait(true);
+        return added;
     }
 
-    private async Task NotifySelectionAsync()
-    {
-        var series = seriesNotice;
-        var item = itemNotice;
-        var byTap = tapped;
-        var seriesValue = selectedSeries;
-        var itemValue = selectedItem;
-        seriesNotice = false;
-        itemNotice = false;
-        tapped = false;
-        if (series)
-        {
-            if (byTap && IsBound(SelectedSeriesChanged, nameof(SelectedSeries)))
-            {
-                givenSelectedSeries = seriesValue;
-            }
-
-            await SelectedSeriesChanged.InvokeAsync(seriesValue).ConfigureAwait(true);
-        }
-
-        if (item)
-        {
-            if (byTap && IsBound(SelectedItemChanged, nameof(SelectedItem)))
-            {
-                givenSelectedItem = itemValue;
-            }
-
-            await SelectedItemChanged.InvokeAsync(itemValue).ConfigureAwait(true);
-        }
-    }
+    private protected override Task NotifySelectionAsync() => selection.Publish()
+        ? selection.NotifyAsync(SelectedItemsChanged, IsBound(SelectedItemsChanged, nameof(SelectedItems)), SelectedItemChanged, IsBound(SelectedItemChanged, nameof(SelectedItem)))
+        : Task.CompletedTask;
 
     private void ResolveSelection()
     {
-        if ((SelectionMode == ChartSelectionMode.None) || (selectedItem is not { } item))
+        if (SelectionMode != ChartSelectionMode.None)
         {
-            selectedOwner = null;
-            selectedSource = -1;
-            selectionFound = false;
-            return;
-        }
-
-        if (FindSelection(item, out var owner, out var source))
-        {
-            Select(owner, source, item);
-        }
-        else if (selectionFound)
-        {
-            ClearSelection();
-        }
-        else
-        {
-            selectedOwner = null;
-            selectedSource = -1;
+            selection.Resolve(SelectionMode == ChartSelectionMode.Category);
         }
     }
 
-    private bool FindSelection(object item, [NotNullWhen(true)] out RadarSeriesBase? owner, out int source)
+    private bool AddSelection(RadarSeriesBase owner, int source)
     {
-        if ((SelectionMode == ChartSelectionMode.Item) && (selectedSeries is { } preferred) && laidOut.Contains(preferred))
-        {
-            source = preferred.FindItem(item, ReferenceEquals(preferred, selectedOwner) ? selectedSource : -1);
-            if (source >= 0)
-            {
-                owner = preferred;
-                return true;
-            }
-        }
-
-        RadarSeriesBase? hidden = null;
-        var hiddenSource = -1;
-        foreach (var series in laidOut)
-        {
-            var candidate = series.FindItem(item, ReferenceEquals(series, selectedOwner) ? selectedSource : -1);
-            if (candidate < 0)
-            {
-                continue;
-            }
-
-            if (IsSeriesVisible(series))
-            {
-                owner = series;
-                source = candidate;
-                return true;
-            }
-
-            if (hidden is null)
-            {
-                hidden = series;
-                hiddenSource = candidate;
-            }
-        }
-
-        owner = hidden;
-        source = hiddenSource;
-        return hidden is not null;
-    }
-
-    private void Select(RadarSeriesBase owner, int source, object item)
-    {
-        var series = SelectionMode == ChartSelectionMode.Item ? owner : null;
-        if (!ReferenceEquals(series, selectedSeries))
-        {
-            selectedSeries = series;
-            seriesNotice = true;
-        }
-
-        if (!Equals(item, selectedItem))
-        {
-            selectedItem = item;
-            itemNotice = true;
-        }
-
-        selectedOwner = owner;
-        selectedSource = source;
-        selectionFound = true;
-    }
-
-    private void ClearSelection()
-    {
-        itemNotice |= selectedItem is not null;
-        seriesNotice |= selectedSeries is not null;
-        selectedItem = null;
-        selectedSeries = null;
-        selectedOwner = null;
-        selectedSource = -1;
-        selectedAxis = -1;
-        selectionFound = false;
-    }
-
-    private bool IsSelected(RadarSeriesBase owner, int source, int axis)
-    {
-        if (!selectionFound)
+        if (!owner.TryGetItem(source, out var item) || (item is null))
         {
             return false;
         }
 
-        return SelectionMode == ChartSelectionMode.Category ? (axis == selectedAxis) : ReferenceEquals(owner, selectedOwner) && (source == selectedSource);
+        selection.Add(SelectionMode == ChartSelectionMode.Item ? owner : null, item, owner, source);
+        return true;
     }
+
+    private bool RemoveSelection(RadarSeriesBase owner, int source, int axis)
+    {
+        var removed = false;
+        for (var i = selection.Count - 1; i >= 0; i--)
+        {
+            var entry = selection[i];
+            if (entry.Found && (SelectionMode == ChartSelectionMode.Category ? FindAxis(entry.Owner!, entry.Sequence) == axis : ReferenceEquals(entry.Owner, owner) && (entry.Sequence == source)))
+            {
+                selection.RemoveAt(i);
+                removed = true;
+            }
+        }
+
+        return removed;
+    }
+
+    private int FindAxis(RadarSeriesBase owner, long source) => layout.FindSourceAxis(laidOut.IndexOf(owner), (int)source);
 
     private int FindLead(int axis)
     {
@@ -283,48 +126,119 @@ public sealed partial class MusselRadarChartView
 
     private void PrepareSelection()
     {
-        pickedSeries = -1;
-        pickedAxis = -1;
-        var owner = selectedOwner is null ? -1 : laidOut.IndexOf(selectedOwner);
-        selectedAxis = layout.FindSourceAxis(owner, selectedSource);
-        if ((SelectionMode == ChartSelectionMode.None) || (selectedAxis < 0))
+        picked.Clear();
+        if (SelectionMode == ChartSelectionMode.None)
         {
             return;
         }
 
-        if (SelectionMode == ChartSelectionMode.Category)
+        for (var i = 0; i < selection.Count; i++)
         {
-            pickedAxis = selectedAxis;
-            return;
+            var entry = selection[i];
+            var axis = entry.Found ? FindAxis(entry.Owner!, entry.Sequence) : -1;
+            if (axis < 0)
+            {
+                continue;
+            }
+
+            if (SelectionMode == ChartSelectionMode.Category)
+            {
+                if (!IsPicked(-1, axis))
+                {
+                    picked.Add(new SelectionPick(entry.Id, -1, axis));
+                }
+
+                continue;
+            }
+
+            var series = laidOut.IndexOf(entry.Owner!);
+            if (visible[series] && Double.IsFinite(layout.GetValue(series, axis)))
+            {
+                picked.Add(new SelectionPick(entry.Id, series, axis));
+            }
+        }
+    }
+
+    private bool IsPicked(int series, int axis)
+    {
+        foreach (var pick in picked)
+        {
+            if ((pick.Series == series) && (pick.Axis == axis))
+            {
+                return true;
+            }
         }
 
-        if (visible[owner] && Double.IsFinite(layout.GetValue(owner, selectedAxis)))
+        return false;
+    }
+
+    private bool IsDimmed(int series)
+    {
+        if ((picked.Count == 0) || (picked[0].Series < 0))
         {
-            pickedSeries = owner;
-            pickedAxis = selectedAxis;
+            return false;
         }
+
+        foreach (var pick in picked)
+        {
+            if (pick.Series == series)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private void ArrangeSelectionMarks()
     {
         selectionMarks.Clear();
-        if (pickedAxis < 0)
+        if (picked.Count == 0)
         {
             return;
         }
 
         for (var s = 0; s < laidOut.Count; s++)
         {
-            var value = layout.GetValue(s, pickedAxis);
-            if (!visible[s] || !Double.IsFinite(value) || ((pickedSeries >= 0) && (s != pickedSeries)))
+            if (!visible[s])
             {
                 continue;
             }
 
-            var (x, y) = layout.GetPoint(pickedAxis, layout.GetRatio(value));
-            selectionMarks.Add(new MarkView((laidOut[s].LegendKey, selectedItem), ChartGeometry.Text(x), ChartGeometry.Text(y), ChartGeometry.Text(MarkRadius), colors[s]));
+            foreach (var pick in picked)
+            {
+                var value = layout.GetValue(s, pick.Axis);
+                if (!Double.IsFinite(value) || ((pick.Series >= 0) && (pick.Series != s)))
+                {
+                    continue;
+                }
+
+                var (x, y) = layout.GetPoint(pick.Axis, layout.GetRatio(value));
+                selectionMarks.Add(new MarkView((laidOut[s].LegendKey, pick.Id), ChartGeometry.Text(x), ChartGeometry.Text(y), ChartGeometry.Text(MarkRadius), colors[s]));
+            }
         }
     }
 
-    private readonly record struct MarkView((string Series, object? Item) Key, string X, string Y, string R, string Color);
+    private readonly record struct SelectionPick(int Id, int Series, int Axis);
+
+    private readonly record struct MarkView((string Series, int Id) Key, string X, string Y, string R, string Color);
+
+    private sealed class SelectionTracker(MusselRadarChartView view) : SelectionTracker<RadarSelection, RadarSeriesBase, object?>
+    {
+        protected override IReadOnlyList<RadarSeriesBase> SeriesList => view.laidOut;
+
+        protected override RadarSelection Create(RadarSeriesBase? series, object? item) => new(series, item);
+
+        protected override RadarSeriesBase? SeriesOf(RadarSelection selection) => selection.Series;
+
+        protected override object? ItemOf(RadarSelection selection) => selection.Item;
+
+        protected override bool HasSeries(RadarSeriesBase series) => view.laidOut.Contains(series);
+
+        protected override bool IsVisible(RadarSeriesBase series) => view.IsSeriesVisible(series);
+
+        protected override bool HasItem(RadarSeriesBase series, object? item, long sequence) => (item is not null) && series.HasItem(item, (int)sequence);
+
+        protected override long FindItem(RadarSeriesBase series, object? item, long after) => item is null ? -1 : series.FindItem(item, (int)after);
+    }
 }

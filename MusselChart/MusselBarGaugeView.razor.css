@@ -12,6 +12,11 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 4px 8px;
+    transition: opacity 150ms;
+}
+
+.mussel-dimmed {
+    opacity: 0.35;
 }
 
 .mussel-gauge-left {
@@ -87,6 +92,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .mussel-gauge-row,
     .mussel-gauge-fill,
     .mussel-gauge-end {
         transition: none;

@@ -98,7 +98,9 @@ public abstract class ChartSeries : ComponentBase, IDisposable
 
     internal abstract bool TryGetItem(long sequence, int generation, out object? item);
 
-    internal abstract long FindItem(object item, long hint, out int generation);
+    internal abstract bool HasItem(object item, long sequence, out int generation);
+
+    internal abstract long FindItem(object item, long after, out int generation);
 }
 
 public abstract class XySeries<TItem> : ChartSeries
@@ -156,7 +158,9 @@ public abstract class XySeries<TItem> : ChartSeries
 
     internal override bool TryGetItem(long sequence, int generation, out object? item) => reader.TryGet(Items, sequence, generation, out item);
 
-    internal override long FindItem(object item, long hint, out int generation) => reader.Find(Items, item, hint, out generation);
+    internal override bool HasItem(object item, long sequence, out int generation) => reader.Contains(Items, item, sequence, out generation);
+
+    internal override long FindItem(object item, long after, out int generation) => reader.Find(Items, item, after, out generation);
 
     internal virtual double ReadSize(TItem item) => Double.NaN;
 }
@@ -286,7 +290,9 @@ public sealed class RangeBarSeries<TItem> : ChartSeries
 
     internal override bool TryGetItem(long sequence, int generation, out object? item) => reader.TryGet(Items, sequence, generation, out item);
 
-    internal override long FindItem(object item, long hint, out int generation) => reader.Find(Items, item, hint, out generation);
+    internal override bool HasItem(object item, long sequence, out int generation) => reader.Contains(Items, item, sequence, out generation);
+
+    internal override long FindItem(object item, long after, out int generation) => reader.Find(Items, item, after, out generation);
 }
 
 public class ScatterSeries<TItem> : XySeries<TItem>

@@ -13,6 +13,9 @@ public sealed class ChartTipTests
     }
 
     [Fact]
+    public void AKeyComesLast() => Assert.Equal("{\"t\":\"a\",\"r\":[],\"k\":\"1 \\\"b\\\"\"}", ChartTip.Create("a", [], key: "1 \"b\""));
+
+    [Fact]
     public void ARowWithAColorThatIsNotSafeHasNoColor()
     {
         var tip = ChartTip.Create(null, [new ChartTipRow("url(https://example.invalid/a.png)", "a", "1"), new ChartTipRow("#000000", "b", "2")]);

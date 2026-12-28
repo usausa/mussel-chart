@@ -1,5 +1,7 @@
 namespace MusselChart;
 
+using MusselChart.Internal;
+
 public sealed record CategoryItem(string Name, double Value, double Other = 0);
 
 public sealed record PointItem(double X, double Y, double Size = 0);
@@ -88,11 +90,11 @@ public sealed class MusselChartKindsTests : BunitContext
         Assert.Equal(bars[0].GetAttribute("x"), bars[3].GetAttribute("x"));
         var groups = cut.FindAll(".mussel-bars");
         Assert.Equal(groups[0].GetAttribute("transform"), groups[1].GetAttribute("transform"));
-        Assert.Equal("10", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
+        Assert.Equal(10, cut.ValueBase());
         Assert.Equal("-10", bars[0].GetAttribute("y"));
         Assert.True(Double.Parse(bars[0].GetAttribute("height")!, CultureInfo.InvariantCulture) < 10);
         Assert.True(Double.Parse(bars[3].GetAttribute("y")!, CultureInfo.InvariantCulture) > 0);
-        Assert.Equal("30", bars[3].GetAttribute("data-v"));
+        Assert.Equal(["10", "30"], cut.Tip(0)!.Values);
     }
 
     [Fact]
@@ -113,7 +115,7 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.StackGroup, "total")));
 
         var bars = cut.FindAll(".mussel-bars rect");
-        Assert.Equal("-5", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
+        Assert.Equal(-5, cut.ValueBase());
         Assert.Equal("5", bars[0].GetAttribute("y"));
         Assert.Equal("10", bars[0].GetAttribute("height"));
         Assert.Equal("0", bars[1].GetAttribute("y"));
@@ -139,7 +141,7 @@ public sealed class MusselChartKindsTests : BunitContext
 
         var bars = cut.FindAll(".mussel-bars rect");
         Assert.InRange(Double.Parse(bars[0].GetAttribute("height")!, CultureInfo.InvariantCulture), 24, 25);
-        Assert.Equal("10", bars[0].GetAttribute("data-v"));
+        Assert.Equal(["10", "30"], cut.Tip(0)!.Values);
         var top = Double.Parse(bars[3].GetAttribute("y")!, CultureInfo.InvariantCulture) + Double.Parse(bars[3].GetAttribute("height")!, CultureInfo.InvariantCulture);
         Assert.Equal(100, top, 3);
         var labels = cut.FindAll(".mussel-axis text").Select(static x => x.TextContent).ToList();
@@ -159,7 +161,7 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.Y, static x => x.Value)
                 .Add(static p => p.StackGroup, "total")));
 
-        Assert.Equal(string.Empty, cut.Find(".mussel-series").GetAttribute("data-format"));
+        Assert.Equal(["10"], cut.Tip(0)!.Values);
     }
 
     [Fact]
@@ -180,7 +182,7 @@ public sealed class MusselChartKindsTests : BunitContext
 
         var lines = cut.FindAll(".mussel-stroke path");
         Assert.Equal("M0,25 1,50 2,75", lines[0].GetAttribute("d"));
-        Assert.Equal("10 20 30", lines[0].GetAttribute("data-values"));
+        Assert.Equal(["10", "30", "20", "20", "30", "10"], cut.TipValues(0, 1, 2));
         Assert.Equal("M0,100 1,100 2,100", lines[1].GetAttribute("d"));
     }
 
@@ -205,7 +207,7 @@ public sealed class MusselChartKindsTests : BunitContext
     }
 
     [Fact]
-    public void RangeBarsOnAFixedValueAxisStartAtItsEndAndPassTheirLowForTheTooltip()
+    public void RangeBarsOnAFixedValueAxisStartAtItsEndAndShowTheirLowInTheTooltip()
     {
         CategoryItem[] items = [new("A", -1000, 150), new("B", 120, 180)];
 
@@ -218,18 +220,17 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.Low, static x => x.Value)
                 .Add(static p => p.High, static x => x.Other)));
 
-        var (valueBase, valueScale) = ValueScale(cut);
+        var (valueBase, valueScale) = (cut.ValueBase(), cut.ValueScale());
         var bars = cut.FindAll(".mussel-bars rect");
         Assert.Equal((100 - valueBase) * valueScale, Number(bars[0], "y"), 3);
         Assert.Equal((150 - valueBase) * valueScale, Number(bars[0], "y") + Number(bars[0], "height"), 3);
-        Assert.Equal("-1000", bars[0].GetAttribute("data-low"));
-        Assert.Equal((150 - valueBase) * valueScale, Number(bars[0], "data-y"), 3);
-        Assert.Null(bars[1].GetAttribute("data-low"));
-        Assert.Null(bars[1].GetAttribute("data-y"));
+        Assert.All(bars, static x => Assert.Null(x.GetAttribute("data-y")));
+        Assert.Equal(["-1,000 – 150"], cut.Tip(0)!.Values);
+        Assert.Equal(["120 – 180"], cut.Tip(1)!.Values);
     }
 
     [Fact]
-    public void RangeBarsBeyondEitherEndOfAFixedValueAxisStopAtTheEndsAndPassTheirValuesForTheTooltip()
+    public void RangeBarsBeyondEitherEndOfAFixedValueAxisStopAtTheEndsAndShowTheirValuesInTheTooltip()
     {
         CategoryItem[] items = [new("A", -500, -50), new("B", -80, 40)];
 
@@ -242,16 +243,16 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.Low, static x => x.Value)
                 .Add(static p => p.High, static x => x.Other)));
 
-        var (valueBase, valueScale) = ValueScale(cut);
+        var (valueBase, valueScale) = (cut.ValueBase(), cut.ValueScale());
         var bars = cut.FindAll(".mussel-bars rect");
         Assert.Equal((-100 - valueBase) * valueScale, Number(bars[0], "y"), 3);
         Assert.Equal((-50 - valueBase) * valueScale, Number(bars[0], "y") + Number(bars[0], "height"), 3);
-        Assert.Equal("-500", bars[0].GetAttribute("data-low"));
-        Assert.Equal((-50 - valueBase) * valueScale, Number(bars[0], "data-y"), 3);
+        Assert.Null(bars[0].GetAttribute("data-y"));
+        Assert.Equal(["-500 – -50"], cut.Tip(0)!.Values);
         Assert.Equal((-80 - valueBase) * valueScale, Number(bars[1], "y"), 3);
         Assert.Equal((-20 - valueBase) * valueScale, Number(bars[1], "y") + Number(bars[1], "height"), 3);
-        Assert.Equal("-80", bars[1].GetAttribute("data-low"));
         Assert.Equal((40 - valueBase) * valueScale, Number(bars[1], "data-y"), 3);
+        Assert.Equal(["-80 – 40"], cut.Tip(1)!.Values);
     }
 
     [Fact]
@@ -260,7 +261,7 @@ public sealed class MusselChartKindsTests : BunitContext
         CategoryItem[] items = [new("A", 700, -700), new("B", 300, -300)];
 
         var positive = RenderBars(items, static x => x.Value, 20, 600);
-        var (positiveBase, positiveScale) = ValueScale(positive);
+        var (positiveBase, positiveScale) = (positive.ValueBase(), positive.ValueScale());
         var up = positive.FindAll(".mussel-bars rect");
         Assert.Equal((600 - positiveBase) * positiveScale, Number(up[0], "y") + Number(up[0], "height"), 3);
         Assert.Equal((700 - positiveBase) * positiveScale, Number(up[0], "data-y"), 3);
@@ -268,12 +269,29 @@ public sealed class MusselChartKindsTests : BunitContext
         Assert.Null(up[1].GetAttribute("data-y"));
 
         var negative = RenderBars(items, static x => x.Other, -600, -20);
-        var (negativeBase, negativeScale) = ValueScale(negative);
+        var (negativeBase, negativeScale) = (negative.ValueBase(), negative.ValueScale());
         var down = negative.FindAll(".mussel-bars rect");
         Assert.Equal((-600 - negativeBase) * negativeScale, Number(down[0], "y"), 3);
         Assert.Equal((-700 - negativeBase) * negativeScale, Number(down[0], "data-y"), 3);
         Assert.Equal((-300 - negativeBase) * negativeScale, Number(down[1], "y"), 3);
-        Assert.Null(down[1].GetAttribute("data-y"));
+        Assert.Equal((-300 - negativeBase) * negativeScale, Number(down[1], "data-y"), 3);
+    }
+
+    [Fact]
+    public void BarsBelowZeroPassTheirLowerEndForTheTooltip()
+    {
+        CategoryItem[] items = [new("A", 50), new("B", -30)];
+
+        var cut = Render<MusselChartView>(parameters => parameters
+            .AddChildContent<BarSeries<CategoryItem>>(series => series
+                .Add(static p => p.Items, items)
+                .Add(static p => p.Category, static x => x.Name)
+                .Add(static p => p.Y, static x => x.Value)));
+
+        var bars = cut.FindAll(".mussel-bars rect");
+        Assert.Null(bars[0].GetAttribute("data-y"));
+        Assert.Equal((-30 - cut.ValueBase()) * cut.ValueScale(), Number(bars[1], "data-y"), 3);
+        Assert.Equal(bars[1].GetAttribute("y"), bars[1].GetAttribute("data-y"));
     }
 
     [Fact]
@@ -282,11 +300,11 @@ public sealed class MusselChartKindsTests : BunitContext
         CategoryItem[] items = [new("A", 50, -50), new("B", 500, -500)];
 
         var positive = RenderBars(items, static x => x.Value, 20, 600);
-        var (positiveBase, positiveScale) = ValueScale(positive);
+        var (positiveBase, positiveScale) = (positive.ValueBase(), positive.ValueScale());
         Assert.All(positive.FindAll(".mussel-bars rect"), bar => Assert.Equal((20 - positiveBase) * positiveScale, Number(bar, "y"), 3));
 
         var negative = RenderBars(items, static x => x.Other, -600, -20);
-        var (negativeBase, negativeScale) = ValueScale(negative);
+        var (negativeBase, negativeScale) = (negative.ValueBase(), negative.ValueScale());
         Assert.All(negative.FindAll(".mussel-bars rect"), bar => Assert.Equal((-20 - negativeBase) * negativeScale, Number(bar, "y") + Number(bar, "height"), 3));
     }
 
@@ -304,7 +322,7 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.High, static x => x.Other)));
 
         var bars = cut.FindAll(".mussel-bars rect");
-        Assert.Equal("10", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
+        Assert.Equal(10, cut.ValueBase());
         Assert.Equal("0", bars[0].GetAttribute("y"));
         Assert.Equal("4", bars[0].GetAttribute("height"));
         Assert.Equal("6", bars[1].GetAttribute("y"));
@@ -313,7 +331,7 @@ public sealed class MusselChartKindsTests : BunitContext
     }
 
     [Fact]
-    public void RangeBarsKeepNineDigitsOfBothEndsForTheTooltip()
+    public void RangeBarsKeepNineDigitsOfBothEndsInTheTooltip()
     {
         CategoryItem[] items = [new("A", 12345.67, 12350.12), new("B", -5, -10)];
 
@@ -323,13 +341,14 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.Items, items)
                 .Add(static p => p.Category, static x => x.Name)
                 .Add(static p => p.Low, static x => x.Value)
-                .Add(static p => p.High, static x => x.Other)));
+                .Add(static p => p.High, static x => x.Other)
+                .Add(static p => p.ValueFormat, "0.##")));
 
         var bars = cut.FindAll(".mussel-bars rect");
         Assert.Equal("RangeBar", cut.Find(".mussel-series").GetAttribute("data-kind"));
-        Assert.Equal("-10", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
+        Assert.Equal(-10, cut.ValueBase());
         Assert.Equal(["12355.67", "0"], bars.Select(static x => x.GetAttribute("y")));
-        Assert.Equal(["12350.12", "-5"], bars.Select(static x => x.GetAttribute("data-v")));
+        Assert.Equal(["12345.67 – 12350.12", "-10 – -5"], cut.TipValues(0, 1));
     }
 
     [Fact]
@@ -343,12 +362,13 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.Items, items)
                 .Add(static p => p.Category, static x => x.Name)
                 .Add(static p => p.Low, static x => x.Value)
-                .Add(static p => p.High, static x => x.Other)));
+                .Add(static p => p.High, static x => x.Other)
+                .Add(static p => p.ValueFormat, "0")));
 
         var bar = cut.Find(".mussel-bars rect");
-        Assert.Equal("1234567880", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
+        Assert.Equal(1234567880, cut.ValueBase());
         Assert.Equal(["0", "75"], [bar.GetAttribute("y"), bar.GetAttribute("height")]);
-        Assert.Equal("1234567955", bar.GetAttribute("data-v"));
+        Assert.Equal(["1234567880 – 1234567955"], cut.Tip(0)!.Values);
     }
 
     [Fact]
@@ -448,7 +468,7 @@ public sealed class MusselChartKindsTests : BunitContext
     }
 
     [Fact]
-    public void AScatterSeriesTellsTheScriptItsTitleColorKindAndFormat()
+    public void AScatterSeriesTellsTheScriptItsColorAndKindAndTheTooltipItsTitleColorAndFormat()
     {
         PointItem[] items = [new(1, 1), new(2, 2)];
 
@@ -462,11 +482,12 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.ValueFormat, "N1")));
 
         var group = cut.Find(".mussel-series");
-        Assert.Equal(["Points", "#123456", "Scatter", "N1"], [group.GetAttribute("data-title"), group.GetAttribute("data-color"), group.GetAttribute("data-kind"), group.GetAttribute("data-format")]);
+        Assert.Equal(["#123456", "Scatter"], [group.GetAttribute("data-color"), group.GetAttribute("data-kind")]);
+        Assert.Equal([new ChartTipRow("#123456", "Points", "1.0")], cut.PointTip(cut.Find(".mussel-markers circle"))!.Rows);
     }
 
     [Fact]
-    public void SquareBubblesTellTheScriptTheirSize()
+    public void SquareBubblesShowTheirSizeInTheTooltip()
     {
         PointItem[] items = [new(1, 1, 25), new(2, 2, 100)];
 
@@ -478,7 +499,7 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.Size, static x => x.Size)
                 .Add(static p => p.MarkerShape, ChartMarkerShape.Square)));
 
-        Assert.Equal(["100", "25"], cut.FindAll(".mussel-markers path").Select(static x => x.GetAttribute("data-size")));
+        Assert.Equal(["2 (100)", "1 (25)"], cut.FindAll(".mussel-markers path").Select(x => cut.PointTip(x)!.Values.Single()));
     }
 
     [Fact]
@@ -496,7 +517,7 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.MaxBubbleSize, 40)));
 
         var markers = cut.FindAll(".mussel-markers circle");
-        Assert.Equal(["100", "25", "0"], markers.Select(static x => x.GetAttribute("data-size")));
+        Assert.Equal(["2 (100)", "1 (25)", "3 (0)"], markers.Select(x => cut.PointTip(x)!.Values.Single()));
         Assert.Equal(["20", "10", "0"], markers.Select(static x => x.GetAttribute("r")));
     }
 
@@ -513,12 +534,12 @@ public sealed class MusselChartKindsTests : BunitContext
                 .Add(static p => p.XValue, static x => x.X)
                 .Add(static p => p.Y, static x => x.Y)
                 .Add(static p => p.Size, static x => x.Size)));
-        Assert.Equal(["100", "50", "25"], cut.FindAll(".mussel-markers circle").Select(static x => x.GetAttribute("data-size")));
+        Assert.Equal(["1 (100)", "3 (50)", "2 (25)"], cut.FindAll(".mussel-markers circle").Select(x => cut.PointTip(x)!.Values.Single()));
 
         buffer.Push(new PointItem(4, 4, 75));
         cut.Render();
 
-        Assert.Equal(["75", "50", "25"], cut.FindAll(".mussel-markers circle").Select(static x => x.GetAttribute("data-size")));
+        Assert.Equal(["4 (75)", "3 (50)", "2 (25)"], cut.FindAll(".mussel-markers circle").Select(x => cut.PointTip(x)!.Values.Single()));
     }
 
     [Fact]
@@ -675,13 +696,6 @@ public sealed class MusselChartKindsTests : BunitContext
 
         var line = cut.Find(".mussel-threshold");
         Assert.Equal(line.GetAttribute("x1"), line.GetAttribute("x2"));
-    }
-
-    private static (double Base, double Scale) ValueScale(IRenderedComponent<MusselChartView> cut)
-    {
-        var svg = cut.Find("svg.mussel-chart-svg");
-        var scale = svg.GetAttribute("data-value-scale");
-        return (Double.Parse(svg.GetAttribute("data-value-base")!, CultureInfo.InvariantCulture), scale is null ? 1 : Double.Parse(scale, CultureInfo.InvariantCulture));
     }
 
     private static double Number(AngleSharp.Dom.IElement element, string name) => Double.Parse(element.GetAttribute(name)!, CultureInfo.InvariantCulture);

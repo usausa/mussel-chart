@@ -28,7 +28,7 @@ public sealed class BoundParameterTests : BunitContext
     public async Task ATappedPointShowsTheSelectionTheAppAnswers(bool taken)
     {
         var view = Bind<MusselChartView>(
-            [Pair<ChartSeries?>(nameof(MusselChartView.SelectedSeries), null, x => taken ? x : null), Pair<object?>(nameof(MusselChartView.SelectedItem), null, x => taken ? x : null)],
+            [Pair<IReadOnlyList<ChartSelection>>(nameof(MusselChartView.SelectedItems), Array.Empty<ChartSelection>(), x => taken ? x : Array.Empty<ChartSelection>()), Pair<object?>(nameof(MusselChartView.SelectedItem), null, x => taken ? x : null)],
             [(nameof(MusselChartView.TimeZone), TimeZoneInfo.Utc), (nameof(MusselChartView.SelectionMode), ChartSelectionMode.Item)],
             static parameters => parameters
                 .AddChildContent<LineSeries<Sample>>(static series => Line(series, Samples(0), "First"))
@@ -64,7 +64,7 @@ public sealed class BoundParameterTests : BunitContext
     public async Task ATappedVertexShowsTheSelectionTheAppAnswers(bool taken)
     {
         var view = Bind<MusselRadarChartView>(
-            [Pair<RadarSeriesBase?>(nameof(MusselRadarChartView.SelectedSeries), null, x => taken ? x : null), Pair<object?>(nameof(MusselRadarChartView.SelectedItem), null, x => taken ? x : null)],
+            [Pair<IReadOnlyList<RadarSelection>>(nameof(MusselRadarChartView.SelectedItems), Array.Empty<RadarSelection>(), x => taken ? x : Array.Empty<RadarSelection>()), Pair<object?>(nameof(MusselRadarChartView.SelectedItem), null, x => taken ? x : null)],
             [(nameof(MusselRadarChartView.Height), 300d), (nameof(MusselRadarChartView.SelectionMode), ChartSelectionMode.Item)],
             static parameters => parameters
                 .AddChildContent<RadarSeries<ChartEntry>>(static series => series.Add(static p => p.Items, First).Add(static p => p.Title, "First"))
@@ -156,7 +156,7 @@ public sealed class BoundParameterTests : BunitContext
     private static BoundPair Pair<T>(string name, object? value, Func<T, object?> answer) =>
         new(name, value, (receiver, store) => EventCallback.Factory.Create<T>(receiver, x => store(answer(x))));
 
-    private static Task Tap<TView>(IRenderedComponent<TView> view, (double X, double Y) point)
+    private static Task<bool?> Tap<TView>(IRenderedComponent<TView> view, (double X, double Y) point)
         where TView : ChartViewBase =>
         view.InvokeAsync(() => new ChartScriptBridge(view.Instance).OnTapAsync(point.X, point.Y));
 

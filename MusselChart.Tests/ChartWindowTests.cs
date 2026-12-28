@@ -97,10 +97,11 @@ public sealed class ChartWindowTests : BunitContext
 
         var markers = cut.FindAll(".mussel-markers circle");
         var xs = markers.Select(static x => Double.Parse(x.GetAttribute("data-x")!, CultureInfo.InvariantCulture)).ToList();
-        var sizes = markers.Select(static x => Double.Parse(x.GetAttribute("data-size")!, CultureInfo.InvariantCulture)).ToList();
+        var radii = markers.Select(static x => Double.Parse(x.GetAttribute("r")!, CultureInfo.InvariantCulture)).ToList();
         Assert.InRange(xs.Min(), 35, 40);
         Assert.InRange(xs.Max(), 60, 65);
-        Assert.Equal(sizes.OrderByDescending(static x => x), sizes);
+        Assert.Equal(radii.OrderByDescending(static x => x), radii);
+        Assert.True(radii[0] > radii[^1]);
     }
 
     [Fact]

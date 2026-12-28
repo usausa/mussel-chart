@@ -12,7 +12,7 @@ public sealed partial class MusselHeatmapView<TItem>
 
     private readonly HeatmapLayout layout = new();
 
-    private readonly ChartItemSelection<TItem> selection = new();
+    private readonly ItemSelectionTracker<TItem> selection = new();
 
     private readonly List<CellView> cells = [];
 
@@ -36,7 +36,7 @@ public sealed partial class MusselHeatmapView<TItem>
 
     private string emptyText = string.Empty;
 
-    private CellView? selectedCell;
+    private readonly List<FrameView> frames = [];
 
     public MusselHeatmapView()
     {
@@ -93,39 +93,52 @@ public sealed partial class MusselHeatmapView<TItem>
     public ChartSelectionMode SelectionMode { get; set; }
 
     [Parameter]
+    public bool MultiSelectEnabled { get; set; }
+
+    [Parameter]
     public TItem? SelectedItem { get; set; }
 
     [Parameter]
     public EventCallback<TItem?> SelectedItemChanged { get; set; }
 
+    [Parameter]
+    public IReadOnlyList<TItem> SelectedItems { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<IReadOnlyList<TItem>> SelectedItemsChanged { get; set; }
+
     internal override bool Selectable => SelectionMode != ChartSelectionMode.None;
 
-    protected override void OnParametersSet() => selection.Apply(Selectable, SelectedItem);
+    protected override void OnParametersSet() => selection.Apply(Selectable, MultiSelectEnabled, SelectedItem, SelectedItems);
 
-    protected override Task OnAfterRenderAsync(bool firstRender) => selection.NotifyAsync(SelectedItemChanged);
+    protected override Task OnAfterRenderAsync(bool firstRender) => NotifySelectionAsync();
 
-    internal override async Task OnTapAsync(double x, double y)
+    private protected override bool? OnTap(double x, double y)
     {
         if (!Selectable)
         {
-            return;
+            return null;
         }
 
         var cell = layout.FindCell(x, y);
         var source = cell >= 0 ? layout.GetSource(cell) : -1;
-        var changed = (source >= 0) && (source < copied.Count) ? selection.Toggle(source, copied[source]) : selection.Clear();
-        selection.FollowAnswer(IsBound(SelectedItemChanged, nameof(SelectedItem)));
-        if (changed)
+        var hit = (source >= 0) && (source < copied.Count);
+        var added = hit && selection.Toggle(source, copied[source]);
+        if (hit || selection.Clear())
         {
             StateHasChanged();
         }
 
-        await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
+        return added;
     }
 
     private protected override void Refresh() => gate.Invalidate();
 
     private protected override void ForgetItems() => watcher.Clear();
+
+    private protected override Task NotifySelectionAsync() => selection.Publish()
+        ? selection.NotifyAsync(SelectedItemsChanged, IsBound(SelectedItemsChanged, nameof(SelectedItems)), SelectedItemChanged, IsBound(SelectedItemChanged, nameof(SelectedItem)))
+        : Task.CompletedTask;
 
     private void Prepare()
     {
@@ -227,15 +240,24 @@ public sealed partial class MusselHeatmapView<TItem>
 
     private void ArrangeSelection()
     {
-        selectedCell = null;
-        var cell = layout.FindSourceCell(selection.Index);
-        if ((cell < 0) || !Double.IsFinite(layout.GetValue(cell)) || !(layout.CellWidth > 0) || !(layout.CellHeight > 0))
+        frames.Clear();
+        if (!Selectable || !(layout.CellWidth > 0) || !(layout.CellHeight > 0))
         {
             return;
         }
 
-        var rect = layout.GetCellRect(cell);
-        selectedCell = new CellView(ChartFormat.Pixel(rect.X), ChartFormat.Pixel(rect.Y), ChartFormat.Pixel(rect.Width), ChartFormat.Pixel(rect.Height), null, null, null);
+        for (var i = 0; i < selection.Count; i++)
+        {
+            var entry = selection[i];
+            var cell = entry.Found ? layout.FindSourceCell((int)entry.Sequence) : -1;
+            if ((cell < 0) || !Double.IsFinite(layout.GetValue(cell)))
+            {
+                continue;
+            }
+
+            var rect = layout.GetCellRect(cell);
+            frames.Add(new FrameView(entry.Id, ChartFormat.Pixel(rect.X), ChartFormat.Pixel(rect.Y), ChartFormat.Pixel(rect.Width), ChartFormat.Pixel(rect.Height)));
+        }
     }
 
     private void ArrangeCells()
@@ -324,6 +346,8 @@ public sealed partial class MusselHeatmapView<TItem>
     }
 
     private readonly record struct CellView(string X, string Y, string Width, string Height, string? Class, string? Color, string? Tip);
+
+    private readonly record struct FrameView(int Id, string X, string Y, string Width, string Height);
 
     private readonly record struct LabelView(string X, string Y, string Anchor, string Text);
 

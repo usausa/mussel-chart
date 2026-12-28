@@ -42,7 +42,7 @@ internal sealed record RadialBarLayoutOptions
 
     public Func<double, string>? ValueFormatter { get; init; }
 
-    public int Selected { get; init; } = -1;
+    public IReadOnlyList<int> Selected { get; init; } = [];
 
     public CultureInfo Culture { get; init; } = CultureInfo.InvariantCulture;
 }
@@ -261,13 +261,21 @@ internal sealed class RadialBarLayout
 
         var edge = GetRingRadius(rows.Count - 1) - (Thickness / 2);
         var mode = options.CenterValueMode;
-        if ((mode is ChartCenterValueMode.Auto or ChartCenterValueMode.Selected) && (options.Selected >= 0) && (options.Selected < rows.Count) && (rows[options.Selected].PercentText is { } selected))
+        for (var i = options.Selected.Count - 1; (mode is ChartCenterValueMode.Auto or ChartCenterValueMode.Selected) && (i >= 0); i--)
         {
-            Center = FitCenter(selected, rows[options.Selected].Label, edge, plot);
+            var row = rows[options.Selected[i]];
+            if (row.PercentText is not { } selected)
+            {
+                continue;
+            }
+
+            Center = FitCenter(selected, row.Label, edge, plot);
             if (Center is not null)
             {
                 return;
             }
+
+            break;
         }
 
         if (options.CenterText is { } text)

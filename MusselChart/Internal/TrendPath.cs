@@ -141,28 +141,51 @@ internal sealed class TrendPath
             return new TrendPath(values.Count, string.Empty, string.Empty, list);
         }
 
-        var line = ChartStringBuilder.Rent();
-        var first = -1;
-        var last = -1;
+        var builder = ChartStringBuilder.Rent();
+        var gap = true;
         for (var i = 0; i < values.Count; i++)
         {
             if (!Double.IsFinite(values[i]))
             {
+                gap = true;
                 continue;
             }
 
-            if (line.Length > 0)
+            if (builder.Length > 0)
             {
-                line.Append(' ');
+                builder.Append(' ');
             }
 
-            first = first < 0 ? i : first;
-            last = i;
-            line.Append(CultureInfo.InvariantCulture, $"{i},{ToY(values[i]):0.###}");
+            if (gap)
+            {
+                builder.Append('M');
+                gap = false;
+            }
+
+            builder.Append(CultureInfo.InvariantCulture, $"{i},{ToY(values[i]):0.###}");
         }
 
-        var text = ChartStringBuilder.ToStringAndReturn(line);
-        var area = first < 0 ? string.Empty : String.Create(CultureInfo.InvariantCulture, $"{first},{ViewHeight} {text} {last},{ViewHeight}");
-        return new TrendPath(values.Count, text, area, []);
+        var line = ChartStringBuilder.ToStringAndReturn(builder);
+        return new TrendPath(values.Count, line, CreateArea(line), []);
+    }
+
+    private static string CreateArea(string line)
+    {
+        var builder = ChartStringBuilder.Rent();
+        var text = line.AsSpan();
+        foreach (var range in text.Split('M'))
+        {
+            var run = text[range].TrimEnd(' ');
+            if (run.IsEmpty)
+            {
+                continue;
+            }
+
+            var last = run[(run.LastIndexOf(' ') + 1)..];
+            builder.Append('M').Append(run[..run.IndexOf(',')]).Append(CultureInfo.InvariantCulture, $",{ViewHeight} ").Append(run)
+                .Append(' ').Append(last[..last.IndexOf(',')]).Append(CultureInfo.InvariantCulture, $",{ViewHeight}Z");
+        }
+
+        return ChartStringBuilder.ToStringAndReturn(builder);
     }
 }

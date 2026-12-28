@@ -93,11 +93,11 @@ public sealed class ChartSourceTests : BunitContext
         values.Push(1);
         values.Push(3);
         var cut = Render<MusselSparklineView>(parameters => parameters.Add(static p => p.Values, values));
-        var before = cut.Find(".mussel-sparkline-line").GetAttribute("points");
+        var before = cut.Find(".mussel-sparkline-line").GetAttribute("d");
 
         values.Push(2);
 
-        return cut.WaitForAssertionAsync(() => Assert.NotEqual(before, cut.Find(".mussel-sparkline-line").GetAttribute("points")));
+        return cut.WaitForAssertionAsync(() => Assert.NotEqual(before, cut.Find(".mussel-sparkline-line").GetAttribute("d")));
     }
 
     [Fact]

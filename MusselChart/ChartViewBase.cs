@@ -56,6 +56,9 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
     public bool TooltipVisible { get; set; } = true;
 
     [Parameter]
+    public bool TooltipPinEnabled { get; set; } = true;
+
+    [Parameter]
     public CultureInfo? Culture { get; set; }
 
     [Parameter]
@@ -67,6 +70,8 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
     internal string TrackballText => TrackballMode == ChartTrackballMode.Hover ? "hover" : "none";
 
     internal string TooltipText => TooltipVisible ? "true" : "false";
+
+    internal bool Pinnable => TooltipPinEnabled && TooltipVisible && (TrackballMode == ChartTrackballMode.Hover);
 
     internal virtual bool Selectable => false;
 
@@ -153,7 +158,16 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
 
     internal void RequestDataRender() => sources.Request();
 
-    internal virtual Task OnTapAsync(double x, double y) => Task.CompletedTask;
+    internal bool? Tap(double x, double y)
+    {
+        var picked = OnTap(x, y);
+        if (picked is not null)
+        {
+            _ = ReportSelectionAsync();
+        }
+
+        return picked;
+    }
 
     internal virtual Task OnRangeAsync(double start, double end) => Task.CompletedTask;
 
@@ -162,6 +176,14 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
     internal virtual Task OnValueZoomAsync(double start, double end) => Task.CompletedTask;
 
     internal virtual Task OnDoubleTapAsync() => Task.CompletedTask;
+
+    internal virtual string? CreateTooltip(string origin, string? scale, double x) => null;
+
+    internal virtual string? CreatePointTooltip(string origin, string? scale, int series, double x, double y) => null;
+
+    private protected virtual bool? OnTap(double x, double y) => null;
+
+    private protected virtual Task NotifySelectionAsync() => Task.CompletedTask;
 
     private protected static Task ReportTimeRangeAsync(EventCallback<ChartTimeRange> callback, long start, long end)
     {
@@ -192,11 +214,11 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
         }
     }
 
-    internal async Task ReportAsync(Task task)
+    internal async Task ReportAsync(Func<Task> operation)
     {
         try
         {
-            await task.ConfigureAwait(true);
+            await operation().ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is not (JSDisconnectedException or OperationCanceledException))
         {
@@ -206,6 +228,27 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
             }
 
             throw;
+        }
+    }
+
+    private async Task ReportSelectionAsync()
+    {
+        try
+        {
+            await NotifySelectionAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not (JSDisconnectedException or OperationCanceledException))
+        {
+            if (!IsDisposed)
+            {
+                await DispatchExceptionAsync(ex).ConfigureAwait(true);
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 

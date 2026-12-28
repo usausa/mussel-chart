@@ -13,7 +13,7 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Stacked bars">
-        <MusselChartView Height="240" DataLabelsMode="ChartDataLabelsMode.All" SelectionMode="ChartSelectionMode.Item">
+        <MusselChartView Height="240" DataLabelsMode="ChartDataLabelsMode.All" SelectionMode="ChartSelectionMode.Item" MultiSelectEnabled="true">
             <CategoryAxis />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Store" Title="Store" StackGroup="total" ValueFormat="N0" />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Online" Title="Online" StackGroup="total" ValueFormat="N0" />

@@ -29,13 +29,21 @@ public sealed partial class MusselStateTimelineView<TItem>
 
     private readonly StateTimelineLayout layout = new();
 
+    private readonly ItemSelectionTracker<TItem> selection = new();
+
     private readonly List<ChartLegendItem> legendItems = [];
 
     private readonly List<TItem> copied = [];
 
     private readonly List<BandView> bands = [];
 
+    private readonly List<BandArea> bandAreas = [];
+
     private readonly List<BandText> bandTexts = [];
+
+    private readonly List<FrameView> frames = [];
+
+    private readonly HashSet<int> framed = [];
 
     private readonly List<ChartTipRow> tipRows = [];
 
@@ -163,9 +171,50 @@ public sealed partial class MusselStateTimelineView<TItem>
     public TimeZoneInfo? TimeZone { get; set; }
 
     [Parameter]
+    public ChartSelectionMode SelectionMode { get; set; }
+
+    [Parameter]
+    public bool MultiSelectEnabled { get; set; }
+
+    [Parameter]
+    public TItem? SelectedItem { get; set; }
+
+    [Parameter]
+    public EventCallback<TItem?> SelectedItemChanged { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<TItem> SelectedItems { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<IReadOnlyList<TItem>> SelectedItemsChanged { get; set; }
+
+    [Parameter]
     public EventCallback<ChartTimeRange> TimeRangeSelected { get; set; }
 
+    internal override bool Selectable => SelectionMode != ChartSelectionMode.None;
+
     internal override bool RangeSelectable => TimeRangeSelected.HasDelegate && (drawnEnd > drawnStart);
+
+    protected override void OnParametersSet() => selection.Apply(Selectable, MultiSelectEnabled, SelectedItem, SelectedItems);
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => NotifySelectionAsync();
+
+    private protected override bool? OnTap(double x, double y)
+    {
+        if (!Selectable)
+        {
+            return null;
+        }
+
+        var band = FindBand(x, y);
+        var added = (band >= 0) && ToggleBand(band);
+        if ((band >= 0) || selection.Clear())
+        {
+            StateHasChanged();
+        }
+
+        return added;
+    }
 
     internal override Task OnRangeAsync(double start, double end) =>
         RangeSelectable ? ReportTimeRangeAsync(TimeRangeSelected, TimeAt(Math.Min(start, end)), TimeAt(Math.Max(start, end))) : Task.CompletedTask;
@@ -180,6 +229,45 @@ public sealed partial class MusselStateTimelineView<TItem>
 
     private protected override void ForgetItems() => watcher.Clear();
 
+    private protected override Task NotifySelectionAsync() => selection.Publish()
+        ? selection.NotifyAsync(SelectedItemsChanged, IsBound(SelectedItemsChanged, nameof(SelectedItems)), SelectedItemChanged, IsBound(SelectedItemChanged, nameof(SelectedItem)))
+        : Task.CompletedTask;
+
+    private int FindBand(double x, double y)
+    {
+        for (var i = bandAreas.Count - 1; i >= 0; i--)
+        {
+            var area = bandAreas[i];
+            if ((x >= area.X) && (x < area.X + area.Width) && (y >= area.Y) && (y < area.Y + area.Height))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private bool ToggleBand(int band)
+    {
+        var removed = false;
+        for (var i = selection.Count - 1; i >= 0; i--)
+        {
+            if (selection[i].Found && (layout.FindSegment((int)selection[i].Sequence) == band))
+            {
+                selection.RemoveAt(i);
+                removed = true;
+            }
+        }
+
+        if (removed)
+        {
+            return false;
+        }
+
+        var index = layout.Segments[band].DataIndex;
+        return selection.Toggle(index, copied[index]);
+    }
+
     private void Prepare()
     {
         var culture = Culture ?? CultureInfo.CurrentCulture;
@@ -191,6 +279,7 @@ public sealed partial class MusselStateTimelineView<TItem>
             Mappings = ValueMappings,
             Thresholds = Thresholds,
             MergeValues = MergeValues,
+            Selectable = Selectable,
             ValueFormat = ValueFormat,
             ValueFormatter = ValueFormatter,
             Culture = culture
@@ -200,6 +289,7 @@ public sealed partial class MusselStateTimelineView<TItem>
         lineWidth = LineWidth > 0 ? ChartFormat.Pixel(LineWidth) : null;
 
         bands.Clear();
+        bandAreas.Clear();
         bandTexts.Clear();
         rowLabels.Clear();
         axisLabels.Clear();
@@ -230,6 +320,8 @@ public sealed partial class MusselStateTimelineView<TItem>
             ArrangeBands(start, end, left, plotWidth, rowHeight, pitch, dayFirst, zone);
         }
 
+        selection.Resolve(Selectable, copied);
+        ArrangeSelection();
         ArrangeRowLabels(labelWidth, rowHeight, pitch);
         if (LegendVisible ?? true)
         {
@@ -237,6 +329,24 @@ public sealed partial class MusselStateTimelineView<TItem>
             {
                 legendItems.Add(new ChartLegendItem(text, text, color));
             }
+        }
+    }
+
+    private void ArrangeSelection()
+    {
+        frames.Clear();
+        framed.Clear();
+        for (var i = 0; i < selection.Count; i++)
+        {
+            var entry = selection[i];
+            var band = entry.Found ? layout.FindSegment((int)entry.Sequence) : -1;
+            if ((band < 0) || !(bandAreas[band].Width > 0) || !framed.Add(band))
+            {
+                continue;
+            }
+
+            var area = bandAreas[band];
+            frames.Add(new FrameView(entry.Id, ChartFormat.Pixel(area.X), ChartFormat.Pixel(area.Y), ChartFormat.Pixel(area.Width), ChartFormat.Pixel(area.Height)));
         }
     }
 
@@ -392,12 +502,22 @@ public sealed partial class MusselStateTimelineView<TItem>
             var to = Math.Round(Math.Min(left + ((segmentEnd - start) / span * plotWidth), right));
             if ((to <= left) || (from >= right))
             {
+                if (Selectable)
+                {
+                    bandAreas.Add(default);
+                }
+
                 continue;
             }
 
             var top = Math.Round(Padding + (segment.Row * pitch));
             var height = Math.Max(1, Math.Round(Padding + (segment.Row * pitch) + rowHeight) - top);
             var width = Math.Max(1, to - from);
+            if (Selectable)
+            {
+                bandAreas.Add(new BandArea(from, top, width, height));
+            }
+
             var state = layout.States[segment.State];
             string? tip = null;
             if (hover)
@@ -407,7 +527,7 @@ public sealed partial class MusselStateTimelineView<TItem>
                 tipRows.Clear();
                 tipRows.Add(new ChartTipRow(state.Color, layout.RowNames[segment.Row], state.Text));
                 tipRows.Add(new ChartTipRow(null, null, StateTimelineLayout.FormatDuration(segmentEnd - segment.Start)));
-                tip = ChartTip.Create(title, tipRows);
+                tip = ChartTip.Create(title, tipRows, key: Pinnable ? String.Create(CultureInfo.InvariantCulture, $"{segment.Start} {layout.RowNames[segment.Row]}") : null);
             }
 
             bands.Add(new BandView(ChartFormat.Pixel(from), ChartFormat.Pixel(top), ChartFormat.Pixel(width), ChartFormat.Pixel(height), state.Color, lineWidth is null ? null : state.Color, tip));
@@ -492,7 +612,11 @@ public sealed partial class MusselStateTimelineView<TItem>
 
     private readonly record struct BandView(string X, string Y, string Width, string Height, string Color, string? Stroke, string? Tip);
 
+    private readonly record struct BandArea(double X, double Y, double Width, double Height);
+
     private readonly record struct BandText(string X, string Y, string Anchor, string Text, string Color);
+
+    private readonly record struct FrameView(int Id, string X, string Y, string Width, string Height);
 
     private readonly record struct RowLabel(string X, string Y, string Text);
 }

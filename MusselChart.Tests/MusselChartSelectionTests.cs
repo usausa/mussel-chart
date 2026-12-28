@@ -4,6 +4,9 @@ using System.Reflection;
 
 using AngleSharp.Dom;
 
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+
 using MusselChart.Internal;
 
 public sealed class MusselChartSelectionTests : BunitContext
@@ -18,19 +21,19 @@ public sealed class MusselChartSelectionTests : BunitContext
     }
 
     [Fact]
-    public async Task TappingAPointSelectsItsItemAndTellsTheSeriesFirst()
+    public async Task TappingAPointSelectsItsItemAndTellsTheListFirst()
     {
         var first = Samples(5, 0);
         var second = Samples(5, 10);
         var calls = new List<string>();
         var cut = RenderLines(first, second, chart => chart
             .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
-            .Add(static p => p.SelectedSeriesChanged, series => calls.Add($"series {series?.Title}"))
+            .Add(static p => p.SelectedItemsChanged, list => calls.Add(List(list)))
             .Add(static p => p.SelectedItemChanged, item => calls.Add($"item {(item as Sample)?.Value}")));
 
         await Tap(cut, LinePoint(cut, 1, 2));
 
-        Assert.Equal(["series Second", "item 12"], calls);
+        Assert.Equal(["list Second:12", "item 12"], calls);
         Assert.Equal(["mussel-series mussel-dimmed", "mussel-series"], cut.FindAll(".mussel-plot .mussel-series").Select(static x => x.GetAttribute("class")));
         var mark = Assert.Single(cut.FindAll(".mussel-selection-marks > circle"));
         var (x, y) = LinePoint(cut, 1, 2);
@@ -76,7 +79,7 @@ public sealed class MusselChartSelectionTests : BunitContext
         ChartSeries? selected = null;
         var cut = RenderLines(Samples(5, 0), Samples(5, 0), chart => chart
             .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
-            .Add(static p => p.SelectedSeriesChanged, value => selected = value));
+            .Add(static p => p.SelectedItemsChanged, value => selected = value[0].Series));
         var (x, y) = LinePoint(cut, 1, 2);
 
         await Tap(cut, (x, y - 15));
@@ -201,13 +204,13 @@ public sealed class MusselChartSelectionTests : BunitContext
     public async Task ACategoryPicksTheItemOfTheFirstSeriesAndMarksTheColumn()
     {
         object? selected = null;
-        var series = new List<ChartSeries?>();
-        var cut = RenderBars(ChartSelectionMode.Category, value => selected = value, series.Add);
+        var lists = new List<IReadOnlyList<ChartSelection>>();
+        var cut = RenderBars(ChartSelectionMode.Category, value => selected = value, lists.Add);
 
         await Tap(cut, BarCenter(cut, 1, 1));
 
         Assert.Equal(Categories[1], selected);
-        Assert.Empty(series);
+        Assert.Equal([new ChartSelection(null, Categories[1])], Assert.Single(lists));
         Assert.Equal(2, cut.FindAll(".mussel-bars .mussel-selected").Count);
         Assert.All(cut.FindAll(".mussel-bars .mussel-selected"), static x => Assert.Equal("1", x.GetAttribute("x")));
         Assert.Single(cut.FindAll(".mussel-selection-marks > *"));
@@ -300,7 +303,7 @@ public sealed class MusselChartSelectionTests : BunitContext
         PointItem[] points = [new(1, 1), new(2, 5), new(3, 2)];
         var cut = Render<MusselChartView>(parameters => parameters
             .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
-            .Add(static p => p.SelectedSeriesChanged, value => selected = value)
+            .Add(static p => p.SelectedItemsChanged, value => selected = value[0].Series)
             .AddChildContent<ScatterSeries<PointItem>>(series => series
                 .Add(static p => p.Items, points)
                 .Add(static p => p.XValue, static x => x.X)
@@ -387,14 +390,14 @@ public sealed class MusselChartSelectionTests : BunitContext
         var calls = new List<string>();
         var cut = RenderLines(items, null, chart => chart
             .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
-            .Add(static p => p.SelectedSeriesChanged, series => calls.Add($"series {series?.Title}"))
+            .Add(static p => p.SelectedItemsChanged, list => calls.Add(List(list)))
             .Add(static p => p.SelectedItemChanged, item => calls.Add($"item {(item as Sample)?.Value}")));
         await Tap(cut, LinePoint(cut, 0, 2));
 
         items.RemoveAt(2);
         await cut.InvokeAsync(() => cut.Render());
 
-        Assert.Equal(["series First", "item 2", "series ", "item "], calls);
+        Assert.Equal(["list First:2", "item 2", "list ", "item "], calls);
         Assert.Empty(cut.FindAll(".mussel-selection-marks"));
     }
 
@@ -446,15 +449,16 @@ public sealed class MusselChartSelectionTests : BunitContext
     }
 
     [Fact]
-    public async Task AnItemThatIsNotThereYetIsSelectedWhenItArrives()
+    public async Task AnItemThatIsNotThereYetIsSelectedWithoutTellingAgainWhenItArrives()
     {
         var items = Samples(3, 0).ToList();
         var later = new Sample(Start.AddMinutes(3), 9);
-        var series = new List<ChartSeries?>();
+        var calls = new List<string>();
         var cut = RenderLines(items, null, chart => chart
             .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
             .Add(static p => p.SelectedItem, later)
-            .Add(static p => p.SelectedSeriesChanged, series.Add));
+            .Add(static p => p.SelectedItemsChanged, list => calls.Add(List(list)))
+            .Add(static p => p.SelectedItemChanged, _ => calls.Add("item")));
 
         Assert.Empty(cut.FindAll(".mussel-selection-marks"));
 
@@ -462,7 +466,7 @@ public sealed class MusselChartSelectionTests : BunitContext
         await cut.InvokeAsync(() => cut.Render());
 
         Assert.Single(cut.FindAll(".mussel-selection-marks > *"));
-        Assert.Equal("First", Assert.Single(series)?.Title);
+        Assert.Equal(["list :9"], calls);
     }
 
     [Fact]
@@ -502,30 +506,29 @@ public sealed class MusselChartSelectionTests : BunitContext
     }
 
     [Fact]
-    public void AnItemFromTheParentIsDrawnWithoutBeingToldBack()
+    public void AnItemFromTheParentIsDrawnAndOnlyTheListIsTold()
     {
         var first = Samples(5, 0);
         var items = new List<object?>();
-        var series = new List<ChartSeries?>();
+        var lists = new List<IReadOnlyList<ChartSelection>>();
         var cut = RenderLines(first, Samples(5, 10), chart => chart
             .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
             .Add(static p => p.SelectedItem, first[3])
             .Add(static p => p.SelectedItemChanged, items.Add)
-            .Add(static p => p.SelectedSeriesChanged, series.Add));
+            .Add(static p => p.SelectedItemsChanged, lists.Add));
 
         Assert.Single(cut.FindAll(".mussel-selection-marks > *"));
         Assert.Empty(items);
-        Assert.Equal("First", Assert.Single(series)?.Title);
+        Assert.Equal([first[3]], Assert.Single(lists).Select(static x => x.Item));
+        Assert.Equal("First", lists[0][0].Series?.Title);
     }
 
     [Fact]
     public async Task AnItemFromTheParentIsTakenFromAVisibleSeriesFirst()
     {
-        var series = new List<ChartSeries?>();
-        var cut = Render<MusselChartView>(parameters => parameters
+        var cut = Render<MusselChartView>(static parameters => parameters
             .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
             .Add(static p => p.LegendToggleEnabled, true)
-            .Add(static p => p.SelectedSeriesChanged, series.Add)
             .AddChildContent<BarSeries<CategoryItem>>(bars => bars
                 .Add(static p => p.Items, Categories)
                 .Add(static p => p.Category, static x => x.Name)
@@ -540,7 +543,6 @@ public sealed class MusselChartSelectionTests : BunitContext
 
         await cut.InvokeAsync(() => cut.Render(static parameters => parameters.Add(static p => p.SelectedItem, Categories[1])));
 
-        Assert.Equal("Second", Assert.Single(series)?.Title);
         Assert.Single(cut.FindAll(".mussel-bars .mussel-selected"));
     }
 
@@ -598,10 +600,84 @@ public sealed class MusselChartSelectionTests : BunitContext
         Assert.Empty(items);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATapIsAnsweredBeforeItsHandlerEndsAndAFailureReachesTheErrorBoundary(bool late)
+    {
+        var hold = new TaskCompletionSource();
+        var boundary = RenderTapped(_ => late ? hold.Task : throw new InvalidOperationException("no place"), out var answers);
+
+        await boundary.Find("button").ClickAsync(new());
+
+        Assert.Equal([true], answers);
+        if (late)
+        {
+            Assert.Single(boundary.FindAll(".mussel-selection-marks > *"));
+            hold.SetException(new InvalidOperationException("no place"));
+        }
+
+        await boundary.WaitForAssertionAsync(() => Assert.Equal("no place", boundary.Markup));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACanceledHandlerAndOneThatFailsAfterTheViewIsGoneAreNotReported(bool gone)
+    {
+        var hold = new TaskCompletionSource();
+        var boundary = RenderTapped(_ => hold.Task, out _);
+        await boundary.Find("button").ClickAsync(new());
+
+        if (gone)
+        {
+            await boundary.InvokeAsync(() => boundary.FindComponent<MusselChartView>().Instance.DisposeAsync().AsTask());
+            await boundary.InvokeAsync(() => hold.SetException(new InvalidOperationException("no place")));
+        }
+        else
+        {
+            await boundary.InvokeAsync(hold.SetCanceled);
+        }
+
+        Assert.Single(boundary.FindAll(".mussel-selection-marks > *"));
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+    }
+
+    private IRenderedComponent<IComponent> RenderTapped(Func<object?, Task> selected, out List<bool?> answers)
+    {
+        var samples = Samples(5, 0);
+        var answered = new List<bool?>();
+        var views = new List<IRenderedComponent<MusselChartView>>();
+        var click = EventCallback.Factory.Create(this, () =>
+        {
+            var answer = Tap(views[0], LinePoint(views[0], 0, 1));
+            answered.Add(answer.IsCompletedSuccessfully ? answer.Result : null);
+        });
+        var boundary = Render<ErrorBoundary>(parameters => parameters
+            .Add(static p => p.ErrorContent, static ex => builder => builder.AddContent(0, ex.Message))
+            .AddChildContent(builder =>
+            {
+                builder.OpenElement(0, "button");
+                builder.AddAttribute(1, "onclick", click);
+                builder.CloseElement();
+            })
+            .AddChildContent<MusselChartView>(chart => chart
+                .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+                .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
+                .Add(static p => p.SelectedItemChanged, selected)
+                .AddChildContent<LineSeries<Sample>>(series => series
+                    .Add(static p => p.Items, samples)
+                    .Add(static p => p.X, static x => x.Time)
+                    .Add(static p => p.Y, static x => x.Value))));
+        views.Add(boundary.FindComponent<MusselChartView>());
+        answers = answered;
+        return boundary;
+    }
+
     private static Sample[] Samples(int count, double offset) =>
         Enumerable.Range(0, count).Select(i => new Sample(Start.AddMinutes(i), offset + i)).ToArray();
 
-    private static Task Tap(IRenderedComponent<MusselChartView> cut, (double X, double Y) point) =>
+    private static Task<bool?> Tap(IRenderedComponent<MusselChartView> cut, (double X, double Y) point) =>
         cut.InvokeAsync(() => new ChartScriptBridge(cut.Instance).OnTapAsync(point.X, point.Y));
 
     private IRenderedComponent<MusselChartView> RenderLines(IReadOnlyList<Sample> first, IReadOnlyList<Sample>? second, Action<ComponentParameterCollectionBuilder<MusselChartView>> chart) =>
@@ -624,12 +700,12 @@ public sealed class MusselChartSelectionTests : BunitContext
             }
         });
 
-    private IRenderedComponent<MusselChartView> RenderBars(ChartSelectionMode mode, Action<object?> selected, Action<ChartSeries?>? series = null) =>
+    private IRenderedComponent<MusselChartView> RenderBars(ChartSelectionMode mode, Action<object?> selected, Action<IReadOnlyList<ChartSelection>>? items = null) =>
         Render<MusselChartView>(parameters => parameters
             .Add(static p => p.SelectionMode, mode)
             .Add(static p => p.DataLabelsMode, ChartDataLabelsMode.All)
             .Add(static p => p.SelectedItemChanged, selected)
-            .Add(static p => p.SelectedSeriesChanged, series ?? (static _ => { }))
+            .Add(static p => p.SelectedItemsChanged, items ?? (static _ => { }))
             .AddChildContent<BarSeries<CategoryItem>>(bars => bars
                 .Add(static p => p.Items, Categories)
                 .Add(static p => p.Category, static x => x.Name)
@@ -672,6 +748,9 @@ public sealed class MusselChartSelectionTests : BunitContext
         var y = Number(rect, "y") + (Number(rect, "height") / 2);
         return Map(group.Closest(".mussel-plot")!, x, y);
     }
+
+    private static string List(IEnumerable<ChartSelection> items) =>
+        $"list {String.Join(' ', items.Select(static x => $"{x.Series?.Title}:{(x.Item as Sample)?.Value}"))}";
 
     private static SelectionMarkKey[] MarkKeys(IRenderedComponent<MusselChartView> cut) =>
         [.. ((List<SelectionMarkView>)typeof(MusselChartView).GetField("selectionMarks", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(cut.Instance)!).Select(static x => x.Key)];

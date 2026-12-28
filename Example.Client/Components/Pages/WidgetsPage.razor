@@ -28,10 +28,10 @@
 <MudText Typo="Typo.subtitle2" HtmlTag="h2" Class="mt-2 mb-1">MusselBarGaugeView</MudText>
 <div class="grid">
     <SampleCard>
-        <MusselBarGaugeView Items="Stores" ValueMode="ChartBarGaugeValueMode.ValueOfMaximum" ValueFormat="N0" Color="#3274D9" />
+        <MusselBarGaugeView Items="Stores" ValueMode="ChartBarGaugeValueMode.ValueOfMaximum" ValueFormat="N0" Color="#3274D9" SelectionMode="ChartSelectionMode.Item" />
     </SampleCard>
     <SampleCard>
-        <MusselBarGaugeView Items="Disks" DisplayMode="ChartBarGaugeMode.Segmented" LabelPosition="ChartBarGaugeLabelPosition.Left" BarThickness="12" Thresholds="DiskThresholds" />
+        <MusselBarGaugeView Items="Disks" DisplayMode="ChartBarGaugeMode.Segmented" LabelPosition="ChartBarGaugeLabelPosition.Left" BarThickness="12" Thresholds="DiskThresholds" SelectionMode="ChartSelectionMode.Item" MultiSelectEnabled="true" />
     </SampleCard>
     <SampleCard>
         <MusselBarGaugeView Items="Disks" Orientation="ChartOrientation.Vertical" Height="200" DisplayMode="ChartBarGaugeMode.Segmented" BarThickness="16" Thresholds="DiskThresholds" />

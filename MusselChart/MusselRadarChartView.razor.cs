@@ -179,8 +179,7 @@ public sealed partial class MusselRadarChartView
             if (visible[s] && (layout.AxisCount > 0))
             {
                 var series = seriesList[s];
-                var dimmed = (pickedSeries >= 0) && (s != pickedSeries);
-                polygons.Add(new PolygonView(series.LegendKey, layout.CreatePolygon(s), colors[s], series.FillOpacity.ToString("0.###", CultureInfo.InvariantCulture), ChartFormat.Pixel(series.Thickness), dimmed ? "mussel-radar-fill mussel-dimmed" : "mussel-radar-fill"));
+                polygons.Add(new PolygonView(series.LegendKey, layout.CreatePolygon(s), colors[s], series.FillOpacity.ToString("0.###", CultureInfo.InvariantCulture), ChartFormat.Pixel(series.Thickness), IsDimmed(s) ? "mussel-radar-fill mussel-dimmed" : "mussel-radar-fill"));
             }
         }
 
@@ -204,7 +203,7 @@ public sealed partial class MusselRadarChartView
             var axis = layout.Axes[k];
             if (axis.Text is not null)
             {
-                axisLabels.Add(new AxisLabelView(ChartGeometry.Text(axis.LabelX), ChartGeometry.Text(axis.LabelY), axis.Anchor, axis.Text, (k == pickedAxis) && (pickedSeries < 0) ? "mussel-radar-axis mussel-radar-picked" : "mussel-radar-axis"));
+                axisLabels.Add(new AxisLabelView(ChartGeometry.Text(axis.LabelX), ChartGeometry.Text(axis.LabelY), axis.Anchor, axis.Text, IsPicked(-1, k) ? "mussel-radar-axis mussel-radar-picked" : "mussel-radar-axis"));
             }
         }
 

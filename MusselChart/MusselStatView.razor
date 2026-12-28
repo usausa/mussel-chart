@@ -26,8 +26,8 @@
     @if ((trend.Count > 1) && (TrendPlacement == ChartTrendPlacement.Background))
     {
         <svg class="mussel-stat-trend-background" width="100%" height="60%" viewBox="@trend.ViewBox(false)" preserveAspectRatio="none">
-            <polygon points="@trend.Area" fill="@trendFill" fill-opacity="@trendFillOpacity" />
-            <polyline class="mussel-stat-trend-line" points="@trend.Line" stroke="@trendStroke" />
+            <path d="@trend.Area" fill="@trendFill" fill-opacity="@trendFillOpacity" />
+            <path class="mussel-stat-trend-line" d="@trend.Line" stroke="@trendStroke" />
         </svg>
     }
     @if (LayoutMode == ChartStatLayoutMode.Auto)
@@ -76,8 +76,8 @@
                 @if (trendBelow)
                 {
                     <svg class="mussel-stat-trend" width="100%" height="24" viewBox="@trend.ViewBox(false)" preserveAspectRatio="none">
-                        <polygon points="@trend.Area" fill="@trendFill" fill-opacity="@trendFillOpacity" />
-                        <polyline class="mussel-stat-trend-line" points="@trend.Line" stroke="@trendStroke" />
+                        <path d="@trend.Area" fill="@trendFill" fill-opacity="@trendFillOpacity" />
+                        <path class="mussel-stat-trend-line" d="@trend.Line" stroke="@trendStroke" />
                     </svg>
                 }
             </div>

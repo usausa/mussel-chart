@@ -162,7 +162,7 @@ public sealed class MusselChartSecondaryAxisTests : BunitContext
             .AddChildContent<LineSeries<Sample>>(series => Line(series, Rising, static x => x.Value, ChartAxisTarget.Primary))
             .AddChildContent<LineSeries<Sample>>(series => Line(series, Rising, static x => x.Other, ChartAxisTarget.Secondary)));
 
-        Assert.Equal(["{0:N0} °C", "{0:N1}%"], cut.FindAll(".mussel-series").Select(static x => x.GetAttribute("data-format")));
+        Assert.Equal(["100 °C", "1.0%"], cut.Tip(1)!.Values);
         Assert.Equal(["100 °C", "1.0%"], cut.FindAll(".mussel-legend-row td:last-child").Select(static x => x.TextContent));
         Assert.Equal("1.0%", SecondaryLabels(cut)[^1].TextContent);
     }
@@ -289,7 +289,7 @@ public sealed class MusselChartSecondaryAxisTests : BunitContext
 
         var plots = cut.FindAll(".mussel-plot");
         Assert.Equal([null, "secondary", null], plots.Select(static x => x.GetAttribute("data-axis")));
-        Assert.Equal(["a", "b", "c"], plots.Select(static x => x.QuerySelector(".mussel-series")!.GetAttribute("data-title")));
+        Assert.Equal(["a", "b", "c"], plots.Select(x => cut.Tip(0)!.Rows.Single(y => y.Color == x.QuerySelector(".mussel-series")!.GetAttribute("data-color")).Name));
     }
 
     [Fact]
@@ -314,7 +314,7 @@ public sealed class MusselChartSecondaryAxisTests : BunitContext
         var section = Assert.Single(cut.FindAll(".mussel-legend > .mussel-legend-section"));
         Assert.False(section.ClassList.Contains("mussel-legend-right"));
         Assert.Equal(2, section.QuerySelectorAll(".mussel-legend-item").Length);
-        Assert.Null(cut.Find("svg").GetAttribute("data-secondary-value-base"));
+        Assert.Empty(cut.FindAll("[data-axis='secondary']"));
     }
 
     [Fact]
@@ -387,9 +387,8 @@ public sealed class MusselChartSecondaryAxisTests : BunitContext
 
         var cut = RenderPair(items);
 
-        var svg = cut.Find("svg");
-        Assert.Equal("1000000000", svg.GetAttribute("data-value-base"));
-        Assert.Equal("0", svg.GetAttribute("data-secondary-value-base"));
+        Assert.Equal(1000000000, cut.ValueBase());
+        Assert.Equal(0, cut.SecondaryValueBase());
         Assert.Equal("M0,0 1,100", cut.Find(".mussel-plot:not([data-axis]) .mussel-stroke path").GetAttribute("d"));
         Assert.Equal("M0,0 1,1", cut.Find(".mussel-plot[data-axis='secondary'] .mussel-stroke path").GetAttribute("d"));
     }

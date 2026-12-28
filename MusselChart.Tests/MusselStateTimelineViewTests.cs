@@ -46,6 +46,26 @@ public sealed class MusselStateTimelineViewTests : BunitContext
             configure?.Invoke(parameters);
         });
 
+    [Fact]
+    public void ABandKeepsItsKeyWhileItGrowsAndItsStartIsOutOfView()
+    {
+        var shorter = KeyOf(RenderItems([new("A", Origin, "x", Origin.AddHours(1))]));
+        var longer = KeyOf(RenderItems([new("A", Origin, "x", Origin.AddHours(1)), new("A", Origin.AddHours(1), "x", Origin.AddHours(2))], static parameters => parameters.Add(static p => p.Minimum, Origin.AddMinutes(90))));
+        var other = KeyOf(RenderItems([new("B", Origin, "x", Origin.AddHours(1))]));
+        var off = KeyOf(RenderItems([new("A", Origin, "x", Origin.AddHours(1))], static parameters => parameters.Add(static p => p.TooltipPinEnabled, false)));
+
+        Assert.NotNull(shorter);
+        Assert.Equal(shorter, longer);
+        Assert.NotEqual(shorter, other);
+        Assert.Null(off);
+    }
+
+    private static string? KeyOf(IRenderedComponent<MusselStateTimelineView<StateItem>> cut)
+    {
+        using var tip = JsonDocument.Parse(cut.Find(".mussel-timeline-bands rect").GetAttribute("data-tip")!);
+        return tip.RootElement.TryGetProperty("k", out var key) ? key.GetString() : null;
+    }
+
     [Theory]
     [InlineData(3, 0)]
     [InlineData(1, 1)]

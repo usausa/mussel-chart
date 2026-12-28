@@ -19,7 +19,7 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
     }
 
     [Fact]
-    public async Task TappingNearAVertexSelectsItsItemAndTellsTheSeriesFirst()
+    public async Task TappingNearAVertexSelectsItsItemAndTellsTheListFirst()
     {
         var calls = new List<string>();
         var cut = RenderRadar(ChartSelectionMode.Item, calls);
@@ -27,13 +27,105 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
 
         await Tap(cut, (x + 3, y + 3));
 
-        Assert.Equal(["series First", "item B20"], calls);
+        Assert.Equal(["list First:B", "item B20"], calls);
         Assert.Equal(["mussel-radar-fill", "mussel-radar-fill mussel-dimmed"], cut.FindAll("polygon").Select(static p => p.GetAttribute("class")));
         var mark = Assert.Single(cut.FindAll(".mussel-radar-marks circle"));
         Assert.Equal((x, y), (Number(mark, "cx"), Number(mark, "cy")));
         Assert.Equal("4", mark.GetAttribute("r"));
         Assert.Equal(cut.FindAll("polygon")[0].GetAttribute("fill"), mark.GetAttribute("fill"));
         Assert.Empty(cut.FindAll(".mussel-radar-picked"));
+    }
+
+    [Fact]
+    public async Task SeveralVerticesAreMarkedAndOnlyTheAddedMarkIsNew()
+    {
+        var calls = new List<string>();
+        var cut = RenderRadar(ChartSelectionMode.Item, calls, static parameters => parameters.Add(static p => p.MultiSelectEnabled, true));
+
+        await Tap(cut, Vertex(cut, 0, 3));
+        await Tap(cut, Vertex(cut, 0, 1));
+        var one = MarkKeys(cut);
+        var dimmed = cut.FindAll("polygon").Select(static p => p.GetAttribute("class")).ToList();
+        await Tap(cut, Vertex(cut, 1, 1));
+        var both = MarkKeys(cut);
+        await Tap(cut, Vertex(cut, 0, 3));
+
+        Assert.Equal(["mussel-radar-fill", "mussel-radar-fill mussel-dimmed"], dimmed);
+        Assert.Equal(2, one.Length);
+        Assert.Equal(one, both[..2]);
+        Assert.Equal(3, both.Distinct().Count());
+        Assert.Equal(both[1..], MarkKeys(cut));
+        Assert.Empty(cut.FindAll(".mussel-dimmed"));
+        Assert.Equal(["list First:D", "item D40", "list First:D First:B", "list First:D First:B Second:E", "list First:B Second:E", "item B20"], calls);
+    }
+
+    [Fact]
+    public void AnItemWithASeriesIsFoundInThatSeriesOnlyAndAnUnknownSeriesIsLookedForInAll()
+    {
+        var calls = new List<string>();
+        ChartEntry[] shared = [First[1], First[2]];
+        var cut = Render<MusselRadarChartView>(parameters => parameters
+            .Add(static p => p.Height, 300)
+            .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
+            .Add(static p => p.MultiSelectEnabled, true)
+            .Add(static p => p.SelectedItemsChanged, items => calls.Add(List(items)))
+            .AddChildContent<RadarSeries<ChartEntry>>(static series => series.Add(static p => p.Items, First).Add(static p => p.Title, "First"))
+            .AddChildContent<RadarSeries<ChartEntry>>(series => series.Add(static p => p.Items, shared).Add(static p => p.Title, "Second")));
+        var second = cut.FindComponents<RadarSeries<ChartEntry>>()[1];
+        using var gone = new RadarSeries<ChartEntry>();
+        RadarSelection[] given = [new(second.Instance, First[1]), new(second.Instance, First[3]), new(gone, First[2])];
+
+        cut.Render(parameters => parameters.Add(static p => p.SelectedItems, given));
+        var marks = cut.FindAll(".mussel-radar-marks circle").Select(Center).ToList();
+        (double X, double Y)[] vertices = [Vertex(cut, 0, 2), Vertex(cut, 1, 0)];
+        second.Render(parameters => parameters.Add(static p => p.Items, [First[2]]));
+
+        Assert.Equal(vertices, marks);
+        Assert.Equal(["list Second:B Second:D First:C", "list Second:D First:C"], calls);
+    }
+
+    [Fact]
+    public async Task ACategoryTapClearsEverySelectionOfItsAxis()
+    {
+        var calls = new List<string>();
+        var cut = RenderRadar(ChartSelectionMode.Category, calls, static parameters => parameters
+            .Add(static p => p.MultiSelectEnabled, true)
+            .Add(static p => p.SelectedItems, [new RadarSelection(null, First[1]), new RadarSelection(null, Second[0]), new RadarSelection(null, First[2])]));
+        var marks = cut.FindAll(".mussel-radar-marks circle").Count;
+        var picked = cut.FindAll(".mussel-radar-picked").Select(static x => x.TextContent).ToList();
+        calls.Clear();
+
+        await Tap(cut, Vertex(cut, 0, 1));
+
+        Assert.Equal(3, marks);
+        Assert.Equal(["B", "C"], picked);
+        Assert.Equal(["C"], cut.FindAll(".mussel-radar-picked").Select(static x => x.TextContent));
+        Assert.Equal(["list :C", "item C30"], calls);
+    }
+
+    [Fact]
+    public void EqualItemsOfASeriesTakeDifferentVertices()
+    {
+        ChartEntry[] entries = [new(null, 10), new(null, 20), new(null, 30), new(null, 20)];
+        var cut = Render<MusselRadarChartView>(parameters => parameters
+            .Add(static p => p.Height, 300)
+            .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
+            .Add(static p => p.MultiSelectEnabled, true)
+            .Add(p => p.SelectedItems, [new RadarSelection(null, entries[1]), new RadarSelection(null, entries[1])])
+            .AddChildContent<RadarSeries<ChartEntry>>(series => series.Add(static p => p.Items, entries)));
+
+        Assert.Equal([Vertex(cut, 0, 1), Vertex(cut, 0, 3)], cut.FindAll(".mussel-radar-marks circle").Select(Center));
+    }
+
+    [Theory]
+    [InlineData(ChartSelectionMode.Item, true, false)]
+    [InlineData(ChartSelectionMode.Category, true, false)]
+    [InlineData(ChartSelectionMode.None, null, null)]
+    public async Task ATapTellsWhetherItSelectedAVertex(ChartSelectionMode mode, bool? first, bool? later)
+    {
+        var cut = RenderRadar(mode, []);
+
+        Assert.Equal([first, later, later], new[] { await Tap(cut, Vertex(cut, 0, 1)), await Tap(cut, Vertex(cut, 0, 1)), await Tap(cut, (-1, -1)) });
     }
 
     [Fact]
@@ -48,7 +140,7 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
         await Tap(cut, (x + ((x - centerX) / length * 23), y + ((y - centerY) / length * 23)));
         await Tap(cut, (x + ((x - centerX) / length * 21), y + ((y - centerY) / length * 21)));
 
-        Assert.Equal(["series First", "item D40"], calls);
+        Assert.Equal(["list First:D", "item D40"], calls);
     }
 
     [Fact]
@@ -59,13 +151,13 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
         var cut = Render<MusselRadarChartView>(parameters => parameters
             .Add(static p => p.Height, 300)
             .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
-            .Add(static p => p.SelectedSeriesChanged, series => calls.Add($"series {series?.Title}"))
+            .Add(static p => p.SelectedItemsChanged, items => calls.Add(List(items)))
             .AddChildContent<RadarSeries<ChartEntry>>(static series => series.Add(static p => p.Items, First).Add(static p => p.Title, "First"))
             .AddChildContent<RadarSeries<ChartEntry>>(series => series.Add(static p => p.Items, same).Add(static p => p.Title, "Second")));
 
         await Tap(cut, Vertex(cut, 0, 1));
 
-        Assert.Equal(["series Second"], calls);
+        Assert.Equal(["list Second:B"], calls);
     }
 
     [Fact]
@@ -131,7 +223,7 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
         await Tap(cut, Vertex(cut, 0, 3));
         await Tap(cut, (2, 2));
 
-        Assert.Equal(["series Second", "item E25", "series ", "item ", "series First", "item D40", "series ", "item "], calls);
+        Assert.Equal(["list Second:E", "item E25", "list ", "item ", "list First:D", "item D40", "list ", "item "], calls);
         Assert.Empty(cut.FindAll(".mussel-radar-marks circle"));
         Assert.Empty(cut.FindAll(".mussel-dimmed"));
     }
@@ -144,7 +236,7 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
 
         await Tap(cut, Vertex(cut, 1, 0));
 
-        Assert.Equal(["item B20"], calls);
+        Assert.Equal(["list :B", "item B20"], calls);
         Assert.Equal(2, cut.FindAll(".mussel-radar-marks circle").Count);
         Assert.Empty(cut.FindAll(".mussel-dimmed"));
         Assert.Equal(["B"], cut.FindAll(".mussel-radar-picked").Select(static x => x.TextContent));
@@ -163,7 +255,7 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
         var marks = cut.FindAll(".mussel-radar-marks circle").Count;
         await Tap(cut, (x, y));
 
-        Assert.Equal(["item C30", "item "], calls);
+        Assert.Equal(["list :C", "item C30", "list ", "item "], calls);
         Assert.Equal(1, marks);
         Assert.Empty(cut.FindAll(".mussel-radar-picked"));
     }
@@ -180,7 +272,7 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
 
         await Tap(cut, (centerX + (Math.Sin(angle) * length), centerY - (Math.Cos(angle) * length)));
 
-        Assert.Equal(["item C30"], calls);
+        Assert.Equal(["list :C", "item C30"], calls);
     }
 
     [Fact]
@@ -193,7 +285,7 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
 
         await Tap(cut, (x + 10, y + 3));
 
-        Assert.Equal(["item A10"], calls);
+        Assert.Equal(["list :A", "item A10"], calls);
     }
 
     [Fact]
@@ -204,7 +296,7 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
 
         await Tap(cut, Vertex(cut, 1, 1));
 
-        Assert.Equal(["item E25"], calls);
+        Assert.Equal(["list :E", "item E25"], calls);
     }
 
     [Fact]
@@ -216,7 +308,7 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
         await cut.FindAll(".mussel-view-legend-item")[0].ClickAsync(new());
         await Tap(cut, Vertex(cut, 0, 0));
 
-        Assert.Equal(["item B15"], calls);
+        Assert.Equal(["list :B", "item B15"], calls);
     }
 
     [Fact]
@@ -228,8 +320,29 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
         await Tap(cut, Vertex(cut, 0, 1));
         await cut.FindAll(".mussel-view-legend-item")[0].ClickAsync(new());
 
-        Assert.Equal(["item B20"], calls);
+        Assert.Equal(["list :B", "item B20"], calls);
         Assert.Single(cut.FindAll(".mussel-radar-marks circle"));
+    }
+
+    [Fact]
+    public async Task ACategoryStaysAtItsAxisWhenItsItemIsRepeatedInTheHiddenSeries()
+    {
+        var cut = Render<MusselRadarChartView>(static parameters => parameters
+            .Add(static p => p.Height, 300)
+            .Add(static p => p.SelectionMode, ChartSelectionMode.Category)
+            .Add(static p => p.LegendToggleEnabled, true)
+            .AddChildContent<RadarSeries<double>>(static series => series.Add(static p => p.Items, [10, 20, 30, 20]).Add(static p => p.Y, static x => x).Add(static p => p.Title, "First"))
+            .AddChildContent<RadarSeries<double>>(static series => series.Add(static p => p.Items, [11, 21, 31, 41]).Add(static p => p.Y, static x => x).Add(static p => p.Title, "Second")));
+        await Tap(cut, Vertex(cut, 0, 3));
+        var picked = cut.FindAll(".mussel-radar-marks circle").Select(static x => Center(x)).ToArray();
+
+        await cut.FindAll(".mussel-view-legend-item")[0].ClickAsync(new());
+        var hidden = Assert.Single(cut.FindAll(".mussel-radar-marks circle"));
+        Assert.Equal(Vertex(cut, 0, 3), Center(hidden));
+        await cut.FindAll(".mussel-view-legend-item")[0].ClickAsync(new());
+
+        Assert.Equal(2, picked.Length);
+        Assert.Equal(picked, cut.FindAll(".mussel-radar-marks circle").Select(static x => Center(x)));
     }
 
     [Fact]
@@ -263,7 +376,7 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
         var dimmed = cut.FindAll(".mussel-dimmed").Count;
         await cut.FindAll(".mussel-view-legend-item")[1].ClickAsync(new());
 
-        Assert.Equal(["series Second", "item E25"], calls);
+        Assert.Equal(["list Second:E", "item E25"], calls);
         Assert.Equal(0, hidden);
         Assert.Equal(0, dimmed);
         Assert.Single(cut.FindAll(".mussel-radar-marks circle"));
@@ -271,12 +384,12 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
     }
 
     [Fact]
-    public void AnItemFromTheParentIsDrawnAndOnlyItsSeriesIsTold()
+    public void AnItemFromTheParentIsDrawnAndOnlyTheListIsTold()
     {
         var calls = new List<string>();
         var cut = RenderRadar(ChartSelectionMode.Item, calls, static parameters => parameters.Add(static p => p.SelectedItem, First[2]));
 
-        Assert.Equal(["series First"], calls);
+        Assert.Equal(["list First:C"], calls);
         Assert.Single(cut.FindAll(".mussel-radar-marks circle"));
         Assert.Equal(Vertex(cut, 0, 2), Center(cut.Find(".mussel-radar-marks circle")));
     }
@@ -290,11 +403,11 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
 
         cut.FindComponents<RadarSeries<ChartEntry>>()[1].Render(static parameters => parameters.Add(static p => p.Items, [Second[0]]));
 
-        Assert.Equal(["series ", "item "], calls);
+        Assert.Equal(["list ", "item "], calls);
         Assert.Empty(cut.FindAll(".mussel-radar-marks circle"));
     }
 
-    private static Task Tap(IRenderedComponent<MusselRadarChartView> cut, (double X, double Y) point) =>
+    private static Task<bool?> Tap(IRenderedComponent<MusselRadarChartView> cut, (double X, double Y) point) =>
         cut.InvokeAsync(() => new ChartScriptBridge(cut.Instance).OnTapAsync(point.X, point.Y));
 
     private static (double X, double Y) Vertex(IRenderedComponent<MusselRadarChartView> cut, int series, int index)
@@ -315,6 +428,9 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
     private static object?[] MarkKeys(IRenderedComponent<MusselRadarChartView> cut) =>
         [.. ((IList)typeof(MusselRadarChartView).GetField("selectionMarks", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(cut.Instance)!).Cast<object>().Select(static x => x.GetType().GetProperty("Key")!.GetValue(x))];
 
+    private static string List(IEnumerable<RadarSelection> items) =>
+        $"list {String.Join(' ', items.Select(static x => $"{x.Series?.Title}:{(x.Item as ChartEntry)?.Label}"))}";
+
     private static double Number(IElement element, string name) => Double.Parse(element.GetAttribute(name)!, CultureInfo.InvariantCulture);
 
     private IRenderedComponent<MusselRadarChartView> RenderRadar(ChartSelectionMode mode, List<string> calls, Action<ComponentParameterCollectionBuilder<MusselRadarChartView>>? configure = null) =>
@@ -323,7 +439,7 @@ public sealed class MusselRadarChartSelectionTests : BunitContext
             parameters
                 .Add(static p => p.Height, 300)
                 .Add(static p => p.SelectionMode, mode)
-                .Add(static p => p.SelectedSeriesChanged, series => calls.Add($"series {series?.Title}"))
+                .Add(static p => p.SelectedItemsChanged, items => calls.Add(List(items)))
                 .Add(static p => p.SelectedItemChanged, item => calls.Add($"item {(item as ChartEntry)?.Label}{(item as ChartEntry)?.Value}"))
                 .AddChildContent<RadarSeries<ChartEntry>>(static series => series.Add(static p => p.Items, First).Add(static p => p.Title, "First"))
                 .AddChildContent<RadarSeries<ChartEntry>>(static series => series.Add(static p => p.Items, Second).Add(static p => p.Title, "Second"));

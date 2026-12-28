@@ -11,6 +11,14 @@
     pointer-events: none;
 }
 
+.mussel-tooltip.mussel-pinned {
+    max-height: calc(100vh - 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    pointer-events: auto;
+    cursor: text;
+}
+
 .mussel-tooltip ::deep .mussel-tooltip-time {
     margin-bottom: 2px;
     color: var(--mussel-secondary-text, #52514E);

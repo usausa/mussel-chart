@@ -419,15 +419,15 @@ public sealed class ChartReadTests : BunitContext
     {
         double[] values = [1, 2, 3];
         var cut = Render<MusselSparklineView>(parameters => parameters.Add(static p => p.Values, values));
-        var points = cut.Find("polyline").GetAttribute("points");
+        var points = cut.Find(".mussel-sparkline-line").GetAttribute("d");
 
         values[2] = 1;
         cut.Render();
-        var stale = cut.Find("polyline").GetAttribute("points");
+        var stale = cut.Find(".mussel-sparkline-line").GetAttribute("d");
         await cut.Instance.RefreshAsync();
 
         Assert.Equal(points, stale);
-        Assert.NotEqual(points, cut.Find("polyline").GetAttribute("points"));
+        Assert.NotEqual(points, cut.Find(".mussel-sparkline-line").GetAttribute("d"));
     }
 
     [Fact]
@@ -551,15 +551,15 @@ public sealed class ChartReadTests : BunitContext
     {
         double[] trend = [1, 2, 3];
         var cut = Render<MusselStatView>(parameters => parameters.Add(static p => p.Value, 3).Add(static p => p.TrendValues, trend));
-        var line = cut.Find(".mussel-stat-trend-line").GetAttribute("points");
+        var line = cut.Find(".mussel-stat-trend-line").GetAttribute("d");
 
         trend[0] = 3;
         cut.Render();
-        var stale = cut.Find(".mussel-stat-trend-line").GetAttribute("points");
+        var stale = cut.Find(".mussel-stat-trend-line").GetAttribute("d");
         await cut.Instance.RefreshAsync();
 
         Assert.Equal(line, stale);
-        Assert.NotEqual(line, cut.Find(".mussel-stat-trend-line").GetAttribute("points"));
+        Assert.NotEqual(line, cut.Find(".mussel-stat-trend-line").GetAttribute("d"));
     }
 
     private static async Task AssertReadOnlyOnRefreshAsync<TView>(IRenderedComponent<TView> cut, Action change)

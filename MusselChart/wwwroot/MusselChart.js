@@ -1,8 +1,8 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const SUFFIXES = ['K', 'M', 'B', 'T'];
 const TAP_SLOP = 5;
 const NOWHERE = { x: -1e6, y: -1e6 };
-const numberFormats = new Map();
+const CHANGES = { subtree: true, childList: true, attributes: true };
+const tips = new WeakMap();
 let shiftCount = 0;
 
 export function attach(element, dotnet) {
@@ -47,12 +47,24 @@ export function attach(element, dotnet) {
         }
     };
     state.mutations = new MutationObserver(records => {
-        if (state.last !== null && !records.every(record => isOwn(record.target))) {
+        if (records.every(record => isOwn(record.target))) {
+            return;
+        }
+
+        if (state.pin !== null) {
+            state.repin();
+        } else if (state.last !== null) {
             state.follow();
         }
     });
-    state.flow = () => {
-        if (state.last === null) {
+    state.flow = e => {
+        if (isOwn(e.target)) {
+            return;
+        }
+
+        if (state.pin !== null) {
+            state.repin();
+        } else if (state.last === null) {
             hide(element);
         } else {
             state.follow();
@@ -63,18 +75,126 @@ export function attach(element, dotnet) {
             return;
         }
 
-        if (state.last === null) {
-            state.mutations.observe(element, { subtree: true, childList: true, attributes: true });
+        const entered = state.last === null;
+        state.last = { clientX: e.clientX, clientY: e.clientY };
+        if (entered) {
+            state.mutations.observe(element, CHANGES);
+            members(element).filter(chart => chart === element || !isPinned(chart)).forEach(forgetQuestion);
         }
 
-        state.last = { clientX: e.clientX, clientY: e.clientY };
-        state.track(e);
+        if (state.pin === null) {
+            state.track(e);
+        } else if (entered) {
+            state.repin();
+        }
     };
     state.leave = () => {
         state.target = null;
         state.last = null;
-        state.mutations.disconnect();
-        members(element).forEach(hide);
+        if (state.pin === null) {
+            state.mutations.disconnect();
+        }
+
+        members(element).filter(chart => !isPinned(chart)).forEach(hide);
+    };
+    state.pin = null;
+    state.fix = pin => {
+        const tooltip = element.querySelector('.mussel-tooltip');
+        state.pin = pin;
+        tips.get(element).pinned = true;
+        tooltip.classList.add('mussel-pinned');
+        tooltip.scrollTop = 0;
+        state.mutations.observe(element, CHANGES);
+        window.addEventListener('pointerdown', state.away, true);
+        window.addEventListener('pointerup', state.aside, true);
+        window.addEventListener('keydown', state.quit, true);
+        state.repin();
+    };
+    state.repin = () => {
+        if (element.dataset.pin === undefined) {
+            state.lose();
+        } else if (isShifted(element)) {
+            hide(element);
+        } else if (!showPin(element, state.pin)) {
+            state.lose();
+        } else if (state.last !== null && state.pin.color === undefined) {
+            members(element).filter(chart => !isPinned(chart)).forEach(chart => show(chart, state.pin.position, false));
+        }
+    };
+    state.release = () => {
+        if (state.pin === null) {
+            return;
+        }
+
+        state.pin = null;
+        tips.get(element).pinned = false;
+        element.querySelector('.mussel-tooltip')?.classList.remove('mussel-pinned');
+        window.removeEventListener('pointerdown', state.away, true);
+        window.removeEventListener('pointerup', state.aside, true);
+        window.removeEventListener('keydown', state.quit, true);
+        if (state.last === null) {
+            state.mutations.disconnect();
+        }
+
+        hide(element);
+    };
+    state.lose = () => {
+        state.release();
+        if (state.last !== null) {
+            state.follow();
+        }
+    };
+    state.dismiss = () => {
+        state.release();
+        if (state.last !== null) {
+            state.leave();
+        }
+    };
+    state.outside = null;
+    state.away = e => {
+        const root = element.closest('.mussel-view') ?? element;
+        state.outside = e.isPrimary && e.button === 0 && !root.contains(e.target) ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+    };
+    state.aside = e => {
+        const { outside } = state;
+        if (outside?.id === e.pointerId && Math.hypot(e.clientX - outside.x, e.clientY - outside.y) < TAP_SLOP) {
+            state.dismiss();
+        }
+    };
+    state.quit = e => {
+        if (e.key === 'Escape' && !state.press?.dragging) {
+            e.preventDefault();
+            e.stopPropagation();
+            state.dismiss();
+        }
+    };
+    state.taps = 0;
+    state.strike = press => {
+        const turn = ++state.taps;
+        const pin = element.dataset.pin === undefined ? null : findPin(element, press);
+        const same = state.pin !== null && pin !== null && isSamePin(element, state.pin, pin);
+        if (pin !== null && !same) {
+            state.fix(pin);
+        } else if (state.pin !== null && !(same && press.select)) {
+            state.dismiss();
+        }
+
+        const point = press.inside ? toViewBox(press.svg, press.x, press.y) : NOWHERE;
+        if (!press.select || point === null) {
+            return;
+        }
+
+        dotnet.invokeMethodAsync('OnTapAsync', point.x, point.y).then(picked => {
+            if (turn !== state.taps || state.pin === null) {
+                return;
+            }
+
+            if (same && picked !== true) {
+                state.dismiss();
+            } else if (picked === false) {
+                state.lose();
+            }
+        }).catch(() => { });
     };
     state.held = null;
     state.ranges = new MutationObserver(() => state.settle());
@@ -113,7 +233,7 @@ export function attach(element, dotnet) {
         }
     };
     state.down = e => {
-        state.tap = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY };
+        state.tap = e.pointerType === 'touch' || isOwn(e.target) ? null : { x: e.clientX, y: e.clientY };
         state.stop();
         state.settle();
         if (!e.isPrimary || e.button !== 0) {
@@ -128,11 +248,11 @@ export function attach(element, dotnet) {
 
         const select = element.dataset.select !== undefined;
         const drag = state.tap === null ? null : startDrag(element, svg, e);
-        if (!select && drag === null) {
+        if (!select && element.dataset.pin === undefined && drag === null) {
             return;
         }
 
-        const press = { id: e.pointerId, x: e.clientX, y: e.clientY, svg, inside, moved: false, select, drag, dragging: false };
+        const press = { id: e.pointerId, x: e.clientX, y: e.clientY, svg, target: e.target, inside, moved: false, select, drag, dragging: false };
         state.press = press;
         if (drag !== null) {
             element.setPointerCapture(e.pointerId);
@@ -186,13 +306,8 @@ export function attach(element, dotnet) {
             return;
         }
 
-        if (!press.select || press.moved || Math.hypot(e.clientX - press.x, e.clientY - press.y) >= TAP_SLOP) {
-            return;
-        }
-
-        const point = press.inside ? toViewBox(press.svg, press.x, press.y) : NOWHERE;
-        if (point !== null) {
-            dotnet.invokeMethodAsync('OnTapAsync', point.x, point.y).catch(() => { });
+        if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < TAP_SLOP) {
+            state.strike(press);
         }
     };
     state.double = e => {
@@ -242,6 +357,7 @@ export function attach(element, dotnet) {
     state.starts.observe(element, { attributeFilter: ['data-scroll'] });
     state.place();
 
+    tips.set(element, createTip(dotnet));
     element.dataset.attached = '';
     return { dispose: () => detach(element, state) };
 }
@@ -264,9 +380,110 @@ function detach(element, state) {
     element.removeEventListener('scroll', state.flow, true);
     state.stop();
     state.settle();
+    state.release();
 
     hide(element);
+    tips.delete(element);
     delete element.dataset.attached;
+}
+
+function createTip(dotnet) {
+    const tip = { dotnet, shown: null, wanted: null, asking: null, turn: 0, version: 0, text: null, pinned: false };
+    tip.changes = new MutationObserver(records => countChange(tip, records));
+    return tip;
+}
+
+function countChange(tip, records) {
+    if (!records.every(record => isOwn(record.target))) {
+        tip.version++;
+    }
+}
+
+function isPinned(chart) {
+    return tips.get(chart)?.pinned === true;
+}
+
+function requestTip(chart, point, ask, place) {
+    const tip = tips.get(chart);
+    if (tip === undefined) {
+        return;
+    }
+
+    countChange(tip, tip.changes.takeRecords());
+    tip.changes.observe(chart, CHANGES);
+    const key = `${tip.version} ${point}`;
+    if (key === tip.shown) {
+        tip.turn++;
+        tip.wanted = null;
+        place();
+        return;
+    }
+
+    tip.wanted = { key, ask, place };
+    if (tip.asking === null) {
+        answerTip(chart, tip);
+    }
+}
+
+function forgetQuestion(chart) {
+    const tip = tips.get(chart);
+    if (tip !== undefined) {
+        tip.asking = null;
+    }
+}
+
+async function answerTip(chart, tip) {
+    while (tip.wanted !== null) {
+        const asked = tip.wanted;
+        const { turn } = tip;
+        tip.wanted = null;
+        tip.asking = asked;
+        const answer = await asked.ask(tip.dotnet).catch(() => null);
+        if (tip.asking !== asked) {
+            return;
+        }
+
+        if (answer !== null && turn === tip.turn) {
+            writeTooltip(chart, answer);
+            asked.place();
+            tip.shown = asked.key;
+        }
+
+        if (tip.wanted?.key === tip.shown) {
+            tip.wanted = null;
+        }
+    }
+
+    tip.asking = null;
+}
+
+function writeTooltip(chart, text) {
+    const tip = tips.get(chart);
+    const tooltip = chart.querySelector('.mussel-tooltip');
+    if (text === tip.text && !tooltip.hidden) {
+        return;
+    }
+
+    const { t, r } = JSON.parse(text);
+    const { scrollTop } = tooltip;
+    fillTooltip(tooltip, t, r);
+    tooltip.scrollTop = scrollTop;
+    tip.text = text;
+}
+
+function hideTip(chart) {
+    const tip = tips.get(chart);
+    if (tip !== undefined) {
+        tip.turn++;
+        tip.shown = null;
+        tip.wanted = null;
+        tip.changes.disconnect();
+    }
+
+    const tooltip = chart.querySelector('.mussel-tooltip');
+    if (tooltip) {
+        tooltip.hidden = true;
+    }
 }
 
 export function toViewBox(svg, clientX, clientY) {
@@ -466,8 +683,121 @@ function track(element, event) {
     const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse());
     const position = toPosition(element, inView(element, point.x));
     for (const chart of members(element)) {
-        show(chart, position, chart === element);
+        if (!isPinned(chart)) {
+            show(chart, position, chart === element);
+        }
     }
+}
+
+function findPin(chart, press) {
+    if (chart.dataset.hover === 'item') {
+        const target = press.target.closest('[data-tip]');
+        const bounds = target?.getBoundingClientRect();
+        return target === null ? null : { target, key: itemKey(target), left: (press.x - bounds.left) / bounds.width, top: (press.y - bounds.top) / bounds.height };
+    }
+
+    const plot = chart.querySelector('.mussel-plot');
+    const matrix = plotMatrix(plot);
+    const ctm = plot?.getScreenCTM();
+    const point = matrix && ctm ? toViewBox(press.svg, press.x, press.y) : null;
+    const bounds = point === null ? null : seenBounds(clipBounds(chart), viewOf(chart));
+    if (bounds === null || !contains(bounds, point.x, point.y)) {
+        return null;
+    }
+
+    const series = readSeries(chart);
+    if (series.every(isPoints)) {
+        const best = nearestMarker(series, ctm, matrix, bounds, press.x, press.y);
+        return best === null ? null : { position: toPosition(chart, best.x), y: best.y, color: best.item.color, index: series.indexOf(best.item) };
+    }
+
+    const { x } = new DOMPoint(press.x, press.y).matrixTransform(ctm.inverse());
+    const found = nearest(series, fromPosition(chart, toPosition(chart, inView(chart, x))));
+    return found === null ? null : { position: toPosition(chart, found) };
+}
+
+function isSamePin(chart, pin, other) {
+    if (pin.key !== undefined || other.key !== undefined) {
+        return findItem(chart, pin) === other.target;
+    }
+
+    return pin.index === other.index && pin.y === other.y && isNear(chart, pin.position, fromPosition(chart, pin.position), fromPosition(chart, other.position));
+}
+
+function isNear(chart, position, x, other) {
+    const { a, b } = plotMatrix(chart.querySelector('.mussel-plot'));
+    return Math.abs((x - other) * (a + b)) <= (position.kind === 'category' ? 0 : 1);
+}
+
+function showPin(chart, pin) {
+    if (pin.key !== undefined) {
+        return showPinnedItem(chart, pin);
+    }
+
+    if (pin.position.kind === 'category') {
+        const categories = readCategories(chart);
+        if (categories[pin.position.index] !== pin.position.value) {
+            pin.position.index = categories.indexOf(pin.position.value);
+        }
+    }
+
+    return pin.color === undefined ? show(chart, pin.position, true, true) : showPinnedPoint(chart, pin);
+}
+
+function showPinnedPoint(chart, pin) {
+    const matrix = plotMatrix(chart.querySelector('.mussel-plot'));
+    const series = matrix ? readSeries(chart) : [];
+    const item = series[pin.index]?.color === pin.color ? series[pin.index] : series.find(x => x.color === pin.color);
+    if (item === undefined || (chart.dataset.xKind ?? 'time') !== pin.position.kind) {
+        return false;
+    }
+
+    const own = matrixOf(item, matrix);
+    const target = fromPosition(chart, pin.position);
+    const bounds = seenBounds(clipBounds(chart), viewOf(chart));
+    let best = null;
+    for (const marker of item.group.querySelectorAll('.mussel-markers > *')) {
+        const x = Number(marker.dataset.x);
+        const y = Number(marker.dataset.y);
+        if (marker.dataset.outside !== 'true'
+            && isNear(chart, pin.position, x, target)
+            && contains(bounds, (own.a * x) + (own.c * y) + own.e, (own.b * x) + (own.d * y) + own.f)
+            && (best === null || Math.abs(y - pin.y) < Math.abs(best.y - pin.y))) {
+            best = { item, x, y, matrix: own };
+        }
+    }
+
+    if (best === null) {
+        return false;
+    }
+
+    pin.index = series.indexOf(item);
+    pin.y = best.y;
+    drawPoint(chart, series, best);
+    return true;
+}
+
+function itemKey(target) {
+    const { k, t, r } = JSON.parse(target.dataset.tip);
+    return k ?? (t || r[0]?.[1] || '');
+}
+
+function findItem(chart, pin) {
+    const isItem = target => target.dataset.tip !== undefined && itemKey(target) === pin.key;
+    return chart.contains(pin.target) && isItem(pin.target) ? pin.target : [...chart.querySelectorAll('[data-tip]')].find(isItem) ?? null;
+}
+
+function showPinnedItem(chart, pin) {
+    const target = findItem(chart, pin);
+    if (target === null) {
+        return false;
+    }
+
+    pin.target = target;
+    showItem(chart, target);
+    const { left, top, width, height } = target.getBoundingClientRect();
+    placeItem(chart, left + (pin.left * width), top + (pin.top * height));
+    return true;
 }
 
 export function inView(chart, x) {
@@ -516,13 +846,6 @@ function positionBase(chart) {
     return { base: Number(data.base), scale: Number(data.positionScale ?? 1) };
 }
 
-function valueBase(chart, axis) {
-    const data = chart.querySelector('svg').dataset;
-    return axis === 'secondary'
-        ? { base: Number(data.secondaryValueBase), scale: Number(data.secondaryValueScale ?? 1) }
-        : { base: Number(data.valueBase), scale: Number(data.valueScale ?? 1) };
-}
-
 function plotOf(chart, group) {
     return group.closest?.('.mussel-plot') ?? chart.querySelector(group.dataset.axis === 'secondary' ? '.mussel-plot[data-axis="secondary"]' : '.mussel-plot:not([data-axis])');
 }
@@ -533,38 +856,31 @@ function matrixOf(item, matrix) {
 
 export function readSeries(chart) {
     return [...chart.querySelectorAll('.mussel-series')].map(group => {
-        const { base, scale } = valueBase(chart, group.dataset.axis);
         const step = group.dataset.step !== undefined;
         const values = new Map();
         for (const line of group.querySelectorAll('.mussel-stroke path')) {
-            const originals = line.dataset.values?.split(' ');
             pathPoints(line.getAttribute('d') ?? '').forEach(([x, y], index) => {
                 if (!(step && (index % 2 === 1))) {
-                    values.set(x, { y, value: originals ? Number(originals[index]) : (y / scale) + base });
+                    values.set(x, { y });
                 }
             });
         }
 
-        const range = group.dataset.kind === 'RangeBar';
         for (const rect of group.querySelectorAll('.mussel-bars rect')) {
-            values.set(Number(rect.getAttribute('x')), barEntry(rect, range, base, scale));
+            values.set(Number(rect.getAttribute('x')), barEntry(rect));
         }
 
         for (const marker of group.querySelectorAll('.mussel-markers > *')) {
             if (marker.dataset.outside !== 'true') {
-                values.set(Number(marker.dataset.x), markerEntry(marker, base, scale));
+                values.set(Number(marker.dataset.x), { y: Number(marker.dataset.y) });
             }
         }
 
         return {
-            title: group.dataset.title ?? '',
             color: group.dataset.color ?? '#B5B3AA',
-            format: group.dataset.format ?? '',
             kind: group.dataset.kind ?? 'Line',
             group,
             plot: plotOf(chart, group),
-            base,
-            scale,
             values
         };
     });
@@ -604,12 +920,12 @@ function nearest(series, x) {
     return best;
 }
 
-function show(chart, position, active) {
+function show(chart, position, active, pinned = false) {
     const matrix = plotMatrix(chart.querySelector('.mussel-plot'));
     const series = readSeries(chart);
-    if (isShifted(chart) || !matrix || series.length === 0 || (chart.dataset.xKind ?? 'time') !== position.kind || series.every(isPoints)) {
+    if (isShifted(chart) || !matrix || series.length === 0 || (chart.dataset.xKind ?? 'time') !== position.kind || (!pinned && series.every(isPoints))) {
         hide(chart);
-        return;
+        return false;
     }
 
     const target = fromPosition(chart, position);
@@ -620,28 +936,34 @@ function show(chart, position, active) {
     const seen = seenBounds(bounds, view);
     const reach = view !== null && active ? Math.abs(horizontal ? matrix.b : matrix.a) / 2 : 0;
     const along = horizontal ? (matrix.b * x) + matrix.f : (matrix.a * x) + matrix.e;
-    const tolerance = position.kind === 'category' ? 0 : spacing(series);
-    if (x === null || !within(along, (horizontal ? seen.top : seen.left) - reach, (horizontal ? seen.bottom : seen.right) + reach) || (!active && Math.abs(x - target) > tolerance)) {
+    const near = pinned ? isNear(chart, position, x, target) : active || Math.abs(x - target) <= (position.kind === 'category' ? 0 : spacing(series));
+    if (x === null || !near || !within(along, (horizontal ? seen.top : seen.left) - reach, (horizontal ? seen.bottom : seen.right) + reach)) {
         hide(chart);
-        return;
+        return false;
     }
 
     placeCross(chart, horizontal ? null : along, horizontal ? along : null);
 
     const hover = chart.querySelector('.mussel-hover');
     hover.replaceChildren();
-    const { dots, rows } = hoverEntries(series, x, matrix, bounds, chart.dataset.culture);
-    for (const [dotX, dotY, color] of dots) {
+    for (const [dotX, dotY, color] of hoverDots(series, x, matrix, bounds)) {
         addDot(hover, dotX, dotY, color);
     }
 
-    const tooltip = chart.querySelector('.mussel-tooltip');
     if (chart.dataset.tooltip !== 'true' || (!active && chart.dataset.groupMode !== 'tooltip')) {
-        tooltip.hidden = true;
-        return;
+        hideTip(chart);
+        return true;
     }
 
-    fillTooltip(tooltip, formatPosition(chart, x), rows);
+    const { base, positionScale } = chart.querySelector('svg').dataset;
+    requestTip(chart, x, dotnet => dotnet.invokeMethodAsync('OnTooltipAsync', base, positionScale, x), () => placeAlong(chart, along));
+    return true;
+}
+
+function placeAlong(chart, along) {
+    const horizontal = chart.dataset.orientation === 'horizontal';
+    const view = viewOf(chart);
+    const tooltip = chart.querySelector('.mussel-tooltip');
     const svg = chart.querySelector('svg');
     const scale = svg.getBoundingClientRect().width / Number(svg.getAttribute('width') || 1);
     const place = (along - (view === null ? 0 : horizontal ? view.y : view.x)) * scale;
@@ -667,9 +989,8 @@ function show(chart, position, active) {
     tooltip.style.top = '4px';
 }
 
-export function hoverEntries(series, x, matrix, bounds, culture) {
+export function hoverDots(series, x, matrix, bounds) {
     const dots = [];
-    const rows = [];
     for (const item of series) {
         const entry = item.values.get(x);
         if (entry === undefined) {
@@ -683,11 +1004,9 @@ export function hoverEntries(series, x, matrix, bounds, culture) {
         if (contains(bounds, dotX, dotY)) {
             dots.push([dotX, dotY, item.color]);
         }
-
-        rows.push([item.color, item.title, formatEntry(item, entry, culture)]);
     }
 
-    return { dots, rows };
+    return dots;
 }
 
 export function nearestMarker(series, ctm, matrix, bounds, clientX, clientY) {
@@ -708,7 +1027,7 @@ export function nearestMarker(series, ctm, matrix, bounds, clientX, clientY) {
             const current = (dx * dx) + (dy * dy);
             if (current < distance) {
                 distance = current;
-                best = { item, marker, x, y, matrix: own };
+                best = { item, x, y, matrix: own };
             }
         }
     }
@@ -749,6 +1068,10 @@ function showPoint(chart, series, ctm, event) {
         return;
     }
 
+    drawPoint(chart, series, best);
+}
+
+function drawPoint(chart, series, best) {
     const own = best.matrix;
     const px = (own.a * best.x) + (own.c * best.y) + own.e;
     const py = (own.b * best.x) + (own.d * best.y) + own.f;
@@ -757,16 +1080,22 @@ function showPoint(chart, series, ctm, event) {
     hover.replaceChildren();
     addDot(hover, px, py, best.item.color);
 
-    const tooltip = chart.querySelector('.mussel-tooltip');
     if (chart.dataset.tooltip !== 'true') {
-        tooltip.hidden = true;
+        hideTip(chart);
         return;
     }
 
-    fillTooltip(tooltip, formatPosition(chart, best.x), [[best.item.color, best.item.title, formatEntry(best.item, markerEntry(best.marker, best.item.base, best.item.scale), chart.dataset.culture)]]);
+    const { x, y } = best;
+    const index = series.filter(isPoints).indexOf(best.item);
+    const { base, positionScale } = chart.querySelector('svg').dataset;
+    requestTip(chart, `${index} ${x} ${y}`, dotnet => dotnet.invokeMethodAsync('OnPointTooltipAsync', base, positionScale, index, x, y), () => placeAt(chart, px, py));
+}
+
+function placeAt(chart, px, py) {
+    const view = viewOf(chart);
     const svg = chart.querySelector('svg');
     const scale = svg.getBoundingClientRect().width / Number(svg.getAttribute('width') || 1);
-    placeTooltip(chart, tooltip, (px - (view?.x ?? 0)) * scale, (py - (view?.y ?? 0)) * scale);
+    placeTooltip(chart, chart.querySelector('.mussel-tooltip'), (px - (view?.x ?? 0)) * scale, (py - (view?.y ?? 0)) * scale);
 }
 
 function placeCross(chart, x, y) {
@@ -793,30 +1122,6 @@ function addDot(parent, x, y, color) {
     dot.setAttribute('r', '3.5');
     dot.setAttribute('fill', color);
     parent.appendChild(dot);
-}
-
-function formatEntry(item, entry, culture) {
-    if (item.kind === 'RangeBar') {
-        return `${formatValue(entry.low, item.format, culture)} – ${formatValue(entry.high, item.format, culture)}`;
-    }
-
-    const text = formatValue(entry.value, item.format, culture);
-    return entry.size === undefined ? text : `${text} (${compact(Number(entry.size), culture)})`;
-}
-
-export function formatPosition(chart, x) {
-    const kind = chart.dataset.xKind ?? 'time';
-    if (kind === 'category') {
-        return readCategories(chart)[x] ?? '';
-    }
-
-    const { base, scale } = positionBase(chart);
-    if (kind === 'number') {
-        return formatValue(base + (x / scale), chart.dataset.xFormat, chart.dataset.culture);
-    }
-
-    const position = base + (Math.round((x / scale) * 1000) / 1000);
-    return formatTime(position, offsetAt(chart.dataset.offset, chart.dataset.offsetChanges, position), chart.dataset.timeFormat ?? 'HH:mm:ss');
 }
 
 function spacing(series) {
@@ -847,19 +1152,23 @@ function trackItem(element, state, event) {
         showItem(element, target);
     }
 
-    const bounds = element.getBoundingClientRect();
-    const cross = element.querySelector('.mussel-cross');
+    placeItem(element, event.clientX, event.clientY);
+}
+
+function placeItem(chart, clientX, clientY) {
+    const bounds = chart.getBoundingClientRect();
+    const cross = chart.querySelector('.mussel-cross');
     if (cross) {
-        const svg = element.querySelector('svg');
-        const x = (event.clientX - svg.getBoundingClientRect().left) * (Number(svg.getAttribute('width') || 1) / svg.getBoundingClientRect().width);
+        const svg = chart.querySelector('svg');
+        const x = (clientX - svg.getBoundingClientRect().left) * (Number(svg.getAttribute('width') || 1) / svg.getBoundingClientRect().width);
         cross.setAttribute('x1', x);
         cross.setAttribute('x2', x);
         cross.setAttribute('visibility', 'visible');
     }
 
-    const tooltip = element.querySelector('.mussel-tooltip');
+    const tooltip = chart.querySelector('.mussel-tooltip');
     if (!tooltip.hidden) {
-        placeTooltip(element, tooltip, event.clientX - bounds.left, event.clientY - bounds.top);
+        placeTooltip(chart, tooltip, clientX - bounds.left, clientY - bounds.top);
     }
 }
 
@@ -893,13 +1202,12 @@ function showItem(chart, target) {
         hover.appendChild(mark);
     }
 
-    const tooltip = chart.querySelector('.mussel-tooltip');
     if (chart.dataset.tooltip !== 'true') {
-        tooltip.hidden = true;
+        chart.querySelector('.mussel-tooltip').hidden = true;
         return;
     }
 
-    fillTooltip(tooltip, tip.t, tip.r);
+    writeTooltip(chart, target.dataset.tip);
 }
 
 export function isSafeColor(color) {
@@ -957,165 +1265,22 @@ function hide(chart) {
     }
 
     chart.querySelector('.mussel-hover')?.replaceChildren();
-    const tooltip = chart.querySelector('.mussel-tooltip');
-    if (tooltip) {
-        tooltip.hidden = true;
-    }
-}
-
-function formatValue(value, format, culture) {
-    let prefix = '';
-    let suffix = '';
-    let spec = format ?? '';
-    const open = spec.indexOf('{');
-    if (open >= 0) {
-        const close = spec.indexOf('}', open);
-        const inner = spec.substring(open + 1, close);
-        const colon = inner.indexOf(':');
-        prefix = spec.substring(0, open);
-        suffix = spec.substring(close + 1);
-        spec = colon >= 0 ? inner.substring(colon + 1) : '';
-    }
-
-    const kind = spec.charAt(0).toUpperCase();
-    const digits = spec.length > 1 ? Number(spec.substring(1)) : 2;
-    let text;
-    if (kind === 'N' || kind === 'F') {
-        text = numberFormat(culture, kind, digits).format(value);
-    } else if (kind === 'P') {
-        text = numberFormat(culture, 'P', digits).format(value);
-    } else {
-        text = compact(value, culture);
-    }
-
-    return prefix + text + suffix;
-}
-
-export function compact(value, culture) {
-    const magnitude = Math.abs(value);
-    if (!(magnitude > 0)) {
-        return '0';
-    }
-
-    if (magnitude < 1e-6) {
-        const [digits, power] = String(magnitude).split('e');
-        let mantissa = roundDecimal(Number(digits), 2);
-        let exponent = Number(power);
-        if (mantissa >= 10) {
-            mantissa = roundDecimal(mantissa / 10, 2);
-            exponent++;
-        }
-
-        return `${numberFormat(culture, 'C', 2).format(value < 0 ? -mantissa : mantissa)}e${exponent}`;
-    }
-
-    if (magnitude < 1) {
-        const places = 2 - Math.floor(Math.log10(magnitude));
-        const small = roundDecimal(magnitude, places);
-        return numberFormat(culture, 'C', places).format(value < 0 ? -small : small);
-    }
-
-    if (magnitude < 10000) {
-        const plain = roundDecimal(magnitude, 2);
-        return numberFormat(culture, 'C', 2).format(value < 0 ? -plain : plain);
-    }
-
-    let unit = 0;
-    let scaled = magnitude / 1000;
-    while (scaled >= 1000 && unit < SUFFIXES.length - 1) {
-        scaled /= 1000;
-        unit++;
-    }
-
-    let rounded = roundCompact(scaled);
-    if (rounded >= 1000 && unit < SUFFIXES.length - 1) {
-        unit++;
-        rounded = roundCompact(rounded / 1000);
-    }
-
-    const shown = Number(rounded.toPrecision(15));
-    const text = numberFormat(culture, 'C', rounded >= 100 ? 0 : 2).format(value < 0 ? -shown : shown);
-    return text + SUFFIXES[unit];
-}
-
-function numberFormat(culture, kind, digits) {
-    const key = `${culture ?? ''}|${kind}|${digits}`;
-    let format = numberFormats.get(key);
-    if (format === undefined) {
-        format = new Intl.NumberFormat(culture || undefined, kind === 'C'
-            ? { maximumFractionDigits: digits, useGrouping: true }
-            : kind === 'P'
-                ? { style: 'percent', minimumFractionDigits: digits, maximumFractionDigits: digits }
-                : { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: kind === 'N' });
-        numberFormats.set(key, format);
-    }
-
-    return format;
-}
-
-function roundCompact(value) {
-    return value >= 100 ? Math.round(value) : roundDecimal(value, value >= 10 ? 1 : 2);
-}
-
-function roundDecimal(value, digits) {
-    return Number(`${Math.round(Number(`${value}e${digits}`))}e-${digits}`);
+    hideTip(chart);
 }
 
 export function horizontalTooltipLeft(plotLeft, scale, width, tooltipWidth) {
     return Math.max(Math.min((plotLeft * scale) + 8, width - tooltipWidth), 0);
 }
 
-function markerEntry(marker, base, scale) {
-    const y = Number(marker.dataset.y);
-    return { y, value: marker.dataset.v === undefined ? (y / scale) + base : Number(marker.dataset.v), size: marker.dataset.size };
-}
-
-export function barEntry(rect, range, base, scale) {
-    const value = Number(rect.dataset.v);
-    const center = Number(rect.getAttribute('x')) + Number(rect.parentNode.dataset.offset);
-    const low = Number(rect.getAttribute('y'));
-    if (range) {
-        return rect.dataset.low === undefined
-            ? { y: (value - base) * scale, value, low: (low / scale) + base, high: value, center }
-            : { y: Number(rect.dataset.y), value, low: Number(rect.dataset.low), high: value, center };
-    }
-
-    const high = low + Number(rect.getAttribute('height'));
-    return { y: rect.dataset.y === undefined ? (value < 0 ? low : high) : Number(rect.dataset.y), value, center };
+export function barEntry(rect) {
+    const { y } = rect.dataset;
+    return {
+        y: y === undefined ? Number(rect.getAttribute('y')) + Number(rect.getAttribute('height')) : Number(y),
+        center: Number(rect.getAttribute('x')) + Number(rect.parentNode.dataset.offset)
+    };
 }
 
 export function plotMatrix(plot) {
     const list = plot?.transform?.baseVal;
     return list?.numberOfItems > 0 ? list.getItem(0).matrix : null;
-}
-
-export function offsetAt(offset, changes, seconds) {
-    const list = changes ? changes.split(' ') : [];
-    let low = 0;
-    let high = list.length;
-    while (low < high) {
-        const middle = (low + high) >> 1;
-        if (seconds < Number(list[middle].split(',')[0])) {
-            high = middle;
-        } else {
-            low = middle + 1;
-        }
-    }
-
-    return low < list.length ? Number(list[low].split(',')[1]) : Number(offset ?? 0);
-}
-
-export function formatTime(seconds, offset, format) {
-    const date = new Date((seconds + (offset * 60)) * 1000);
-    const pad = (n, width) => String(n).padStart(width, '0');
-    return format.replace(/yyyy|HH|mm|ss|M|d/g, token => {
-        switch (token) {
-            case 'yyyy': return String(date.getUTCFullYear());
-            case 'HH': return pad(date.getUTCHours(), 2);
-            case 'mm': return pad(date.getUTCMinutes(), 2);
-            case 'ss': return pad(date.getUTCSeconds(), 2);
-            case 'M': return String(date.getUTCMonth() + 1);
-            default: return String(date.getUTCDate());
-        }
-    });
 }

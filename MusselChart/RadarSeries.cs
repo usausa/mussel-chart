@@ -82,7 +82,9 @@ public abstract class RadarSeriesBase : ComponentBase, IDisposable
 
     internal abstract bool TryGetItem(int source, out object? item);
 
-    internal abstract int FindItem(object item, int hint);
+    internal abstract bool HasItem(object item, int source);
+
+    internal abstract int FindItem(object item, int after);
 }
 
 public sealed class RadarSeries<TItem> : RadarSeriesBase
@@ -142,7 +144,10 @@ public sealed class RadarSeries<TItem> : RadarSeriesBase
         return true;
     }
 
-    internal override int FindItem(object item, int hint)
+    internal override bool HasItem(object item, int source) =>
+        (item is TItem value) && (source < shown.Count) && EqualityComparer<TItem>.Default.Equals(shown[source], value);
+
+    internal override int FindItem(object item, int after)
     {
         if (item is not TItem value)
         {
@@ -150,12 +155,7 @@ public sealed class RadarSeries<TItem> : RadarSeriesBase
         }
 
         var comparer = EqualityComparer<TItem>.Default;
-        if ((hint >= 0) && (hint < shown.Count) && comparer.Equals(shown[hint], value))
-        {
-            return hint;
-        }
-
-        for (var i = 0; i < shown.Count; i++)
+        for (var i = after + 1; i < shown.Count; i++)
         {
             if (comparer.Equals(shown[i], value))
             {

@@ -23,6 +23,15 @@
                 {
                     <g><text class="mussel-timeline-text" x="@text.X" y="@text.Y" text-anchor="@text.Anchor" dominant-baseline="central" fill="@text.Color">@text.Text</text></g>
                 }
+                @if (frames.Count > 0)
+                {
+                    <g class="mussel-timeline-selection">
+                        @foreach (var frame in frames)
+                        {
+                            <rect @key="frame.Id" class="mussel-mark-frame" x="@frame.X" y="@frame.Y" width="@frame.Width" height="@frame.Height" />
+                        }
+                    </g>
+                }
             </g>
         </g>
         @foreach (var label in rowLabels)

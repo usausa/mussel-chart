@@ -2,6 +2,7 @@ namespace MusselChart.Internal;
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 
 internal readonly record struct SeriesPoint(long Sequence, long Ticks, double X, double Value, double Top, double Bottom)
@@ -9,17 +10,9 @@ internal readonly record struct SeriesPoint(long Sequence, long Ticks, double X,
     public SeriesState? Owner { get; init; }
 }
 
-internal readonly record struct SeriesBar(long Key, string XText, string ValueText, string? BottomText, string? HeightText, double Bottom, double Top, double Value, long StackSlot, double X)
-{
-    public string? AnchorText { get; init; }
+internal readonly record struct SeriesBar(long Key, string XText, string? BottomText, string? HeightText, double Bottom, double Top, double Value, long StackSlot, double X);
 
-    public string? LowValueText { get; init; }
-}
-
-internal readonly record struct SeriesMarker(long Key, string XText, string YText, string? SizeText, double X, double Y, double Size)
-{
-    public string? ValueText { get; init; }
-}
+internal readonly record struct SeriesMarker(long Key, string XText, string YText, double X, double Y, double Size);
 
 internal readonly record struct PointMark(long Key, string XText, double Y)
 {
@@ -45,7 +38,7 @@ internal readonly record struct StatisticsKey(int Version, double Start, double 
 
 internal readonly record struct SeriesStatistics(int Count, double Last, double Sum, double Minimum, double Maximum, double High, int HighIndex, double Low, int LowIndex, double LowBottom, int LowBottomIndex);
 
-internal readonly record struct ChunkPoint(long Sequence, string XText, double X, double Top, double Bottom, double Value)
+internal readonly record struct ChunkPoint(long Sequence, string XText, double X, double Top, double Bottom)
 {
     public SeriesState? Owner { get; init; }
 
@@ -66,8 +59,6 @@ internal sealed class SeriesChunk
 
     private readonly bool stacked;
 
-    private readonly bool keepsValues;
-
     private readonly bool timeX;
 
     private ChunkPoint? before;
@@ -76,14 +67,13 @@ internal sealed class SeriesChunk
 
     private bool continued;
 
-    public SeriesChunk(long key, int capacity, ChartLineInterpolation interpolation, bool area, bool stacked, bool keepsValues, bool timeX)
+    public SeriesChunk(long key, int capacity, ChartLineInterpolation interpolation, bool area, bool stacked, bool timeX)
     {
         Key = key;
         points = new List<ChunkPoint>(capacity);
         this.interpolation = interpolation;
         this.area = area;
         this.stacked = stacked;
-        this.keepsValues = keepsValues;
         this.timeX = timeX;
     }
 
@@ -94,6 +84,8 @@ internal sealed class SeriesChunk
     public ChunkPoint First => points[0];
 
     public ChunkPoint Last => points[^1];
+
+    public ReadOnlySpan<ChunkPoint> Points => CollectionsMarshal.AsSpan(points);
 
     public long LastSequence => points[^1].Sequence;
 
@@ -110,12 +102,6 @@ internal sealed class SeriesChunk
     public string AreaPath
     {
         get => field ??= area ? CreateAreaPath() : string.Empty;
-        private set;
-    }
-
-    public string? Values
-    {
-        get => field ??= keepsValues ? CreateValues() : null;
         private set;
     }
 
@@ -210,6 +196,27 @@ internal sealed class SeriesChunk
         Invalidate();
     }
 
+    public void RewritePositions(Func<long, double, (double X, string Text)> rewrite)
+    {
+        foreach (ref var point in CollectionsMarshal.AsSpan(points))
+        {
+            var (x, text) = rewrite(point.Sequence, point.X);
+            point = point with { X = x, XText = text };
+        }
+
+        if (before is { } previous)
+        {
+            before = previous with { X = rewrite(previous.Sequence, previous.X).X };
+        }
+
+        if (after is { } next)
+        {
+            after = next with { X = rewrite(next.Sequence, next.X).X };
+        }
+
+        Invalidate();
+    }
+
     public void RefreshOwnerTangent(Index index, double tangent)
     {
         var point = points[index];
@@ -235,7 +242,6 @@ internal sealed class SeriesChunk
     {
         LinePath = null;
         AreaPath = null;
-        Values = null;
         MarkerPath = null;
     }
 
@@ -350,30 +356,6 @@ internal sealed class SeriesChunk
         for (var i = continued ? 1 : 0; i < points.Count; i++)
         {
             AppendMarker(builder, points[i].XText, points[i].Top);
-        }
-
-        return ChartStringBuilder.ToStringAndReturn(builder);
-    }
-
-    private string CreateValues()
-    {
-        var builder = ChartStringBuilder.Rent();
-        for (var i = 0; i < points.Count; i++)
-        {
-            if (i > 0)
-            {
-                builder.Append(' ');
-                if (interpolation == ChartLineInterpolation.StepAfter)
-                {
-                    builder.Append(CultureInfo.InvariantCulture, $"{points[i - 1].Value}").Append(' ');
-                }
-                else if (interpolation == ChartLineInterpolation.StepBefore)
-                {
-                    builder.Append(CultureInfo.InvariantCulture, $"{points[i].Value}").Append(' ');
-                }
-            }
-
-            builder.Append(CultureInfo.InvariantCulture, $"{points[i].Value}");
         }
 
         return ChartStringBuilder.ToStringAndReturn(builder);
@@ -812,6 +794,44 @@ internal sealed class SeriesState
         provisionalSequence = -1;
     }
 
+    public void ForgetLevels()
+    {
+        levels.Clear();
+        drawnVersion = -1;
+    }
+
+    public void RewritePositions(Func<long, double, (double X, string Text)> rewrite, Func<double, string> format)
+    {
+        foreach (ref var bar in CollectionsMarshal.AsSpan(Bars))
+        {
+            bar = bar with { XText = format(bar.X) };
+        }
+
+        foreach (ref var marker in CollectionsMarshal.AsSpan(Markers))
+        {
+            marker = marker with { XText = format(marker.X) };
+        }
+
+        var marks = CollectionsMarshal.AsSpan(PointMarks);
+        var next = 0;
+        foreach (var chunk in Chunks)
+        {
+            chunk.RewritePositions(rewrite);
+            foreach (ref readonly var point in chunk.Points)
+            {
+                while ((next < marks.Length) && (marks[next].Key < point.Sequence))
+                {
+                    next++;
+                }
+
+                if ((next < marks.Length) && (marks[next].Key == point.Sequence))
+                {
+                    marks[next] = marks[next] with { XText = point.XText, Style = null };
+                }
+            }
+        }
+    }
+
     public void MarkDrawn() => drawnVersion = PointsVersion;
 
     public void Clear()
@@ -1140,7 +1160,7 @@ internal sealed class SeriesState
     }
 }
 
-internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, string Format, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ValueScale, double RangeLow, double RangeHigh, string? Axis, string MarkerTransform, bool Log)
+internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, double StackGap, Dictionary<long, StackTop>? StackTops, List<MarkerView>? Markers, double ValueBase, double ValueScale, double RangeLow, double RangeHigh, string? Axis, string MarkerTransform, bool Log)
 {
     public string Class { get; init; } = "mussel-series";
 
@@ -1149,6 +1169,8 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
     public long PickedKey { get; init; } = -1;
 
     public double PickedX { get; init; } = Double.NaN;
+
+    public SelectionPicks? Picks { get; init; }
 
     public string BarsClass => Picking ? "mussel-bars mussel-picking" : "mussel-bars";
 
@@ -1161,43 +1183,33 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
         _ => null
     };
 
-    public (string? Y, string? Height, string? Anchor, string? Low) GetBarExtent(in SeriesBar bar)
+    public (string? Y, string? Height, string? End) GetBarExtent(in SeriesBar bar)
     {
+        var upward = (Kind == ChartSeriesKind.RangeBar) || (bar.Value >= 0);
         var clipped = IsClipped(bar);
         if ((bar.BottomText is not null) && !clipped)
         {
-            return (bar.BottomText, bar.HeightText, bar.AnchorText, bar.LowValueText);
+            return (bar.BottomText, bar.HeightText, upward ? null : bar.BottomText);
         }
 
         if (!TryGetStackedRange(bar, out var bottom, out var top))
         {
-            return (null, null, null, null);
+            return (null, null, null);
         }
 
-        var end = bar.Value >= 0 ? top : bottom;
+        var end = upward ? top : bottom;
         if (clipped)
         {
             (bottom, top) = Clamp(bottom, top);
         }
 
-        var y = ChartFormat.Position((bottom - ValueBase) * ValueScale);
-        var height = ChartFormat.Position((top - bottom) * ValueScale);
-        if (!clipped)
-        {
-            return (y, height, bar.AnchorText, bar.LowValueText);
-        }
-
-        if (Kind == ChartSeriesKind.RangeBar)
-        {
-            return bar.LowValueText is null
-                ? (y, height, ChartFormat.Position((bar.Value - ValueBase) * ValueScale), bar.Bottom.ToString(CultureInfo.InvariantCulture))
-                : (y, height, bar.AnchorText, bar.LowValueText);
-        }
-
-        return (y, height, end.Equals(bar.Value >= 0 ? top : bottom) ? null : ChartFormat.Position((end - ValueBase) * ValueScale), null);
+        return (
+            ChartFormat.Position((bottom - ValueBase) * ValueScale),
+            ChartFormat.Position((top - bottom) * ValueScale),
+            end.Equals(top) ? null : ChartFormat.Position((end - ValueBase) * ValueScale));
     }
 
-    public bool IsPicked(in SeriesBar bar) => (bar.Key == PickedKey) || bar.X.Equals(PickedX);
+    public bool IsPicked(in SeriesBar bar) => (bar.Key == PickedKey) || bar.X.Equals(PickedX) || ((Picks is not null) && Picks.Contains(State, bar.Key, bar.X));
 
     public bool TryGetBarRange(in SeriesBar bar, out double bottom, out double top)
     {
@@ -1255,7 +1267,7 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, strin
     private double Coordinate(double value) => Log ? LogScale.Coordinate(value) : value;
 }
 
-internal readonly record struct MarkerView(long Key, string XText, string YText, string? ValueText, string? SizeText, string Cx, string Cy, string R, string? Path, string? OutsideText)
+internal readonly record struct MarkerView(long Key, double X, double Size, string XText, string YText, string Cx, string Cy, string R, string? Path, string? OutsideText)
 {
     public string? Class { get; init; }
 }
@@ -1267,7 +1279,28 @@ internal readonly record struct DataLabelView(DataLabelKey Key, string X, string
     public string Class { get; init; } = "mussel-data-label";
 }
 
-internal readonly record struct SelectionMarkKey(SeriesState State, object? Item);
+internal readonly record struct SelectionPick(int Id, SeriesState? State, long Sequence, double X);
+
+internal sealed class SelectionPicks
+{
+    private readonly HashSet<(SeriesState State, long Sequence)> points = [];
+
+    private readonly HashSet<double> positions = [];
+
+    public void Clear()
+    {
+        points.Clear();
+        positions.Clear();
+    }
+
+    public void Add(SeriesState state, long sequence) => points.Add((state, sequence));
+
+    public bool Add(double x) => positions.Add(x);
+
+    public bool Contains(SeriesState state, long sequence, double x) => points.Contains((state, sequence)) || positions.Contains(x);
+}
+
+internal readonly record struct SelectionMarkKey(SeriesState State, int Id);
 
 internal readonly record struct SelectionMarkView(SelectionMarkKey Key, string X, string Y, string R, string? Path, string Color);
 

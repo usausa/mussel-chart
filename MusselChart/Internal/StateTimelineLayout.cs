@@ -1,6 +1,7 @@
 namespace MusselChart.Internal;
 
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 
 internal readonly record struct StateTimelineEntry(int DataIndex, string? Row, long Start, long? End, string? Text, double Number)
@@ -8,7 +9,7 @@ internal readonly record struct StateTimelineEntry(int DataIndex, string? Row, l
     public bool HasState => (Text is not null) || Double.IsFinite(Number);
 }
 
-internal readonly record struct StateTimelineSegment(int Row, long Start, long? End, int State);
+internal readonly record struct StateTimelineSegment(int Row, long Start, long? End, int State, int DataIndex);
 
 internal readonly record struct StateTimelineState(string Text, string Color, bool Discrete);
 
@@ -19,6 +20,8 @@ internal sealed record StateTimelineLayoutOptions
     public IReadOnlyList<ChartThreshold>? Thresholds { get; init; }
 
     public bool MergeValues { get; init; } = true;
+
+    public bool Selectable { get; init; }
 
     public string? ValueFormat { get; init; }
 
@@ -44,6 +47,8 @@ internal sealed class StateTimelineLayout
     private readonly List<double> rowMaximums = [];
 
     private readonly List<StateTimelineSegment> segments = [];
+
+    private readonly List<int> segmentIndexes = [];
 
     private readonly List<StateTimelineState> states = [];
 
@@ -172,6 +177,8 @@ internal sealed class StateTimelineLayout
         BuildLegend();
     }
 
+    public int FindSegment(int dataIndex) => dataIndex < segmentIndexes.Count ? segmentIndexes[dataIndex] : -1;
+
     private static void AppendPart(StringBuilder builder, double value, string unit)
     {
         if (value > 0)
@@ -296,6 +303,12 @@ internal sealed class StateTimelineLayout
         states.Clear();
         stateIndexes.Clear();
         var count = sorted.Count;
+        if (options.Selectable)
+        {
+            CollectionsMarshal.SetCount(segmentIndexes, count);
+            CollectionsMarshal.AsSpan(segmentIndexes).Fill(-1);
+        }
+
         var i = 0;
         for (var row = 0; row < rowNames.Count; row++)
         {
@@ -316,11 +329,17 @@ internal sealed class StateTimelineLayout
                 if (options.MergeValues && (segments.Count > first) && (key == lastKey) && (segments[^1].End == entry.Start))
                 {
                     segments[^1] = segments[^1] with { End = end };
-                    continue;
+                }
+                else
+                {
+                    segments.Add(new StateTimelineSegment(row, entry.Start, end, state, entry.DataIndex));
+                    lastKey = key;
                 }
 
-                segments.Add(new StateTimelineSegment(row, entry.Start, end, state));
-                lastKey = key;
+                if (options.Selectable)
+                {
+                    segmentIndexes[entry.DataIndex] = segments.Count - 1;
+                }
             }
         }
     }

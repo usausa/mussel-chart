@@ -17,9 +17,14 @@
         {
             <g><text class="mussel-view-label" x="@label.X" y="@label.Y" text-anchor="@label.Anchor" dominant-baseline="central">@label.Text</text></g>
         }
-        @if (selectedCell is { } selected)
+        @if (frames.Count > 0)
         {
-            <g class="mussel-heat-selection"><rect class="mussel-mark-frame" x="@selected.X" y="@selected.Y" width="@selected.Width" height="@selected.Height" /></g>
+            <g class="mussel-heat-selection">
+                @foreach (var frame in frames)
+                {
+                    <rect @key="frame.Id" class="mussel-mark-frame" x="@frame.X" y="@frame.Y" width="@frame.Width" height="@frame.Height" />
+                }
+            </g>
         }
         <g class="mussel-heat-scale">
             @foreach (var step in scaleSteps)

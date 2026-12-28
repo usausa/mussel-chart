@@ -3,10 +3,10 @@
     Prepare();
 }
 
-<div @ref="root" @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass(rootClass, AdditionalAttributes)">
+<div @ref="root" @onpointerdown="@(Selectable ? pressed : default)" @onclick="@(Selectable ? cleared : default)" @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass(rootClass, AdditionalAttributes)">
     @foreach (var row in rows)
     {
-        <div class="mussel-gauge-row" style="@columnStyle">
+        <div class="@row.Class" style="@columnStyle" @onpointerdown="@(Selectable ? pressed : default)" @onclick="row.Tapped">
             @if (LabelPosition != ChartBarGaugeLabelPosition.None)
             {
                 <div class="mussel-gauge-label">@row.Label</div>

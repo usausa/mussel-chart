@@ -586,12 +586,12 @@ public sealed partial class MusselChartView
         var log = IsLogOf(state);
         var text = FormatX(point.X);
         var (top, bottom) = Place(state, point.Top, point.Bottom, log);
-        var entry = new ChunkPoint(point.Sequence, text, PlaceX(point.X), top, bottom, point.Value)
+        var entry = new ChunkPoint(point.Sequence, text, PlaceX(point.X), top, bottom)
         {
             Owner = point.Owner,
             Thinned = true
         };
-        AddChunkPoint(state, entry, state.Series.StackKey is not null, log);
+        AddChunkPoint(state, entry, state.Series.StackKey is not null);
         if (!log || (point.Top > 0))
         {
             state.PointMarks.Add(new PointMark(point.Sequence, text, top));

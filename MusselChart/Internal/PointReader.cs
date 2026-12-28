@@ -124,7 +124,7 @@ internal sealed class PointReader<TItem>
         watcher.Clear();
     }
 
-    public bool TryGet(IReadOnlyList<TItem>? items, long sequence, int itemGeneration, out object? item)
+    public bool TryGet(IEnumerable<TItem>? items, long sequence, int itemGeneration, out object? item)
     {
         if (items is ChartRingBuffer<TItem> ring)
         {
@@ -144,7 +144,24 @@ internal sealed class PointReader<TItem>
         return true;
     }
 
-    public long Find(IReadOnlyList<TItem>? items, object item, long hint, out int itemGeneration)
+    public bool Contains(IEnumerable<TItem>? items, object item, long sequence, out int itemGeneration)
+    {
+        itemGeneration = generation;
+        if (item is not TItem value)
+        {
+            return false;
+        }
+
+        if (items is ChartRingBuffer<TItem> ring)
+        {
+            return ring.Contains(value, sequence, out itemGeneration);
+        }
+
+        var index = sequence - first;
+        return !buffered && (index >= 0) && (index < Items.Count) && EqualityComparer<TItem>.Default.Equals(Items[(int)index], value);
+    }
+
+    public long Find(IEnumerable<TItem>? items, object item, long after, out int itemGeneration)
     {
         itemGeneration = generation;
         if (item is not TItem value)
@@ -154,22 +171,16 @@ internal sealed class PointReader<TItem>
 
         if (items is ChartRingBuffer<TItem> ring)
         {
-            return ring.Find(value, hint, out itemGeneration);
+            return ring.Find(value, after, out itemGeneration);
         }
 
-        if (buffered)
+        var start = Math.Max(0, after + 1 - first);
+        if (buffered || (start >= Items.Count))
         {
             return -1;
         }
 
-        var comparer = EqualityComparer<TItem>.Default;
-        var index = hint - first;
-        if ((index >= 0) && (index < Items.Count) && comparer.Equals(Items[(int)index], value))
-        {
-            return hint;
-        }
-
-        var found = Items.IndexOf(value);
+        var found = Items.IndexOf(value, (int)start);
         return found >= 0 ? first + found : -1;
     }
 

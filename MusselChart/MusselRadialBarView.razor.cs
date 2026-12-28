@@ -25,7 +25,7 @@ public sealed partial class MusselRadialBarView
 
     private readonly RadialBarLayout layout = new();
 
-    private readonly ChartItemSelection<ChartEntry> selection = new();
+    private readonly ItemSelectionTracker<ChartEntry> selection = new();
 
     private readonly List<ChartLegendItem> legendItems = [];
 
@@ -140,10 +140,19 @@ public sealed partial class MusselRadialBarView
     public ChartSelectionMode SelectionMode { get; set; }
 
     [Parameter]
+    public bool MultiSelectEnabled { get; set; }
+
+    [Parameter]
     public ChartEntry? SelectedItem { get; set; }
 
     [Parameter]
     public EventCallback<ChartEntry?> SelectedItemChanged { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<ChartEntry> SelectedItems { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<IReadOnlyList<ChartEntry>> SelectedItemsChanged { get; set; }
 
     internal override bool Selectable => SelectionMode != ChartSelectionMode.None;
 
@@ -153,29 +162,33 @@ public sealed partial class MusselRadialBarView
 
     private string? CapText => CapStyle == ChartCapStyle.Round ? "round" : null;
 
-    protected override void OnParametersSet() => selection.Apply(Selectable, SelectedItem);
+    protected override void OnParametersSet() => selection.Apply(Selectable, MultiSelectEnabled, SelectedItem, SelectedItems);
 
-    protected override Task OnAfterRenderAsync(bool firstRender) => selection.NotifyAsync(SelectedItemChanged);
+    protected override Task OnAfterRenderAsync(bool firstRender) => NotifySelectionAsync();
 
-    internal override async Task OnTapAsync(double x, double y)
+    private protected override bool? OnTap(double x, double y)
     {
         if (!Selectable)
         {
-            return;
+            return null;
         }
 
         var slot = layout.FindRing(x, y);
-        var changed = (slot >= 0) && (slot < copied.Count) ? selection.Toggle(slot, copied[slot]) : selection.Clear();
-        selection.FollowAnswer(IsBound(SelectedItemChanged, nameof(SelectedItem)));
-        if (changed)
+        var hit = (slot >= 0) && (slot < copied.Count);
+        var added = hit && selection.Toggle(slot, copied[slot]);
+        if (hit || selection.Clear())
         {
             StateHasChanged();
         }
 
-        await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
+        return added;
     }
 
     private protected override void Refresh() => gate.Invalidate();
+
+    private protected override Task NotifySelectionAsync() => selection.Publish()
+        ? selection.NotifyAsync(SelectedItemsChanged, IsBound(SelectedItemsChanged, nameof(SelectedItems)), SelectedItemChanged, IsBound(SelectedItemChanged, nameof(SelectedItem)))
+        : Task.CompletedTask;
 
     private void Prepare()
     {
@@ -207,12 +220,12 @@ public sealed partial class MusselRadialBarView
             CenterLabel = CenterLabel,
             ValueFormat = ValueFormat,
             ValueFormatter = ValueFormatter,
-            Selected = selection.Index,
+            Selected = selection.Indexes,
             Culture = culture
         }, items);
 
         var hover = TrackballMode == ChartTrackballMode.Hover;
-        ringClass = hover && (selection.Index < 0) ? "mussel-rings mussel-rings-hover" : "mussel-rings";
+        ringClass = hover && (selection.Indexes.Count == 0) ? "mussel-rings mussel-rings-hover" : "mussel-rings";
         var tips = hover && TooltipVisible;
         thicknessText = ChartGeometry.Text(layout.Thickness);
         markerWidthText = ChartGeometry.Text(layout.MarkerWidth);
@@ -306,7 +319,7 @@ public sealed partial class MusselRadialBarView
             tip = ChartTip.Create(null, tipRows);
         }
 
-        return new RingView(row.Slot, tip, arcs, caps, sweep, wrap, (selection.Index >= 0) && (row.Slot != selection.Index));
+        return new RingView(row.Slot, tip, arcs, caps, sweep, wrap, (selection.Indexes.Count > 0) && !selection.Contains(row.Slot));
     }
 
     private List<ChartEntry> ReadItems()
@@ -335,8 +348,7 @@ public sealed partial class MusselRadialBarView
         if (Selectable && Int32.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var slot) && (slot < copied.Count))
         {
             selection.Toggle(slot, copied[slot]);
-            selection.FollowAnswer(IsBound(SelectedItemChanged, nameof(SelectedItem)));
-            await selection.NotifyAsync(SelectedItemChanged).ConfigureAwait(true);
+            await NotifySelectionAsync().ConfigureAwait(true);
         }
     }
 

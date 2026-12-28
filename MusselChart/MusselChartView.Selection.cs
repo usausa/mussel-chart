@@ -1,7 +1,5 @@
 namespace MusselChart;
 
-using System.Diagnostics.CodeAnalysis;
-
 using Microsoft.AspNetCore.Components;
 
 using MusselChart.Internal;
@@ -12,44 +10,24 @@ public sealed partial class MusselChartView
 
     private const double PlotTolerance = 1;
 
+    private readonly SelectionTracker selection;
+
+    private readonly List<SelectionPick> picked = [];
+
+    private readonly SelectionPicks picks = new();
+
     private readonly List<SelectionMarkView> selectionMarks = [];
 
-    private object? givenSelectedItem;
-
-    private ChartSeries? givenSelectedSeries;
-
-    private ChartSelectionMode givenSelectionMode;
-
-    private object? selectedItem;
-
-    private ChartSeries? selectedSeries;
-
-    private SeriesState? selectedState;
-
-    private long selectedSequence = -1;
-
-    private int selectedGeneration;
-
-    private bool selectionFound;
-
-    private bool selectionRequested;
-
-    private bool seriesNotice;
-
-    private bool itemNotice;
-
-    private bool tapped;
-
-    private bool picking;
-
-    private SeriesState? pickedState;
-
-    private long pickedSequence = -1;
-
-    private double pickedX = Double.NaN;
+    public MusselChartView()
+    {
+        selection = new SelectionTracker(this);
+    }
 
     [Parameter]
     public ChartSelectionMode SelectionMode { get; set; }
+
+    [Parameter]
+    public bool MultiSelectEnabled { get; set; }
 
     [Parameter]
     public object? SelectedItem { get; set; }
@@ -58,323 +36,192 @@ public sealed partial class MusselChartView
     public EventCallback<object?> SelectedItemChanged { get; set; }
 
     [Parameter]
-    public ChartSeries? SelectedSeries { get; set; }
+    public IReadOnlyList<ChartSelection> SelectedItems { get; set; } = [];
 
     [Parameter]
-    public EventCallback<ChartSeries?> SelectedSeriesChanged { get; set; }
+    public EventCallback<IReadOnlyList<ChartSelection>> SelectedItemsChanged { get; set; }
 
     internal override bool Selectable => SelectionMode != ChartSelectionMode.None;
 
-    internal override async Task OnTapAsync(double x, double y)
+    private protected override bool? OnTap(double x, double y)
     {
+        if (SelectionMode == ChartSelectionMode.None)
+        {
+            return null;
+        }
+
+        var (state, sequence) = SelectionMode == ChartSelectionMode.Category ? HitColumn(x, y) : HitItem(x, y);
+        var removed = (state is not null) && RemoveSelection(state, sequence);
+        var added = !removed && (state is not null) && AddSelection(state, sequence);
+        if (removed || added || selection.Clear())
+        {
+            StateHasChanged();
+        }
+
+        return added;
+    }
+
+    private protected override Task NotifySelectionAsync() => selection.Publish()
+        ? selection.NotifyAsync(SelectedItemsChanged, IsBound(SelectedItemsChanged, nameof(SelectedItems)), SelectedItemChanged, IsBound(SelectedItemChanged, nameof(SelectedItem)))
+        : Task.CompletedTask;
+
+    private void ResolveSelection()
+    {
+        if (SelectionMode != ChartSelectionMode.None)
+        {
+            selection.Resolve(SelectionMode == ChartSelectionMode.Category);
+        }
+    }
+
+    private bool AddSelection(SeriesState state, long sequence)
+    {
+        if (!state.Series.TryGetItem(sequence, state.Generation, out var item) || (item is null))
+        {
+            return false;
+        }
+
+        selection.Add(SelectionMode == ChartSelectionMode.Item ? state.Series : null, item, state.Series, sequence);
+        return true;
+    }
+
+    private bool RemoveSelection(SeriesState state, long sequence)
+    {
+        var removed = false;
+        for (var i = selection.Count - 1; i >= 0; i--)
+        {
+            if (selection[i].Found && IsSelected(selection[i].Owner!, selection[i].Sequence, state, sequence))
+            {
+                selection.RemoveAt(i);
+                removed = true;
+            }
+        }
+
+        return removed;
+    }
+
+    private bool IsSelected(ChartSeries owner, long selected, SeriesState state, long sequence)
+    {
+        if (SelectionMode == ChartSelectionMode.Item)
+        {
+            return ReferenceEquals(owner, state.Series) && (selected == sequence);
+        }
+
+        return TryGetPoint(state, sequence, out var point) && states.TryGetValue(owner, out var current) && TryGetPoint(current, selected, out var other) && point.X.Equals(other.X);
+    }
+
+    private void PrepareSelection()
+    {
+        picked.Clear();
+        picks.Clear();
         if (SelectionMode == ChartSelectionMode.None)
         {
             return;
         }
 
-        var previousState = selectedState;
-        var previousSequence = selectedSequence;
-        var (state, sequence) = SelectionMode == ChartSelectionMode.Category ? HitColumn(x, y) : HitItem(x, y);
-        if ((state is not null) && !IsSelected(state, sequence) && state.Series.TryGetItem(sequence, state.Generation, out var item) && (item is not null))
+        var several = selection.Count > 1;
+        for (var i = 0; i < selection.Count; i++)
         {
-            Select(state, sequence, item);
-        }
-        else
-        {
-            ClearSelection();
-        }
-
-        tapped = true;
-        if (!ReferenceEquals(previousState, selectedState) || (previousSequence != selectedSequence) || seriesNotice || itemNotice)
-        {
-            StateHasChanged();
-        }
-
-        await NotifySelectionAsync().ConfigureAwait(true);
-    }
-
-    private void ApplySelectionParameters()
-    {
-        if (SelectionMode != givenSelectionMode)
-        {
-            givenSelectionMode = SelectionMode;
-            if (SelectionMode == ChartSelectionMode.None)
-            {
-                ClearSelection();
-            }
-
-            selectionRequested = true;
-        }
-
-        if (!Equals(SelectedItem, givenSelectedItem))
-        {
-            givenSelectedItem = SelectedItem;
-            if (!Equals(SelectedItem, selectedItem))
-            {
-                selectedItem = SelectedItem;
-                itemNotice = false;
-                selectionFound = false;
-                selectionRequested = true;
-            }
-        }
-
-        if (!ReferenceEquals(SelectedSeries, givenSelectedSeries))
-        {
-            givenSelectedSeries = SelectedSeries;
-            if (!ReferenceEquals(SelectedSeries, selectedSeries))
-            {
-                selectedSeries = SelectedSeries;
-                seriesNotice = false;
-                selectionRequested = true;
-            }
-        }
-    }
-
-    private async Task NotifySelectionAsync()
-    {
-        var series = seriesNotice;
-        var item = itemNotice;
-        var byTap = tapped;
-        var seriesValue = selectedSeries;
-        var itemValue = selectedItem;
-        seriesNotice = false;
-        itemNotice = false;
-        tapped = false;
-        if (series)
-        {
-            if (byTap && IsBound(SelectedSeriesChanged, nameof(SelectedSeries)))
-            {
-                givenSelectedSeries = seriesValue;
-            }
-
-            await SelectedSeriesChanged.InvokeAsync(seriesValue).ConfigureAwait(true);
-        }
-
-        if (item)
-        {
-            if (byTap && IsBound(SelectedItemChanged, nameof(SelectedItem)))
-            {
-                givenSelectedItem = itemValue;
-            }
-
-            await SelectedItemChanged.InvokeAsync(itemValue).ConfigureAwait(true);
-        }
-    }
-
-    private void ResolveSelection()
-    {
-        if ((SelectionMode == ChartSelectionMode.None) || (selectedItem is not { } item))
-        {
-            selectedState = null;
-            selectedSequence = -1;
-            selectionFound = false;
-            selectionRequested = false;
-            return;
-        }
-
-        if (!selectionRequested && selectionFound && IsSelectionCurrent())
-        {
-            return;
-        }
-
-        selectionRequested = false;
-        if (FindSelection(item, out var state, out var sequence))
-        {
-            Select(state, sequence, item);
-        }
-        else if (selectionFound)
-        {
-            ClearSelection();
-        }
-        else
-        {
-            selectedState = null;
-            selectedSequence = -1;
-        }
-    }
-
-    private bool IsSelectionCurrent()
-    {
-        var state = selectedState;
-        return (state is { Series.Source: IChartBuffer })
-            && states.TryGetValue(state.Series, out var current)
-            && ReferenceEquals(current, state)
-            && (state.Generation == selectedGeneration)
-            && (IndexOfSequence(state.Points, selectedSequence) >= 0);
-    }
-
-    private bool FindSelection(object item, [NotNullWhen(true)] out SeriesState? found, out long sequence)
-    {
-        if ((SelectionMode == ChartSelectionMode.Item) && (selectedSeries is { } preferred) && states.TryGetValue(preferred, out var preferredState))
-        {
-            sequence = FindItem(preferredState, item);
-            if (sequence >= 0)
-            {
-                found = preferredState;
-                return true;
-            }
-        }
-
-        SeriesState? hidden = null;
-        var hiddenSequence = -1L;
-        foreach (var series in seriesList)
-        {
-            if (!states.TryGetValue(series, out var state))
+            var entry = selection[i];
+            if (!entry.Found || !states.TryGetValue(entry.Owner!, out var state) || !TryGetPoint(state, entry.Sequence, out var point))
             {
                 continue;
             }
 
-            var candidate = FindItem(state, item);
-            if (candidate < 0)
+            if (SelectionMode == ChartSelectionMode.Category)
             {
-                continue;
+                if (Double.IsFinite(point.X) && (!several || picks.Add(point.X)))
+                {
+                    picked.Add(new SelectionPick(entry.Id, null, -1, point.X));
+                }
             }
-
-            if (state.Visible)
+            else if (state.Visible)
             {
-                found = state;
-                sequence = candidate;
-                return true;
-            }
+                if (several)
+                {
+                    picks.Add(state, entry.Sequence);
+                }
 
-            if (hidden is null)
-            {
-                hidden = state;
-                hiddenSequence = candidate;
+                picked.Add(new SelectionPick(entry.Id, state, entry.Sequence, Double.NaN));
             }
         }
-
-        found = hidden;
-        sequence = hiddenSequence;
-        return hidden is not null;
     }
 
-    private long FindItem(SeriesState state, object item)
+    private string SeriesClassOf(SeriesState state, ChartSeriesKind kind)
     {
-        var sequence = state.Series.FindItem(item, ReferenceEquals(state, selectedState) ? selectedSequence : -1, out var generation);
-        return (sequence >= 0) && (generation == state.Generation) && (IndexOfSequence(state.Points, sequence) >= 0) ? sequence : -1;
+        if ((picked.Count == 0) || (picked[0].State is null) || (kind is not (ChartSeriesKind.Line or ChartSeriesKind.Area)))
+        {
+            return "mussel-series";
+        }
+
+        foreach (var pick in picked)
+        {
+            if (ReferenceEquals(pick.State, state))
+            {
+                return "mussel-series";
+            }
+        }
+
+        return "mussel-series mussel-dimmed";
     }
 
-    private void Select(SeriesState state, long sequence, object item)
+    private bool IsPicked(SeriesState state, long key, double x) => picked.Count switch
     {
-        var series = SelectionMode == ChartSelectionMode.Item ? state.Series : null;
-        if (!ReferenceEquals(series, selectedSeries))
-        {
-            selectedSeries = series;
-            seriesNotice = true;
-        }
-
-        if (!Equals(item, selectedItem))
-        {
-            selectedItem = item;
-            itemNotice = true;
-        }
-
-        selectedState = state;
-        selectedSequence = sequence;
-        selectedGeneration = state.Generation;
-        selectionFound = true;
-    }
-
-    private void ClearSelection()
-    {
-        itemNotice |= selectedItem is not null;
-        seriesNotice |= selectedSeries is not null;
-        selectedItem = null;
-        selectedSeries = null;
-        selectedState = null;
-        selectedSequence = -1;
-        selectionFound = false;
-        selectionRequested = false;
-    }
-
-    private bool IsSelected(SeriesState state, long sequence)
-    {
-        if (!selectionFound || (selectedState is not { } current))
-        {
-            return false;
-        }
-
-        if (SelectionMode == ChartSelectionMode.Item)
-        {
-            return ReferenceEquals(state, current) && (sequence == selectedSequence);
-        }
-
-        return TryGetPoint(state, sequence, out var point) && TryGetPoint(current, selectedSequence, out var selected) && point.X.Equals(selected.X);
-    }
-
-    private void PrepareSelection()
-    {
-        picking = false;
-        pickedState = null;
-        pickedSequence = -1;
-        pickedX = Double.NaN;
-        if ((SelectionMode == ChartSelectionMode.None) || (selectedState is not { } state) || !TryGetPoint(state, selectedSequence, out var point))
-        {
-            return;
-        }
-
-        if (SelectionMode == ChartSelectionMode.Category)
-        {
-            picking = Double.IsFinite(point.X);
-            pickedX = point.X;
-            return;
-        }
-
-        if (state.Visible)
-        {
-            picking = true;
-            pickedState = state;
-            pickedSequence = selectedSequence;
-        }
-    }
-
-    private string SeriesClassOf(SeriesState state, ChartSeriesKind kind) =>
-        picking && (pickedState is not null) && !ReferenceEquals(state, pickedState) && (kind is ChartSeriesKind.Line or ChartSeriesKind.Area) ? "mussel-series mussel-dimmed" : "mussel-series";
-
-    private bool IsPicked(SeriesState state, long key, double x) =>
-        (ReferenceEquals(state, pickedState) && (key == pickedSequence)) || x.Equals(pickedX);
+        0 => false,
+        1 => (ReferenceEquals(state, picked[0].State) && (key == picked[0].Sequence)) || x.Equals(picked[0].X),
+        _ => picks.Contains(state, key, x)
+    };
 
     private void ArrangeSelectionMarks(in PositionRange position)
     {
         selectionMarks.Clear();
-        if (!picking)
+        if (picked.Count == 0)
         {
             return;
         }
 
         foreach (var view in seriesViews)
         {
-            var state = view.State;
-            if ((view.Kind is not (ChartSeriesKind.Line or ChartSeriesKind.Area)) || ((pickedState is not null) && !ReferenceEquals(state, pickedState)))
+            if (view.Kind is not (ChartSeriesKind.Line or ChartSeriesKind.Area))
             {
                 continue;
             }
 
-            var index = pickedState is null ? IndexOfPosition(state.Points, pickedX) : IndexOfSequence(state.Points, pickedSequence);
-            if (index < 0)
+            foreach (var pick in picked)
             {
-                continue;
+                if ((pick.State is null) || ReferenceEquals(pick.State, view.State))
+                {
+                    AddSelectionMark(view, pick, position);
+                }
             }
-
-            var point = state.Points[index];
-            var options = state.Series.Options;
-            if (!Double.IsFinite(point.Value) || !(options.MarkerSize > 0) || (view.Log && !(point.Top > 0)) || (point.X < position.Start) || (point.X > position.End))
-            {
-                continue;
-            }
-
-            var axis = AxisOf(state.Series);
-            var (x, y) = axis.Map.Map(point.X, axis.Coordinate(point.Top));
-            var radius = options.MarkerSize / 2;
-            selectionMarks.Add(new SelectionMarkView(
-                new SelectionMarkKey(state, selectedItem),
-                ChartGeometry.Text(x),
-                ChartGeometry.Text(y),
-                ChartGeometry.Text(radius),
-                MarkerGeometry.Path(x, y, radius, options.Shape),
-                state.Color));
         }
+    }
+
+    private void AddSelectionMark(SeriesView view, in SelectionPick pick, in PositionRange position)
+    {
+        var state = view.State;
+        var index = pick.State is null ? IndexOfPosition(state.Points, pick.X) : IndexOfSequence(state.Points, pick.Sequence);
+        if (index < 0)
+        {
+            return;
+        }
+
+        var point = state.Points[index];
+        var options = state.Series.Options;
+        if (!Double.IsFinite(point.Value) || !(options.MarkerSize > 0) || (view.Log && !(point.Top > 0)) || (point.X < position.Start) || (point.X > position.End))
+        {
+            return;
+        }
+
+        var axis = AxisOf(state.Series);
+        var (x, y) = axis.Map.Map(point.X, axis.Coordinate(point.Top));
+        var radius = options.MarkerSize / 2;
+        selectionMarks.Add(new SelectionMarkView(
+            new SelectionMarkKey(state, pick.Id),
+            ChartGeometry.Text(x),
+            ChartGeometry.Text(y),
+            ChartGeometry.Text(radius),
+            MarkerGeometry.Path(x, y, radius, options.Shape),
+            state.Color));
     }
 
     private (SeriesState? State, long Sequence) HitItem(double x, double y)
@@ -740,4 +587,42 @@ public sealed partial class MusselChartView
         (x >= box.Left - tolerance) && (x <= box.Right + tolerance) && (y >= box.Top - tolerance) && (y <= box.Bottom + tolerance);
 
     private static double Lerp(double from, double to, double ratio) => from + ((to - from) * ratio);
+
+    private sealed class SelectionTracker(MusselChartView view) : SelectionTracker<ChartSelection, ChartSeries, object?>
+    {
+        protected override IReadOnlyList<ChartSeries> SeriesList => view.seriesList;
+
+        protected override ChartSelection Create(ChartSeries? series, object? item) => new(series, item);
+
+        protected override ChartSeries? SeriesOf(ChartSelection selection) => selection.Series;
+
+        protected override object? ItemOf(ChartSelection selection) => selection.Item;
+
+        protected override bool HasSeries(ChartSeries series) => view.states.ContainsKey(series);
+
+        protected override bool IsVisible(ChartSeries series) => view.states[series].Visible;
+
+        protected override bool HasItem(ChartSeries series, object? item, long sequence)
+        {
+            var state = view.states[series];
+            return (item is not null) && series.HasItem(item, sequence, out var generation) && (generation == state.Generation) && (IndexOfSequence(state.Points, sequence) >= 0);
+        }
+
+        protected override long FindItem(ChartSeries series, object? item, long after)
+        {
+            if (item is null)
+            {
+                return -1;
+            }
+
+            var state = view.states[series];
+            var sequence = series.FindItem(item, after, out var generation);
+            while ((sequence >= 0) && ((generation != state.Generation) || (IndexOfSequence(state.Points, sequence) < 0)))
+            {
+                sequence = series.FindItem(item, sequence, out generation);
+            }
+
+            return sequence;
+        }
+    }
 }

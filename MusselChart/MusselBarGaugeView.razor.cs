@@ -3,6 +3,7 @@ namespace MusselChart;
 using System.Globalization;
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
 
 using MusselChart.Internal;
@@ -22,6 +23,18 @@ public sealed partial class MusselBarGaugeView : IDisposable
     private readonly List<ChartEntry> copied = [];
 
     private readonly ChartReadGate gate = new();
+
+    private readonly ItemSelectionTracker<ChartEntry> selection = new();
+
+    private readonly PressTracker press = new();
+
+    private readonly HashSet<string> givenParameters = new(StringComparer.Ordinal);
+
+    private readonly List<EventCallback<MouseEventArgs>> taps = [];
+
+    private readonly EventCallback<PointerEventArgs> pressed;
+
+    private readonly EventCallback<MouseEventArgs> cleared;
 
     private readonly List<ChartThreshold> sorted = [];
 
@@ -51,6 +64,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
     private ElementReference root;
 
+    private bool rowTapped;
+
     private bool shown;
 
     private bool disposed;
@@ -59,6 +74,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
     {
         sources = new ChartSourceWatcher(InvokeAsync, StateHasChanged);
         exporter = new ChartExporter(StateHasChanged);
+        pressed = new EventCallback<PointerEventArgs>(null, press.Press);
+        cleared = EventCallback.Factory.Create<MouseEventArgs>(this, OnClearAsync);
     }
 
     [Inject]
@@ -118,8 +135,28 @@ public sealed partial class MusselBarGaugeView : IDisposable
     [Parameter]
     public CultureInfo? Culture { get; set; }
 
+    [Parameter]
+    public ChartSelectionMode SelectionMode { get; set; }
+
+    [Parameter]
+    public bool MultiSelectEnabled { get; set; }
+
+    [Parameter]
+    public ChartEntry? SelectedItem { get; set; }
+
+    [Parameter]
+    public EventCallback<ChartEntry?> SelectedItemChanged { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<ChartEntry> SelectedItems { get; set; } = [];
+
+    [Parameter]
+    public EventCallback<IReadOnlyList<ChartEntry>> SelectedItemsChanged { get; set; }
+
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private bool Selectable => SelectionMode != ChartSelectionMode.None;
 
     public void Dispose()
     {
@@ -145,6 +182,47 @@ public sealed partial class MusselBarGaugeView : IDisposable
     public Task<ChartExportResult> ExportImageAsync(ChartImageExportOptions? options = null, CancellationToken cancellationToken = default) =>
         exporter.ExportImageAsync(Runtime, shown ? root : null, options, cancellationToken);
 
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        foreach (var parameter in parameters)
+        {
+            givenParameters.Add(parameter.Name);
+        }
+
+        return base.SetParametersAsync(parameters);
+    }
+
+    protected override void OnParametersSet() => selection.Apply(Selectable, MultiSelectEnabled, SelectedItem, SelectedItems);
+
+    private Task OnRowTapAsync(int index, MouseEventArgs e)
+    {
+        rowTapped = true;
+        if (!press.IsTap(e) || !Selectable || (index >= copied.Count))
+        {
+            return Task.CompletedTask;
+        }
+
+        selection.Toggle(index, copied[index]);
+        return NotifySelectionAsync();
+    }
+
+    private Task OnClearAsync(MouseEventArgs e)
+    {
+        if (rowTapped)
+        {
+            rowTapped = false;
+            return Task.CompletedTask;
+        }
+
+        return press.IsTap(e) && selection.Clear() ? NotifySelectionAsync() : Task.CompletedTask;
+    }
+
+    private Task NotifySelectionAsync() => selection.Publish()
+        ? selection.NotifyAsync(SelectedItemsChanged, IsBound(SelectedItemsChanged, nameof(SelectedItems)), SelectedItemChanged, IsBound(SelectedItemChanged, nameof(SelectedItem)))
+        : Task.CompletedTask;
+
+    private bool IsBound<T>(EventCallback<T> changed, string name) => changed.HasDelegate && givenParameters.Contains(name);
+
     private void Prepare()
     {
         var culture = Culture ?? CultureInfo.CurrentCulture;
@@ -165,6 +243,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
         stops.Clear();
         var items = ReadItems();
+        selection.Resolve(Selectable, items);
+        var picking = selection.Indexes.Count > 0;
         var longest = 0;
         for (var i = 0; i < items.Count; i++)
         {
@@ -189,6 +269,12 @@ public sealed partial class MusselBarGaugeView : IDisposable
                 ids.Add(($"{idPrefix}-g{n}", $"{idPrefix}-p{n}", $"{idPrefix}-m{n}"));
             }
 
+            while (Selectable && (taps.Count <= i))
+            {
+                var n = taps.Count;
+                taps.Add(EventCallback.Factory.Create<MouseEventArgs>(this, e => OnRowTapAsync(n, e)));
+            }
+
             var text = ValueMode switch
             {
                 _ when !known => "-",
@@ -207,7 +293,9 @@ public sealed partial class MusselBarGaugeView : IDisposable
                 gradient,
                 ids[i].Gradient,
                 ids[i].Pattern,
-                ids[i].Mask));
+                ids[i].Mask,
+                picking && !selection.Contains(i) ? "mussel-gauge-row mussel-dimmed" : "mussel-gauge-row",
+                Selectable ? taps[i] : default));
         }
 
         valueWidth = ChartFormat.Pixel(Math.Max(longest, 3) * ValueCharWidth);
@@ -281,7 +369,9 @@ public sealed partial class MusselBarGaugeView : IDisposable
         exporter.Rendered();
     }
 
+    protected override Task OnAfterRenderAsync(bool firstRender) => NotifySelectionAsync();
+
     private sealed record GaugeStop(string Offset, string Color);
 
-    private sealed record GaugeRow(string? Label, string Ratio, string? Target, string Color, string ValueText, IReadOnlyList<GaugeStop> Stops, string GradientId, string PatternId, string MaskId);
+    private sealed record GaugeRow(string? Label, string Ratio, string? Target, string Color, string ValueText, IReadOnlyList<GaugeStop> Stops, string GradientId, string PatternId, string MaskId, string Class, EventCallback<MouseEventArgs> Tapped);
 }

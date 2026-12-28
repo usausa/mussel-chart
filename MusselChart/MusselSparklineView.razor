@@ -15,9 +15,9 @@
     {
         if (Kind == ChartSparklineKind.Area)
         {
-            <polygon class="mussel-sparkline-area" points="@path.Area" fill="@color" />
+            <path class="mussel-sparkline-area" d="@path.Area" fill="@color" />
         }
 
-        <polyline class="mussel-sparkline-line" points="@path.Line" stroke="@color" stroke-width="@ChartFormat.Pixel(Thickness)" />
+        <path class="mussel-sparkline-line" d="@path.Line" stroke="@color" stroke-width="@ChartFormat.Pixel(Thickness)" />
     }
 </svg>

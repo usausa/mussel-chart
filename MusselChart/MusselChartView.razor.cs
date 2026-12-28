@@ -129,7 +129,8 @@ public sealed partial class MusselChartView
             rebuildRequired = true;
         }
 
-        ApplySelectionParameters();
+        tipOutdated = true;
+        selection.Apply(Selectable, MultiSelectEnabled, SelectedItem, SelectedItems);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -161,6 +162,7 @@ public sealed partial class MusselChartView
     internal void InvalidateSeries(bool rebuild)
     {
         rebuildRequired |= rebuild;
+        tipOutdated = true;
         RequestChildRender();
     }
 
@@ -168,6 +170,7 @@ public sealed partial class MusselChartView
 
     internal void SetAxis(ChartAxis axis)
     {
+        tipOutdated = true;
         switch (axis)
         {
             case SecondaryNumericAxis secondaryNumericAxis:
@@ -186,6 +189,7 @@ public sealed partial class MusselChartView
 
     internal void RemoveAxis(ChartAxis axis)
     {
+        tipOutdated = true;
         if (ReferenceEquals(xAxis, axis))
         {
             xAxis = null;
@@ -280,6 +284,8 @@ public sealed partial class MusselChartView
         SyncData();
         ResolveSelection();
         Arrange();
+        var origin = positionOrigin;
+        var moved = (xKind != ChartXKind.Category) && PinOrigin(drawnPosition.Start, drawnPosition.End, drawnScale);
         var refitted = Refit();
         var restepped = Restep();
         if (refitted)
@@ -294,13 +300,19 @@ public sealed partial class MusselChartView
             }
             while ((passes < MaxScalePasses) && Refit());
         }
-        else if (restepped)
+        else if (moved || restepped)
         {
+            if (moved)
+            {
+                RewritePositions(origin);
+            }
+
             Downsample(true);
             Arrange();
         }
 
         TrackScroll();
+        RefreshTip();
     }
 
     private void RestoreHiddenSeries()

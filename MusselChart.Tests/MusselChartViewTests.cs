@@ -274,9 +274,9 @@ public sealed class MusselChartViewTests : BunitContext
     }
 
     [Theory]
-    [InlineData(ChartLineInterpolation.StepAfter, "M0,2 1,2 1,3", "2 2 1", "M0,2 1,2 1,3 L1,2 1,0 0,0Z")]
-    [InlineData(ChartLineInterpolation.StepBefore, "M0,2 0,3 1,3", "2 1 1", "M0,2 0,3 1,3 L1,2 0,2 0,0Z")]
-    public void StackedStepAreasKeepAValueForEachCorner(ChartLineInterpolation interpolation, string points, string values, string polygon)
+    [InlineData(ChartLineInterpolation.StepAfter, "M0,2 1,2 1,3", "M0,2 1,2 1,3 L1,2 1,0 0,0Z")]
+    [InlineData(ChartLineInterpolation.StepBefore, "M0,2 0,3 1,3", "M0,2 0,3 1,3 L1,2 0,2 0,0Z")]
+    public void StackedStepAreasKeepTheValueOfEachPoint(ChartLineInterpolation interpolation, string points, string polygon)
     {
         Sample[] items = [new(Start, 1, 2), new(Start.AddSeconds(1), 3, 1)];
 
@@ -297,7 +297,8 @@ public sealed class MusselChartViewTests : BunitContext
 
         var upper = cut.FindAll(".mussel-stroke path")[1];
         Assert.Equal(points, upper.GetAttribute("d"));
-        Assert.Equal(values, upper.GetAttribute("data-values"));
+        Assert.Equal(["1", "2"], cut.Tip(0)!.Values);
+        Assert.Equal(["3", "1"], cut.Tip(1)!.Values);
         Assert.Equal(polygon, cut.FindAll(".mussel-fill path")[1].GetAttribute("d"));
     }
 
@@ -832,7 +833,7 @@ public sealed class MusselChartViewTests : BunitContext
 
         var bars = cut.FindAll(".mussel-bars rect");
         Assert.Equal(6, bars.Count);
-        Assert.Equal("-3", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
+        Assert.Equal(-3, cut.ValueBase());
         Assert.Equal("0", bars[0].GetAttribute("y"));
         Assert.Equal("3", bars[0].GetAttribute("height"));
     }
@@ -849,7 +850,8 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.X, static x => x.Time)
                 .Add(static p => p.Y, static x => x.Value + 1)));
         var first = cut.FindAll(".mussel-bars rect")[0];
-        var (x, y, height, value) = (first.GetAttribute("x"), first.GetAttribute("y"), first.GetAttribute("height"), first.GetAttribute("data-v"));
+        var (x, y, height) = (first.GetAttribute("x"), first.GetAttribute("y"), first.GetAttribute("height"));
+        Assert.Equal(["1"], cut.Tip(0)!.Values);
 
         buffer.Push(new Sample(Start.AddSeconds(6), 5));
         cut.Render();
@@ -859,7 +861,7 @@ public sealed class MusselChartViewTests : BunitContext
         Assert.Equal(x, bars[0].GetAttribute("x"));
         Assert.Equal(y, bars[0].GetAttribute("y"));
         Assert.Equal(height, bars[0].GetAttribute("height"));
-        Assert.Equal(value, bars[0].GetAttribute("data-v"));
+        Assert.Equal(["1"], cut.Tip(0)!.Values);
         Assert.Equal("6", bars[^1].GetAttribute("x"));
     }
 
@@ -918,8 +920,8 @@ public sealed class MusselChartViewTests : BunitContext
         Assert.Equal(6, bars.Count);
         Assert.Equal(((Start.AddSeconds(3).Ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerSecond).ToString(CultureInfo.InvariantCulture), svg.GetAttribute("data-base"));
         Assert.Equal(["0", "1", "2"], bars.Take(3).Select(static x => x.GetAttribute("x")));
-        Assert.Equal(["4", "5", "6"], bars.Take(3).Select(static x => x.GetAttribute("data-v")));
-        Assert.Equal("4", svg.GetAttribute("data-value-base"));
+        Assert.Equal(["4", "4", "5", "5", "6", "6"], cut.TipValues(0, 1, 2));
+        Assert.Equal(4, cut.ValueBase());
         Assert.InRange(Double.Parse(bars[3].GetAttribute("y")!, CultureInfo.InvariantCulture), 0, 1);
     }
 
@@ -988,16 +990,18 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.Items, items)
                 .Add(static p => p.X, static x => x.Time)
                 .Add(static p => p.Y, static x => x.Other)
-                .Add(static p => p.StackGroup, "total"))
+                .Add(static p => p.StackGroup, "total")
+                .Add(static p => p.ValueFormat, "0.##"))
             .AddChildContent<BarSeries<Sample>>(series => series
                 .Add(static p => p.Items, items)
                 .Add(static p => p.X, static x => x.Time)
-                .Add(static p => p.Y, static x => x.Value)));
+                .Add(static p => p.Y, static x => x.Value)
+                .Add(static p => p.ValueFormat, "0")));
 
-        Assert.Equal("12345.67", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
+        Assert.Equal(12345.67, cut.ValueBase());
         Assert.Equal("M0,12222.2133 1,76419.7533", cut.FindAll(".mussel-stroke path")[0].GetAttribute("d"));
-        Assert.Equal("12345.67 76543.21", cut.Find("[data-values]").GetAttribute("data-values"));
-        Assert.Equal(["1234567", "7654321"], cut.FindAll(".mussel-bars rect").Select(static x => x.GetAttribute("data-v")));
+        Assert.Equal(["12345.67", "1234567"], cut.Tip(0)!.Values.Skip(1));
+        Assert.Equal(["76543.21", "7654321"], cut.Tip(1)!.Values.Skip(1));
         Assert.Equal(["12345.67", "76543.21"], cut.FindAll(".mussel-bars rect").Select(static x => x.GetAttribute("height")));
     }
 
@@ -1012,24 +1016,26 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.Items, items)
                 .Add(static p => p.X, static x => x.Time)
                 .Add(static p => p.Y, static x => x.Other)
-                .Add(static p => p.StackGroup, "total"))
+                .Add(static p => p.StackGroup, "total")
+                .Add(static p => p.ValueFormat, "0.##"))
             .AddChildContent<BarSeries<Sample>>(series => series
                 .Add(static p => p.Items, items)
                 .Add(static p => p.X, static x => x.Time)
-                .Add(static p => p.Y, static x => x.Value)));
+                .Add(static p => p.Y, static x => x.Value)
+                .Add(static p => p.ValueFormat, "0")));
 
-        Assert.Equal("1234567955.5 1234567890.25", cut.Find("[data-values]").GetAttribute("data-values"));
-        Assert.Equal(["1234567955", "1234567890"], cut.FindAll(".mussel-bars rect").Select(static x => x.GetAttribute("data-v")));
+        Assert.Equal(["1234567955.5", "1234567955"], cut.Tip(0)!.Values);
+        Assert.Equal(["1234567890.25", "1234567890"], cut.Tip(1)!.Values);
     }
 
     [Theory]
-    [InlineData("2026-10-25T00:58:30Z", "02:59:30", "02:00:00", "03:00:00", "60", "1792890000,120")]
-    [InlineData("2026-03-29T00:58:30Z", "01:59:30", "03:00:00", "02:00:00", "120", "1774746000,60")]
-    public void TheTimeAxisCrossesAChangeOfTheOffset(string start, string before, string after, string absent, string offset, string change)
+    [InlineData("2026-10-25T00:58:30Z", "02:59:30", "02:00:00", "03:00:00", "02:58", "02:01")]
+    [InlineData("2026-03-29T00:58:30Z", "01:59:30", "03:00:00", "02:00:00", "01:58", "03:01")]
+    public void TheTimeAxisCrossesAChangeOfTheOffset(string start, string before, string after, string absent, string first, string last)
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
-        var first = DateTime.Parse(start, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal);
-        Sample[] items = [new(first, 1), new(first.AddMinutes(3), 2)];
+        var time = DateTime.Parse(start, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal);
+        Sample[] items = [new(time, 1), new(time.AddMinutes(3), 2)];
 
         var cut = Render<MusselChartView>(parameters => parameters
             .Add(static p => p.TimeZone, zone)
@@ -1044,15 +1050,16 @@ public sealed class MusselChartViewTests : BunitContext
         Assert.Contains(after, labels);
         Assert.Equal(labels.IndexOf(before) + 1, labels.IndexOf(after));
         Assert.DoesNotContain(absent, labels);
-        var root = cut.Find(".mussel-chart");
-        Assert.Equal((offset, change), (root.GetAttribute("data-offset"), root.GetAttribute("data-offset-changes")));
+        Assert.Equal((first, last), (cut.Tip(0)!.Title, cut.Tip(180)!.Title));
     }
 
     [Fact]
-    public void TheTimeAxisListsEveryChangeOfTheOffset()
+    public void TheTooltipTakesTheOffsetAtTheTimeOfItsPoint()
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
-        Sample[] items = [new(new DateTime(2025, 11, 17, 5, 0, 0, DateTimeKind.Utc), 1), new(new DateTime(2026, 11, 16, 5, 0, 0, DateTimeKind.Utc), 2)];
+        var first = new DateTime(2025, 11, 17, 5, 0, 0, DateTimeKind.Utc);
+        DateTime[] times = [first, new(2026, 3, 1, 4, 59, 0, DateTimeKind.Utc), new(2026, 7, 1, 3, 59, 0, DateTimeKind.Utc), new(2026, 7, 1, 4, 0, 0, DateTimeKind.Utc), new(2026, 11, 16, 5, 0, 0, DateTimeKind.Utc)];
+        Sample[] items = [.. times.Select(static x => new Sample(x, 1))];
 
         var cut = Render<MusselChartView>(parameters => parameters
             .Add(static p => p.TimeZone, zone)
@@ -1061,8 +1068,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.X, static x => x.Time)
                 .Add(static p => p.Y, static x => x.Value)));
 
-        var root = cut.Find(".mussel-chart");
-        Assert.Equal(("-300", "1772953200,-300 1793512800,-240"), (root.GetAttribute("data-offset"), root.GetAttribute("data-offset-changes")));
+        Assert.Equal(["2025/11/17", "2026/2/28", "2026/6/30", "2026/7/1", "2026/11/16"], cut.TipTitles([.. times.Select(x => (x - first).TotalSeconds)]));
     }
 
     [Fact]
@@ -1115,7 +1121,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.Y, static x => x.Other)
                 .Add(static p => p.StackGroup, "total")));
 
-        Assert.Equal("1", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
+        Assert.Equal(1, cut.ValueBase());
         Assert.EndsWith("1,76543.202 0,12345.668Z", cut.FindAll(".mussel-fill path")[1].GetAttribute("d"), StringComparison.Ordinal);
     }
 
@@ -1212,7 +1218,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.X, static x => x.Time)
                 .Add(static p => p.Y, static x => x.Value)));
 
-        Assert.Equal("1234567890", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
+        Assert.Equal(1234567890, cut.ValueBase());
         Assert.Equal("M0,0 1,1 2,65", cut.Find(".mussel-stroke path").GetAttribute("d"));
         var matrix = cut.Find(".mussel-plot").GetAttribute("transform")!.TrimEnd(')').Split(' ');
         Assert.InRange(Double.Parse(matrix[^1], CultureInfo.InvariantCulture), -1000, 1000);
@@ -1234,15 +1240,15 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.Y, static x => x.Value)
                 .Add(static p => p.StackGroup, group)));
 
-        var valueBase = Double.Parse(cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base")!, CultureInfo.InvariantCulture);
-        var scale = Double.Parse(cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-scale") ?? "1", CultureInfo.InvariantCulture);
+        var valueBase = cut.ValueBase();
+        var scale = cut.ValueScale();
         var rects = cut.FindAll(".mussel-bars rect");
         Assert.Equal(2, rects.Count);
-        Assert.All(rects, rect =>
+        Assert.All(rects, (rect, i) =>
         {
             var y = Double.Parse(rect.GetAttribute("y")!, CultureInfo.InvariantCulture) / scale;
             var height = Double.Parse(rect.GetAttribute("height")!, CultureInfo.InvariantCulture) / scale;
-            var top = Double.Parse(rect.GetAttribute("data-v")!, CultureInfo.InvariantCulture) - valueBase;
+            var top = items[i].Value - valueBase;
             Assert.InRange(y + height - top, -0.01, 0.01);
             Assert.InRange((float)y + (float)height - top, -0.01, 0.01);
             Assert.True(height > 0);
@@ -1286,7 +1292,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.Y, static x => x.Y)));
 
         var svg = cut.Find("svg.mussel-chart-svg");
-        Assert.Equal(("1000000", "1234567890"), (svg.GetAttribute("data-base"), svg.GetAttribute("data-value-base")));
+        Assert.Equal(("1000000", 1234567890), (svg.GetAttribute("data-base"), cut.ValueBase()));
         Assert.Equal("M0,0 1,1 2,65", cut.Find(".mussel-stroke path").GetAttribute("d"));
         var marker = cut.Find(".mussel-markers circle");
         Assert.Equal(("1", "10"), (marker.GetAttribute("data-x"), marker.GetAttribute("data-y")));
@@ -1380,7 +1386,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.Y, static x => x.Value)
                 .Add(static p => p.IsVisible, false)));
 
-        Assert.Equal("1234567890", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
+        Assert.Equal(1234567890, cut.ValueBase());
         Assert.Equal("M0,0 1,65", cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
 
@@ -1432,7 +1438,7 @@ public sealed class MusselChartViewTests : BunitContext
         buffer.Push(new Sample(Start.AddSeconds(2), 890));
         cut.Render();
 
-        Assert.Equal("955", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
+        Assert.Equal(955, cut.ValueBase());
         Assert.Equal("M1,0 2,-65", cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
 
@@ -1442,13 +1448,13 @@ public sealed class MusselChartViewTests : BunitContext
         var buffer = new ChartRingBuffer<Sample>(10);
         buffer.Push(new Sample(Start, 1234567955));
         var cut = RenderLine(buffer);
-        Assert.NotNull(cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-scale"));
+        Assert.NotEqual(1, cut.ValueScale());
 
         buffer.Push(new Sample(Start.AddSeconds(1), 1234567890));
         cut.Render();
 
-        Assert.Null(cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-scale"));
-        Assert.Equal("1234567890", cut.Find("svg.mussel-chart-svg").GetAttribute("data-value-base"));
+        Assert.Equal(1, cut.ValueScale());
+        Assert.Equal(1234567890, cut.ValueBase());
         Assert.Equal("M0,65 1,0", cut.Find(".mussel-stroke path").GetAttribute("d"));
     }
 
@@ -1553,8 +1559,8 @@ public sealed class MusselChartViewTests : BunitContext
         ranges.FindComponent<RangeBarSeries<Sample>>().Render(static parameters => parameters.Add(static p => p.High, static x => x.Other * 10));
         bubbles.FindComponent<BubbleSeries<Sample>>().Render(static parameters => parameters.Add(static p => p.Size, static x => x.Other));
 
-        Assert.Equal(["50", "60"], ranges.FindAll(".mussel-bars rect").Select(static x => x.GetAttribute("data-v")));
-        Assert.Equal(["6", "5"], bubbles.FindAll(".mussel-markers circle").Select(static x => x.GetAttribute("data-size")));
+        Assert.Equal(["1 – 50", "2 – 60"], ranges.TipValues(0, 1));
+        Assert.Equal(["2 (6)", "1 (5)"], bubbles.FindAll(".mussel-markers circle").Select(x => bubbles.PointTip(x)!.Values.Single()));
     }
 
     [Fact]
@@ -1603,20 +1609,6 @@ public sealed class MusselChartViewTests : BunitContext
     }
 
     [Fact]
-    public void TheInvariantCultureGoesToTheTooltipAsAFixedLanguage()
-    {
-        var cut = Render<MusselChartView>(parameters => parameters
-            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
-            .Add(static p => p.Culture, CultureInfo.InvariantCulture)
-            .AddChildContent<LineSeries<Sample>>(series => series
-                .Add(static p => p.Items, CreateBuffer(10, 10))
-                .Add(static p => p.X, static x => x.Time)
-                .Add(static p => p.Y, static x => x.Value)));
-
-        Assert.Equal("en-US", cut.Find(".mussel-chart").GetAttribute("data-culture"));
-    }
-
-    [Fact]
     public void TooltipsShowTheDateWhenTheRangeCrossesMidnight()
     {
         var first = new DateTime(2026, 3, 1, 23, 0, 0, DateTimeKind.Utc);
@@ -1630,7 +1622,7 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.X, static x => x.Time)
                 .Add(static p => p.Y, static x => x.Value)));
 
-        Assert.Equal("M/d HH:mm", cut.Find(".mussel-chart").GetAttribute("data-time-format"));
+        Assert.Equal(["3/1 23:00", "3/2 01:00"], cut.TipTitles(0, 7200));
     }
 
     [Fact]
@@ -1657,10 +1649,10 @@ public sealed class MusselChartViewTests : BunitContext
     }
 
     [Theory]
-    [InlineData("en-US", 30, "yyyy/M/d HH:mm")]
-    [InlineData("en-US", 43200, "yyyy/M/d")]
-    [InlineData("de-DE", 43200, "d/M/yyyy")]
-    public void TooltipsShowTheYearWhenTheRangeCrossesAYear(string culture, int minutes, string format)
+    [InlineData("en-US", 30, "2025/12/31 22:00")]
+    [InlineData("en-US", 43200, "2025/12/31")]
+    [InlineData("de-DE", 43200, "31/12/2025")]
+    public void TooltipsShowTheYearWhenTheRangeCrossesAYear(string culture, int minutes, string title)
     {
         var first = new DateTime(2025, 12, 31, 22, 0, 0, DateTimeKind.Utc);
         var items = Enumerable.Range(0, 5).Select(x => new Sample(first.AddMinutes(x * minutes), x)).ToArray();
@@ -1673,16 +1665,16 @@ public sealed class MusselChartViewTests : BunitContext
                 .Add(static p => p.X, static x => x.Time)
                 .Add(static p => p.Y, static x => x.Value)));
 
-        Assert.Equal(format, cut.Find(".mussel-chart").GetAttribute("data-time-format"));
+        Assert.Equal(title, cut.Tip(0)!.Title);
     }
 
     [Theory]
-    [InlineData("de-DE", "^[0-9]+/7$", "d/M")]
-    [InlineData("en-US", "^7/[0-9]+$", "M/d")]
-    [InlineData("ar-SA", "^[0-9]+/7$", "d/M")]
-    [InlineData("fa-IR", "^7/[0-9]+$", "M/d")]
-    [InlineData("th-TH", "^[0-9]+/7$", "d/M")]
-    public void DefaultTimeLabelsFollowTheOrderOfTheCultureWithTheSeparatorsOfTheTooltip(string culture, string pattern, string format)
+    [InlineData("de-DE", "^[0-9]+/7$", "3/7")]
+    [InlineData("en-US", "^7/[0-9]+$", "7/3")]
+    [InlineData("ar-SA", "^[0-9]+/7$", "3/7")]
+    [InlineData("fa-IR", "^7/[0-9]+$", "7/3")]
+    [InlineData("th-TH", "^[0-9]+/7$", "3/7")]
+    public void DefaultTimeLabelsFollowTheOrderOfTheCultureWithTheSeparatorsOfTheTooltip(string culture, string pattern, string title)
     {
         var items = Enumerable.Range(0, 7).Select(static x => new Sample(new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc).AddDays(x), x + 1)).ToArray();
 
@@ -1697,7 +1689,7 @@ public sealed class MusselChartViewTests : BunitContext
         var dates = cut.FindAll(".mussel-axis text").Select(static x => x.TextContent).Where(static x => x.Contains('/', StringComparison.Ordinal)).ToList();
         Assert.NotEmpty(dates);
         Assert.All(dates, x => Assert.Matches(pattern, x));
-        Assert.Equal(format, cut.Find(".mussel-chart").GetAttribute("data-time-format"));
+        Assert.Equal(title, cut.Tip(2 * 86400)!.Title);
     }
 
     [Theory]

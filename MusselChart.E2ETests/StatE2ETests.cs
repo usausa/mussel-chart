@@ -10,6 +10,8 @@ using static Microsoft.Playwright.Assertions;
 
 public sealed class StatE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAsyncDisposable
 {
+    private const string TrendLine = "stroke-width=\"1.5\"";
+
     private static readonly string? ForcedMode = Environment.GetEnvironmentVariable("MUSSELCHART_E2E_MODE");
 
     private static readonly double[] Trend = [3, 5, 4, 7, 6, 9, 8, 12];
@@ -97,12 +99,12 @@ public sealed class StatE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         var narrow = await SvgAsync(page, beside, 100, 180);
 
         Assert.All(["12.8K", "req/s", "+8.2%", "last month"], x => Assert.Contains($">{x}</text>", whole, StringComparison.Ordinal));
-        Assert.Contains("<polyline", whole, StringComparison.Ordinal);
+        Assert.Contains(TrendLine, whole, StringComparison.Ordinal);
         Assert.Contains(">last month</text>", shorter, StringComparison.Ordinal);
-        Assert.DoesNotContain("<polyline", shorter, StringComparison.Ordinal);
+        Assert.DoesNotContain(TrendLine, shorter, StringComparison.Ordinal);
         Assert.DoesNotContain("clip-path", shorter, StringComparison.Ordinal);
         Assert.Contains(">12.8K</text>", narrow, StringComparison.Ordinal);
-        Assert.Contains("<polyline", narrow, StringComparison.Ordinal);
+        Assert.Contains(TrendLine, narrow, StringComparison.Ordinal);
         Assert.All(["req/s", "+8.2%", "last month"], x => Assert.DoesNotContain(x, narrow, StringComparison.Ordinal));
     }
 

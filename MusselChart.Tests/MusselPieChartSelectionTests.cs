@@ -66,14 +66,141 @@ public sealed class MusselPieChartSelectionTests : BunitContext
     public void TheMovedSliceIsHitWhereItIsDrawnAndNotWhereItWas()
     {
         var layout = new PieLayout();
-        layout.Update(640, 240, new PieLayoutOptions { Explode = 6, Selected = 1 }, Entries);
+        layout.Update(640, 240, new PieLayoutOptions { Explode = 6, Selected = [1] }, Entries);
 
         var slice = layout.Slices[1];
         var (x, y) = ChartGeometry.GetDirection(layout.GetAngle((slice.Start + slice.End) / 2));
-        Assert.Same(slice, layout.SelectedSlice);
+        Assert.Same(slice, Assert.Single(layout.SelectedSlices));
         Assert.Same(slice, layout.HitTest(layout.CenterX + (x * (layout.OuterRadius + 3)), layout.CenterY + (y * (layout.OuterRadius + 3))));
         Assert.Null(layout.HitTest(layout.CenterX + (x * (layout.InnerRadius + 3)), layout.CenterY + (y * (layout.InnerRadius + 3))));
         Assert.Same(layout.Slices[0], layout.HitTest(layout.CenterX + ((layout.OuterRadius + layout.InnerRadius) / 2), layout.CenterY));
+    }
+
+    [Fact]
+    public async Task SeveralSlicesMoveOutAndTheCenterShowsTheirSum()
+    {
+        var lists = new List<IReadOnlyList<ChartEntry>>();
+        var selected = new List<ChartEntry?>();
+        var cut = RenderPie(Entries, selected, parameters => parameters.Add(static p => p.MultiSelectEnabled, true).Add(static p => p.SelectedItemsChanged, lists.Add));
+
+        await Tap(cut, Label(cut, 2));
+        var first = cut.FindAll("path.mussel-slice")[2].GetAttribute("style");
+        await Tap(cut, Label(cut, 1));
+        var center = (cut.Find(".mussel-pie-center").TextContent, cut.Find(".mussel-pie-caption").TextContent);
+        var classes = cut.FindAll("path.mussel-slice").Select(static x => x.GetAttribute("class")).ToList();
+        var styles = cut.FindAll("path.mussel-slice").Select(static x => x.GetAttribute("style")).ToList();
+        var svg = cut.Find("svg.mussel-view-svg").GetAttribute("class");
+        await Tap(cut, Label(cut, 2));
+
+        Assert.Equal(("50", "50%"), center);
+        Assert.Equal(["mussel-slice mussel-dimmed", "mussel-slice", "mussel-slice"], classes);
+        Assert.Equal([null, first], [styles[0], styles[2]]);
+        Assert.NotNull(styles[1]);
+        Assert.Equal("mussel-view-svg", svg);
+        Assert.Equal(("30", "B 30%"), (cut.Find(".mussel-pie-center").TextContent, cut.Find(".mussel-pie-caption").TextContent));
+        Assert.Equal([[Entries[2]], [Entries[2], Entries[1]], [Entries[1]]], lists);
+        Assert.Equal([Entries[2], Entries[1]], selected);
+    }
+
+    [Fact]
+    public void TheCenterSumLeavesOutSelectedSlicesThatAreInOthers()
+    {
+        ChartEntry[] entries = [new("A", 40), new("B", 30), new("C", 20), new("D", 10)];
+        var three = RenderPie(entries, [], parameters => parameters.Add(static p => p.MultiSelectEnabled, true).Add(static p => p.MaxSlices, 3).Add(static p => p.SelectedItems, [entries[0], entries[1], entries[3]]));
+        var two = RenderPie(entries, [], parameters => parameters.Add(static p => p.MultiSelectEnabled, true).Add(static p => p.MaxSlices, 2).Add(static p => p.SelectedItems, [entries[3], entries[0]]));
+
+        Assert.Equal(("70", "70%"), (three.Find(".mussel-pie-center").TextContent, three.Find(".mussel-pie-caption").TextContent));
+        Assert.Equal(("40", "A 40%"), (two.Find(".mussel-pie-center").TextContent, two.Find(".mussel-pie-caption").TextContent));
+    }
+
+    [Fact]
+    public void EveryMovedSliceIsHitWhereItIsDrawn()
+    {
+        var layout = new PieLayout();
+        layout.Update(640, 240, new PieLayoutOptions { Explode = 6, Selected = [2, 0] }, Entries);
+
+        foreach (var slice in new[] { layout.Slices[0], layout.Slices[2] })
+        {
+            var (x, y) = ChartGeometry.GetDirection(layout.GetAngle((slice.Start + slice.End) / 2));
+            Assert.Same(slice, layout.HitTest(layout.CenterX + (x * (layout.OuterRadius + 3)), layout.CenterY + (y * (layout.OuterRadius + 3))));
+            Assert.Null(layout.HitTest(layout.CenterX + (x * (layout.InnerRadius + 3)), layout.CenterY + (y * (layout.InnerRadius + 3))));
+        }
+    }
+
+    [Fact]
+    public async Task HidingASelectedSliceFromTheLegendLeavesTheOthersSelected()
+    {
+        var lists = new List<IReadOnlyList<ChartEntry>>();
+        var cut = RenderPie(Entries, [], parameters => parameters
+            .Add(static p => p.MultiSelectEnabled, true)
+            .Add(static p => p.LegendToggleEnabled, true)
+            .Add(static p => p.SelectedItemsChanged, lists.Add));
+        await Tap(cut, Label(cut, 0));
+        await Tap(cut, Label(cut, 1));
+
+        await cut.FindAll(".mussel-view-legend-item")[0].ClickAsync(new());
+
+        Assert.Equal([Entries[1]], lists[^1]);
+        Assert.Equal(["mussel-slice", "mussel-slice mussel-dimmed"], cut.FindAll("path.mussel-slice").Select(static x => x.GetAttribute("class")));
+    }
+
+    [Fact]
+    public async Task HidingASliceKeepsAnEntryOfTheSameNameThatIsNotThereYet()
+    {
+        var lists = new List<IReadOnlyList<ChartEntry>>();
+        ChartEntry later = new("A", 99);
+        var cut = RenderPie(Entries, [], parameters => parameters
+            .Add(static p => p.MultiSelectEnabled, true)
+            .Add(static p => p.LegendToggleEnabled, true)
+            .Add(static p => p.SelectedItems, [Entries[0], later])
+            .Add(static p => p.SelectedItemsChanged, lists.Add));
+
+        await cut.FindAll(".mussel-view-legend-item")[0].ClickAsync(new());
+
+        Assert.Equal([later], lists[^1]);
+    }
+
+    [Fact]
+    public async Task ATapTellsWhetherItSelectedASlice()
+    {
+        var cut = RenderPie(Entries, [], static parameters => parameters.Add(static p => p.MaxSlices, 2));
+
+        Assert.Equal(
+            [true, null, false, true, false],
+            new[] { await Tap(cut, Label(cut, 0)), await Tap(cut, Label(cut, 1)), await Tap(cut, Label(cut, 0)), await Tap(cut, Label(cut, 0)), await Tap(cut, (-1, -1)) });
+        cut.Render(static parameters => parameters.Add(static p => p.SelectionMode, ChartSelectionMode.None));
+        Assert.Null(await Tap(cut, Label(cut, 0)));
+    }
+
+    [Fact]
+    public void EqualEntriesOfAListTakeDifferentSlices()
+    {
+        var cut = RenderPie([Entries[0], Entries[1], Entries[0]], [], static parameters => parameters.Add(static p => p.MultiSelectEnabled, true).Add(static p => p.SelectedItems, [Entries[0], Entries[0], Entries[0]]));
+
+        Assert.Equal([true, false, true], cut.FindAll("path.mussel-slice").Select(static x => x.HasAttribute("style")));
+    }
+
+    [Fact]
+    public void AnEntryThatIsNotThereYetDoesNotMoveTheOtherSlice()
+    {
+        var cut = RenderPie(Entries, [], static parameters => parameters.Add(static p => p.MaxSlices, 2).Add(static p => p.SelectedItem, new ChartEntry("D", 10)));
+
+        Assert.Empty(cut.FindAll("path.mussel-slice[style], .mussel-dimmed"));
+    }
+
+    [Fact]
+    public async Task EqualEntriesAreSelectedOneByOne()
+    {
+        var lists = new List<IReadOnlyList<ChartEntry>>();
+        var cut = RenderPie([Entries[0], Entries[1], Entries[0]], [], parameters => parameters.Add(static p => p.MultiSelectEnabled, true).Add(static p => p.SelectedItemsChanged, lists.Add));
+
+        await Tap(cut, Label(cut, 2));
+        var one = cut.FindAll("path.mussel-slice").Select(static x => x.HasAttribute("style")).ToList();
+        await Tap(cut, Label(cut, 0));
+
+        Assert.Equal([false, false, true], one);
+        Assert.Equal([true, false, true], cut.FindAll("path.mussel-slice").Select(static x => x.HasAttribute("style")));
+        Assert.Equal([1, 2], lists.Select(static x => x.Count));
     }
 
     [Fact]
@@ -265,8 +392,12 @@ public sealed class MusselPieChartSelectionTests : BunitContext
 
         cut.Render(static parameters => parameters.Add(static p => p.Items, [new ChartEntry("A", 80), Entries[1], Entries[2]]));
 
+        var data = cut.Find("svg.mussel-view-svg").GetAttribute("class");
+        await Tap(cut, Label(cut, 2));
+
         Assert.Equal("mussel-view-svg", tapped);
-        Assert.Equal("mussel-view-svg mussel-still", cut.Find("svg.mussel-view-svg").GetAttribute("class"));
+        Assert.Equal("mussel-view-svg mussel-still", data);
+        Assert.Equal("mussel-view-svg", cut.Find("svg.mussel-view-svg").GetAttribute("class"));
     }
 
     [Fact]
@@ -351,7 +482,7 @@ public sealed class MusselPieChartSelectionTests : BunitContext
         Assert.Equal(["mussel-slice mussel-dimmed", "mussel-slice", "mussel-slice mussel-dimmed"], cut.FindAll("path.mussel-slice").Select(static x => x.GetAttribute("class")));
     }
 
-    private static Task Tap(IRenderedComponent<MusselPieChartView> cut, (double X, double Y) point) =>
+    private static Task<bool?> Tap(IRenderedComponent<MusselPieChartView> cut, (double X, double Y) point) =>
         cut.InvokeAsync(() => new ChartScriptBridge(cut.Instance).OnTapAsync(point.X, point.Y));
 
     private static (double X, double Y) Label(IRenderedComponent<MusselPieChartView> cut, int index)
