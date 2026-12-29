@@ -52,6 +52,22 @@
             <LineSeries Items="Latency" X="static x => x.Time" Y="static x => x.Tail" Title="p99" />
         </MusselChartView>
     </SampleCard>
+    <SampleCard Title="Usage colored by thresholds (%)">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" KeyboardEnabled="true">
+            <DateTimeAxis />
+            <NumericAxis Minimum="0" Maximum="100" />
+            <AreaSeries Items="Usages" X="static x => x.Time" Y="static x => x.Cpu" Title="CPU" Color="#56A64B" FillOpacity="0.2" Thresholds="UsageThresholds" ValueFormat="{0:N0}%" />
+            <LineSeries Items="Usages" X="static x => x.Time" Y="static x => x.Memory" Title="Memory" Color="#3274D9" Thresholds="UsageThresholds" ColorBy="ChartColorBy.Last" ValueFormat="{0:N0}%" />
+        </MusselChartView>
+    </SampleCard>
+    <SampleCard Title="Missing values">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" KeyboardEnabled="true">
+            <DateTimeAxis />
+            <LineSeries Items="Missing" X="static x => x.Time" Y="static x => x.First" Title="Default" />
+            <LineSeries Items="Missing" X="static x => x.Time" Y="static x => x.Second" Title="ConnectNulls" ConnectNulls="true" />
+            <LineSeries Items="Missing" X="static x => x.Time" Y="static x => x.Third" Title="MaxGap" ConnectNulls="true" MaxGap="TimeSpan.FromHours(3)" />
+        </MusselChartView>
+    </SampleCard>
     <SampleCard Title="A day at one-second intervals">
         <Actions>
             <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="dayRange is null" OnClick="ResetDay">Reset</MudButton>
@@ -66,7 +82,7 @@
     <SampleCard Title="Daily profit">
         <MusselChartView Height="240" LegendMode="ChartLegendMode.Table" LegendValues="ChartLegendValues.Min | ChartLegendValues.Max | ChartLegendValues.Mean" LegendVisible="true" DataLabelsMode="ChartDataLabelsMode.MinMax" KeyboardEnabled="true">
             <DateTimeAxis />
-            <BarSeries Items="Profits" X="static x => x.Time" Y="static x => x.Value" Title="Profit" Color="#56A64B" ValueFormat="{0:N0}" />
+            <BarSeries Items="Profits" X="static x => x.Time" Y="static x => x.Value" Title="Profit" Color="#56A64B" Thresholds="ProfitThresholds" ValueFormat="{0:N0}" />
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Empty">

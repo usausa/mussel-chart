@@ -212,7 +212,7 @@ public sealed partial class MusselChartView
 
     private void ToggleSeries(ChartSeries series)
     {
-        if (!LegendToggleEnabled)
+        if (!LegendToggleEnabled || !series.IsVisible)
         {
             return;
         }
@@ -281,7 +281,7 @@ public sealed partial class MusselChartView
             timeCulture = ChartCulture.Gregorian(culture);
         }
 
-        zone = TimeZone ?? TimeZoneInfo.Local;
+        zone = ZoneOf(TimeZone);
         RestoreHiddenSeries();
         SyncData();
         ResolveSelection();

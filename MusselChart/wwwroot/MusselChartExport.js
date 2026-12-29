@@ -12,6 +12,7 @@ const ELLIPSIS = String.fromCharCode(0x2026);
 const IDENTITY = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 const NOWHERE = { left: 0, top: 0, right: 0, bottom: 0 };
 const OBJECT_BOUNDING_BOX = 2;
+const PERCENTAGE = 2;
 const SWEEP_STEP = 2;
 const SWEEP_OVERLAP = 0.5;
 const results = new WeakMap();
@@ -574,6 +575,8 @@ function createState(frame, legend, layout) {
         ...layout,
         x: frame.left,
         y: frame.top,
+        scaleX: 1,
+        scaleY: 1,
         legend,
         parts: [],
         defs: [],
@@ -669,7 +672,7 @@ function themeColor(root, state) {
 }
 
 function walk(node, state) {
-    const { x, y } = state;
+    const { x, y, scaleX, scaleY } = state;
     const move = state.moves.get(node);
     if (move) {
         state.x = x - move.x;
@@ -688,6 +691,8 @@ function walk(node, state) {
 
     state.x = x;
     state.y = y;
+    state.scaleX = scaleX;
+    state.scaleY = scaleY;
 }
 
 function skipped(element, state) {
@@ -748,7 +753,17 @@ function walkOuterSvg(svg, state) {
         return;
     }
 
-    const rect = outputRect(svg.getBoundingClientRect(), state);
+    const box = outputRect(svg.getBoundingClientRect(), state);
+    const rect = pixelBox(box, fills(svg.width), fills(svg.height));
+    if (rect !== box) {
+        const scaleX = (rect.right - rect.left) / (box.right - box.left);
+        const scaleY = (rect.bottom - rect.top) / (box.bottom - box.top);
+        state.x += box.left - (rect.left / scaleX);
+        state.y += box.top - (rect.top / scaleY);
+        state.scaleX = scaleX;
+        state.scaleY = scaleY;
+    }
+
     const clip = (style.overflowX !== 'visible') || (style.overflowY !== 'visible') ? { rect: insetBox(rect, style, true) } : null;
     if ((clip !== null) && clippedAway(rect, state)) {
         return;
@@ -764,6 +779,18 @@ function walkOuterSvg(svg, state) {
     }
 
     close(state, index, opacity < 1 ? ` opacity="${alpha(opacity)}"` : '', clip, null);
+}
+
+export function pixelBox(box, wide, high) {
+    const left = Math.round(box.left);
+    const top = Math.round(box.top);
+    const right = wide ? Math.round(box.right) : left + (box.right - box.left);
+    const bottom = high ? Math.round(box.bottom) : top + (box.bottom - box.top);
+    return (right > left) && (bottom > top) ? { left, top, right, bottom } : box;
+}
+
+function fills(length) {
+    return length.baseVal.unitType === PERCENTAGE;
 }
 
 function clippedAway(rect, state) {
@@ -1887,7 +1914,12 @@ function rectOf(rect) {
 }
 
 function outputRect(rect, state) {
-    return { left: rect.left - state.x, top: rect.top - state.y, right: rect.right - state.x, bottom: rect.bottom - state.y };
+    return {
+        left: (rect.left - state.x) * state.scaleX,
+        top: (rect.top - state.y) * state.scaleY,
+        right: (rect.right - state.x) * state.scaleX,
+        bottom: (rect.bottom - state.y) * state.scaleY,
+    };
 }
 
 function rectAttributes(rect) {
@@ -1971,7 +2003,12 @@ function translation(x, y) {
 
 function screenMatrix(element, state) {
     const ctm = element?.getScreenCTM?.() ?? null;
-    return ctm === null ? null : { a: ctm.a, b: ctm.b, c: ctm.c, d: ctm.d, e: ctm.e - state.x, f: ctm.f - state.y };
+    if (ctm === null) {
+        return null;
+    }
+
+    const { scaleX, scaleY } = state;
+    return { a: ctm.a * scaleX, b: ctm.b * scaleY, c: ctm.c * scaleX, d: ctm.d * scaleY, e: (ctm.e - state.x) * scaleX, f: (ctm.f - state.y) * scaleY };
 }
 
 function ownMatrix(element) {

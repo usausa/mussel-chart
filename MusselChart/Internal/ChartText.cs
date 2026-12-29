@@ -38,6 +38,20 @@ internal static class ChartText
         return total * fontSize;
     }
 
+    public static double Reserve(string text, double characterWidth, double fontSize)
+    {
+        var width = text.Length * characterWidth;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (IsFullWidth(rune.Value))
+            {
+                return Math.Max(width, Measure(text, fontSize));
+            }
+        }
+
+        return width;
+    }
+
     public static string Truncate(string text, double fontSize, double maxWidth)
     {
         if (Measure(text, fontSize) <= maxWidth)

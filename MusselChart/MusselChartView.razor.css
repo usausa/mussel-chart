@@ -340,6 +340,7 @@
 }
 
 .mussel-legend-marker {
+    display: inline-block;
     flex: none;
     vertical-align: middle;
 }
@@ -386,6 +387,7 @@
 }
 
 .mussel-legend-arrow {
+    display: inline-block;
     margin-left: 3px;
     overflow: visible;
     vertical-align: middle;

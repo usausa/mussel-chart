@@ -55,6 +55,20 @@ public sealed partial class StyleSheetTests
         Assert.Contains(declaration, body, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("MusselChartView.razor.css", ".mussel-legend-marker", "display: inline-block;")]
+    [InlineData("MusselChartView.razor.css", ".mussel-legend-arrow", "display: inline-block;")]
+    [InlineData("MusselRadialBarView.razor.css", ".mussel-radial-sweep div", "-webkit-print-color-adjust: exact;")]
+    [InlineData("MusselRadialBarView.razor.css", ".mussel-radial-sweep div", " print-color-adjust: exact;")]
+    public void PartsKeepTheirLookUnderTheStylesOfThePageAndOnPaper(string file, string selector, string declaration)
+    {
+        var css = File.ReadAllText(Path.Combine(TestPaths.Root, "MusselChart", file));
+
+        var body = Rule().Matches(css).First(x => x.Groups["selector"].Value.Trim() == selector).Groups["body"].Value;
+
+        Assert.Contains(declaration, body, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AxisTitlesAreWrittenAsTheLabelsAre()
     {

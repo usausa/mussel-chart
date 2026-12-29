@@ -298,7 +298,7 @@ public sealed partial class MusselRadarChartView
 
     private void ToggleSeries(string key)
     {
-        if (!LegendToggleEnabled || (seriesList.Find(x => String.Equals(x.LegendKey, key, StringComparison.Ordinal)) is not { } series))
+        if (!LegendToggleEnabled || (seriesList.Find(x => String.Equals(x.LegendKey, key, StringComparison.Ordinal)) is not { IsVisible: true } series))
         {
             return;
         }

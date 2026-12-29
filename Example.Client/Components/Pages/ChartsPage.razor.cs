@@ -14,6 +14,14 @@ public sealed partial class ChartsPage
         new() { Value = 80, Level = ChartThresholdLevel.Warning, Label = "80%", YAxis = ChartAxisTarget.Secondary }
     ];
 
+    private static readonly ChartThreshold[] UsageThresholds =
+    [
+        new() { Value = 60, Level = ChartThresholdLevel.Warning },
+        new() { Value = 80, Level = ChartThresholdLevel.Critical }
+    ];
+
+    private static readonly ChartThreshold[] ProfitThresholds = [new() { Color = "#E02F44" }, new() { Value = 0, Color = "#56A64B" }];
+
     private static readonly WeatherPoint[] Weather = CreateWeather();
 
     private static readonly ValuePoint[] Setpoints =
@@ -33,6 +41,10 @@ public sealed partial class ChartsPage
     private static readonly SensorPoint[] Sensors = CreateSensors();
 
     private static readonly LatencyPoint[] Latency = CreateLatency();
+
+    private static readonly UsagePoint[] Usages = CreateUsages();
+
+    private static readonly SensorPoint[] Missing = CreateMissing();
 
     private static readonly ValuePoint[] Empty = [];
 
@@ -86,6 +98,24 @@ public sealed partial class ChartsPage
                 Math.Round(0.05 * Math.Pow(10, 2.2 * (0.5 + (0.5 * Math.Sin((i * 0.3) + 1)))), 4)))
             .ToArray();
 
+    private static UsagePoint[] CreateUsages() =>
+        Enumerable.Range(0, 97)
+            .Select(static i => new UsagePoint(
+                new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Unspecified).AddMinutes(i * 15),
+                Math.Round(52 + (30 * Math.Sin((i - 20) * Math.PI / 32)) + (((i * 7) % 11) - 5)),
+                Math.Round(38 + (i * 0.28) + (((i * 5) % 7) * 0.5))))
+            .ToArray();
+
+    private static SensorPoint[] CreateMissing() =>
+        Enumerable.Range(0, 25)
+            .Select(static i => (Time: new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Unspecified).AddHours(i), Drop: i is 5 or 13 or 14 or 15 or 16))
+            .Select(static (x, i) => new SensorPoint(
+                x.Time,
+                x.Drop ? Double.NaN : Math.Round(62 + (8 * Math.Sin(i * 0.5)), 1),
+                x.Drop ? Double.NaN : Math.Round(40 + (6 * Math.Cos(i * 0.45)), 1),
+                x.Drop ? Double.NaN : Math.Round(18 + (6 * Math.Sin(i * 0.6)), 1)))
+            .ToArray();
+
     private static ValuePoint[] CreateSeconds()
     {
         var start = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Local).ToUniversalTime();
@@ -110,6 +140,8 @@ public sealed partial class ChartsPage
     private sealed record SensorPoint(DateTime Time, double First, double Second, double Third);
 
     private sealed record LatencyPoint(DateTime Time, double Median, double Tail);
+
+    private sealed record UsagePoint(DateTime Time, double Cpu, double Memory);
 
     private sealed record ValuePoint(DateTime Time, double Value);
 }

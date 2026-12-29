@@ -51,6 +51,27 @@ public sealed partial class MusselChartView
         return true;
     }
 
+    private bool ResumesCurve()
+    {
+        foreach (var (state, _, start, count) in reads)
+        {
+            if (!state.ConnectsNulls || state.Downsampled || !state.Visible || (state.Series.StackKey is null) || (state.Series.Options.Interpolation != ChartLineInterpolation.Smooth) || (state.Points.Count == 0) || Double.IsFinite(state.Points[^1].Value))
+            {
+                continue;
+            }
+
+            for (var i = start; i < start + count; i++)
+            {
+                if (Double.IsFinite(state.Data[i].Value))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private bool IsAscending(SeriesState? appendedTo, List<ChartPointData> data, int start, int count)
     {
         var time = xKind == ChartXKind.Time;
@@ -364,7 +385,7 @@ public sealed partial class MusselChartView
             var from = member.ScanFrom < 0 ? 0 : FindSequence(points, member.ScanFrom);
             if (Double.IsFinite(window.Start))
             {
-                from = Math.Max(from, FindPosition(points, window.Start, false) - 1);
+                from = Math.Max(from, member.SkipNulls(FindPosition(points, window.Start, false) - 1, -1));
             }
 
             var to = points.Count - 1;
@@ -372,7 +393,7 @@ public sealed partial class MusselChartView
             {
                 var beyond = FindPosition(points, window.End, true);
                 open &= beyond >= points.Count;
-                to = Math.Min(to, beyond);
+                to = Math.Min(to, member.SkipNulls(beyond, 1));
             }
 
             groupCursors.Add(from);
@@ -447,11 +468,11 @@ public sealed partial class MusselChartView
             }
 
             keptIndexes.Clear();
-            CollectKept(state.Points, from, to);
+            CollectKept(state, from, to, state.ConnectsNulls);
             BeginEmit(state, from, provisional);
             foreach (var index in keptIndexes)
             {
-                EmitPoint(state, state.Points[index]);
+                EmitPoint(state, index);
             }
 
             EndEmit(state, provisional);
@@ -463,7 +484,7 @@ public sealed partial class MusselChartView
         {
             keptIndexes.Clear();
             var points = group[m].Points;
-            CollectKept(points, groupCursors[m], groupRuns[m]);
+            CollectKept(group[m], groupCursors[m], groupRuns[m], false);
             foreach (var index in keptIndexes)
             {
                 keptKeys.Add(KeyOf(points[index]));
@@ -486,7 +507,7 @@ public sealed partial class MusselChartView
                 var point = state.Points[i];
                 if (!Double.IsFinite(point.Value) || keptKeys.Contains(KeyOf(point)))
                 {
-                    EmitPoint(state, point);
+                    EmitPoint(state, i);
                 }
             }
 
@@ -494,8 +515,9 @@ public sealed partial class MusselChartView
         }
     }
 
-    private void CollectKept(List<SeriesPoint> points, int from, int to)
+    private void CollectKept(SeriesState state, int from, int to, bool connected)
     {
+        var points = state.Points;
         var first = -1;
         var low = -1;
         var high = -1;
@@ -505,10 +527,21 @@ public sealed partial class MusselChartView
             var point = points[i];
             if (!Double.IsFinite(point.Value))
             {
+                if (connected)
+                {
+                    continue;
+                }
+
                 AddKept(first, low, high, last);
                 first = -1;
                 keptIndexes.Add(i);
                 continue;
+            }
+
+            if ((first >= 0) && state.IsCut(points[last], point))
+            {
+                AddKept(first, low, high, last);
+                first = -1;
             }
 
             if (first < 0)
@@ -575,13 +608,16 @@ public sealed partial class MusselChartView
         }
     }
 
-    private void EmitPoint(SeriesState state, in SeriesPoint point)
+    private void EmitPoint(SeriesState state, int index)
     {
+        var point = state.Points[index];
         if (!Double.IsFinite(point.Value))
         {
-            state.Gap = true;
+            state.Gap = state.Gap || !state.ConnectsNulls;
             return;
         }
+
+        state.Gap = state.Gap || state.StartsLine(index);
 
         var log = IsLogOf(state);
         var text = FormatX(point.X);

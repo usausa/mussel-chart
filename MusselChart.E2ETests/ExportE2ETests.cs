@@ -102,6 +102,23 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task TheBarsOfAGaugeAndTheColorOfATileLieOnWholePixels(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await sample.Page.AddStyleTagAsync(new() { Content = ".mussel-gauge, .mussel-stat { margin: 0.35px 0.4px 0 0.3px; }" });
+
+        foreach (var view in new[] { "gauge", "stat" })
+        {
+            var rects = RectPattern().Matches(await SvgAsync(sample, view)).Select(static x => x.Groups.Values.Skip(1).Select(static y => Double.Parse(y.Value, CultureInfo.InvariantCulture)).ToArray()).ToList();
+
+            Assert.NotEmpty(rects);
+            Assert.All(rects, static x => Assert.Equal([Math.Round(x[1]), Math.Round(x[1] + x[3])], [x[1], Math.Round(x[1] + x[3], 2)]));
+            Assert.Contains(rects, static x => (x[2] > 50) && (Math.Abs(x[0] + x[2] - Math.Round(x[0] + x[2])) < 0.011));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task TheLegendSwitchLeavesTheLegendsOut(string mode)
     {
         var sample = await OpenAsync(string.Empty, mode);
@@ -230,6 +247,9 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
         await Expect(sample.Message("chart")).ToHaveTextAsync("The image is too large for the browser.");
         await Expect(sample.Probes).ToHaveCountAsync(0);
     }
+
+    [GeneratedRegex("<rect x=\"([-0-9.]+)\" y=\"([-0-9.]+)\" width=\"([0-9.]+)\" height=\"([0-9.]+)\"")]
+    private static partial Regex RectPattern();
 
     [GeneratedRegex("^<svg[^>]* width=\"([0-9]+)\" height=\"([0-9]+)\"")]
     private static partial Regex SizePattern();

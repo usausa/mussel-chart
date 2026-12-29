@@ -44,6 +44,8 @@ internal readonly record struct ChunkPoint(long Sequence, string XText, double X
 
     public long OwnerSequence { get; init; }
 
+    public long OwnerPrevious { get; init; }
+
     public double OwnerTangent { get; init; }
 
     public bool Thinned { get; init; }
@@ -66,6 +68,10 @@ internal sealed class SeriesChunk
     private ChunkPoint? after;
 
     private bool continued;
+
+    private SeriesTones? markerTones;
+
+    private string[] markerPaths = [];
 
     public SeriesChunk(long key, int capacity, ChartLineInterpolation interpolation, bool area, bool stacked, bool timeX)
     {
@@ -110,6 +116,22 @@ internal sealed class SeriesChunk
     {
         get => field ??= CreateMarkerPath();
         private set;
+    }
+
+    public string MarkerPathOf(SeriesTones? tones, int index)
+    {
+        if (tones is not { Count: > 1 })
+        {
+            return MarkerPath;
+        }
+
+        if (!ReferenceEquals(tones, markerTones))
+        {
+            markerTones = tones;
+            markerPaths = CreateMarkerPaths(tones);
+        }
+
+        return markerPaths[index];
     }
 
     public void Continue(SeriesChunk previous)
@@ -243,6 +265,7 @@ internal sealed class SeriesChunk
         LinePath = null;
         AreaPath = null;
         MarkerPath = null;
+        markerTones = null;
     }
 
     private double Tangent(int index, bool bottom)
@@ -317,7 +340,7 @@ internal sealed class SeriesChunk
             var point = points[i];
             var previous = points[i - 1];
             var shared = (previous.Owner is not null) && ReferenceEquals(previous.Owner, point.Owner);
-            var owned = shared && !point.Thinned && (point.OwnerSequence == previous.OwnerSequence + 1);
+            var owned = shared && !point.Thinned && (point.OwnerPrevious == previous.OwnerSequence);
             var shape = owned || (shared && point.Thinned) ? previous.Owner!.Series.Options.Interpolation : interpolation;
             if ((shape == ChartLineInterpolation.Smooth) && (point.X > previous.X))
             {
@@ -361,6 +384,17 @@ internal sealed class SeriesChunk
         return ChartStringBuilder.ToStringAndReturn(builder);
     }
 
+    private string[] CreateMarkerPaths(SeriesTones tones)
+    {
+        var builders = new StringBuilder?[tones.Count];
+        for (var i = continued ? 1 : 0; i < points.Count; i++)
+        {
+            AppendMarker(builders[tones.IndexAt(points[i].Top)] ??= ChartStringBuilder.Rent(), points[i].XText, points[i].Top);
+        }
+
+        return Array.ConvertAll(builders, static x => x is null ? string.Empty : ChartStringBuilder.ToStringAndReturn(x));
+    }
+
     private StringBuilder AppendPoint(StringBuilder builder, double x, double y) =>
         timeX
             ? builder.Append(ChartFormat.Coordinate(x)).Append(',').Append(CultureInfo.InvariantCulture, $"{y:G9}")
@@ -391,6 +425,8 @@ internal sealed class SeriesState
 
     private bool provisionalGap;
 
+    private string gradientPaint = string.Empty;
+
     private int chunksBefore;
 
     private int countBefore;
@@ -408,6 +444,10 @@ internal sealed class SeriesState
     private double valueRangeMinimum;
 
     private double valueRangeMaximum;
+
+    private double writtenBarOffset = Double.NaN;
+
+    private double writtenBarWidth = Double.NaN;
 
     private StatisticsKey statisticsKey = new(-1, Double.NaN, Double.NaN);
 
@@ -434,6 +474,8 @@ internal sealed class SeriesState
 
     public bool Visible { get; set; }
 
+    public bool Named { get; set; }
+
     public bool Gap { get; set; } = true;
 
     public bool Downsampled { get; set; }
@@ -444,15 +486,37 @@ internal sealed class SeriesState
 
     public string Color { get; set; } = string.Empty;
 
+    public string LegendColor { get; private set; } = string.Empty;
+
+    public string GroupColor { get; private set; } = string.Empty;
+
+    public string Paint { get; private set; } = string.Empty;
+
+    public SeriesTones? Tones { get; private set; }
+
+    public string? GradientId { get; private set; }
+
+    public string GradientStart { get; private set; } = string.Empty;
+
+    public string GradientEnd { get; private set; } = string.Empty;
+
+    public bool HasGradient { get; private set; }
+
+    public List<ToneStop> GradientStops { get; } = [];
+
+    public bool Shares { get; set; }
+
+    public int ToneCount => Tones?.Count ?? 1;
+
     public string ThicknessText { get; private set; } = string.Empty;
 
     public string OpacityText { get; private set; } = string.Empty;
 
     public int BarSlot { get; set; }
 
-    public double BarOffset { get; private set; } = Double.NaN;
+    public double BarOffset { get; private set; }
 
-    public double BarWidth { get; private set; } = Double.NaN;
+    public double BarWidth { get; private set; }
 
     public string BarOffsetText { get; private set; } = string.Empty;
 
@@ -471,6 +535,12 @@ internal sealed class SeriesState
     public int PointsVersion { get; private set; }
 
     public int NonFinite { get; private set; }
+
+    public bool ConnectsNulls { get; private set; }
+
+    public long LongestGap { get; private set; } = Int64.MaxValue;
+
+    public bool HasCuts { get; private set; }
 
     public List<SeriesChunk> Chunks { get; private set; } = [];
 
@@ -504,7 +574,7 @@ internal sealed class SeriesState
 
     public bool MarksAll { get; set; }
 
-    public string IsolatedMarkerPath { get; private set; } = string.Empty;
+    public List<string> IsolatedMarkerPaths { get; } = [];
 
     public bool ScalesMarkers => (MarkerCap is null) && (PointMarkViews.Count > 0);
 
@@ -528,25 +598,94 @@ internal sealed class SeriesState
         }
     }
 
-    public void SetIsolatedMarkerPath(StringBuilder builder)
+    public void SetIsolatedMarkerPath(int index, StringBuilder builder)
     {
-        if (!builder.Equals(IsolatedMarkerPath.AsSpan()))
+        while (IsolatedMarkerPaths.Count <= index)
         {
-            IsolatedMarkerPath = builder.ToString();
+            IsolatedMarkerPaths.Add(string.Empty);
+        }
+
+        if (!builder.Equals(IsolatedMarkerPaths[index].AsSpan()))
+        {
+            IsolatedMarkerPaths[index] = builder.ToString();
         }
 
         ChartStringBuilder.Return(builder);
     }
 
-    public void PlaceBars(double offset, double width, bool position)
+    public void ApplyColor()
     {
-        if (BarOffset.Equals(offset) && BarWidth.Equals(width))
+        Tones = null;
+        HasGradient = false;
+        LegendColor = Color;
+        GroupColor = Color;
+        Paint = Color;
+    }
+
+    public void ApplyColor(SeriesTones tones, string legendColor)
+    {
+        Tones = tones;
+        HasGradient = false;
+        LegendColor = legendColor;
+        GroupColor = tones.Count == 1 ? tones[0] : Color;
+        Paint = GroupColor;
+    }
+
+    public void ApplyGradient(string id, double start, double end)
+    {
+        if (!String.Equals(GradientId, id, StringComparison.Ordinal))
+        {
+            GradientId = id;
+            gradientPaint = $"url(#{id})";
+        }
+
+        HasGradient = true;
+        Paint = gradientPaint;
+        GradientStart = ChartFormat.Position(start);
+        GradientEnd = ChartFormat.Position(end);
+        Tones!.AddStops(start, end, GradientStops);
+    }
+
+    public string ToneOf(int index) => Tones is null ? Color : Tones[index];
+
+    public string ColorOf(double value) => Tones is null ? Color : Tones.ColorOf(value);
+
+    public string? FillAt(double place) => Tones is { Count: > 1 } tones ? tones[tones.IndexAt(place)] : null;
+
+    public string? FillOf(in SeriesBar bar) => Tones is { Count: > 1 } tones ? tones.ColorOf(ValueOf(bar)) : null;
+
+    public double ValueOf(in SeriesBar bar) => Shares ? Math.Sign(bar.Value) * (bar.Top - bar.Bottom) : bar.Value;
+
+    public double ValueOf(in SeriesPoint point) => Shares ? Math.Sign(point.Value) * (point.Top - point.Bottom) : point.Value;
+
+    public double PaintedValueOf(in SeriesPoint point) => Series.Kind is ChartSeriesKind.Line or ChartSeriesKind.Area ? point.Top : ValueOf(point);
+
+    public double FindLast(double start, double end)
+    {
+        var (from, to) = FindPoints(start, end);
+        for (var i = to - 1; i >= from; i--)
+        {
+            var point = Points[i];
+            if (Double.IsFinite(point.Value) && (point.X >= start) && (point.X <= end))
+            {
+                return ValueOf(point);
+            }
+        }
+
+        return Double.NaN;
+    }
+
+    public void PlaceBars(double offset, double width, double scale, bool position)
+    {
+        BarOffset = offset / scale;
+        BarWidth = width / scale;
+        if (writtenBarOffset.Equals(offset) && writtenBarWidth.Equals(width))
         {
             return;
         }
 
-        BarOffset = offset;
-        BarWidth = width;
+        writtenBarOffset = offset;
+        writtenBarWidth = width;
         BarOffsetText = position ? ChartFormat.Position(offset) : ChartFormat.Coordinate(offset);
         BarWidthText = position ? ChartFormat.Position(width) : ChartFormat.Coordinate(width);
         BarTransform = String.Create(CultureInfo.InvariantCulture, $"translate({(position ? ChartFormat.Position(offset - (width / 2)) : ChartFormat.Coordinate(offset - (width / 2)))} 0)");
@@ -558,6 +697,43 @@ internal sealed class SeriesState
         Points.Add(point);
         PointsVersion++;
         NonFinite += Double.IsFinite(point.Value) ? 0 : 1;
+    }
+
+    public void ApplyGaps(bool time)
+    {
+        var current = Series.Options;
+        ConnectsNulls = current.ConnectNulls;
+        LongestGap = time && (current.MaxGap is { Ticks: > 0 } gap) ? gap.Ticks : Int64.MaxValue;
+        HasCuts = false;
+    }
+
+    public bool IsCut(in SeriesPoint from, in SeriesPoint to) => Math.Abs(to.Ticks - from.Ticks) > LongestGap;
+
+    public int FindLinked(int index, int step)
+    {
+        var linked = SkipNulls(index + step, step);
+        return (linked >= 0) && (linked < Points.Count) && Double.IsFinite(Points[linked].Value) && !IsCut(Points[index], Points[linked]) ? linked : -1;
+    }
+
+    public int SkipNulls(int index, int step)
+    {
+        while (ConnectsNulls && (index >= 0) && (index < Points.Count) && !Double.IsFinite(Points[index].Value))
+        {
+            index += step;
+        }
+
+        return index;
+    }
+
+    public bool StartsLine(int index)
+    {
+        if ((LongestGap == Int64.MaxValue) || (FindLinked(index, -1) >= 0))
+        {
+            return false;
+        }
+
+        HasCuts = HasCuts || (index > 0);
+        return true;
     }
 
     public (int From, int To) FindPoints(double start, double end) =>
@@ -739,7 +915,7 @@ internal sealed class SeriesState
         var first = Points[Math.Max(from - 1, 0)].Sequence;
         var last = Points[Math.Min(to, Points.Count - 1)].Sequence;
         ChunkStart = FindChunk(first, false);
-        ChunkEnd = FindChunk(last, true);
+        ChunkEnd = Math.Min(FindChunk(last, true) + (ConnectsNulls ? 1 : 0), Chunks.Count);
         BarStart = FindBar(first);
         BarEnd = FindBar(last + 1);
     }
@@ -1039,7 +1215,7 @@ internal sealed class SeriesState
         }
 
         PointMarks.RemoveRange(marks, PointMarks.Count - marks);
-        Gap = (Chunks.Count == 0) || (Points.Count == 0) || !Double.IsFinite(Points[^1].Value);
+        Gap = (Chunks.Count == 0) || (Points.Count == 0) || (!ConnectsNulls && !Double.IsFinite(Points[^1].Value));
         return false;
     }
 
@@ -1172,6 +1348,8 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, doubl
 
     public SelectionPicks? Picks { get; init; }
 
+    public double MinimumLength { get; init; }
+
     public string BarsClass => Picking ? "mussel-bars mussel-picking" : "mussel-bars";
 
     public string MarkersClass => Picking ? "mussel-markers mussel-picking" : "mussel-markers";
@@ -1187,7 +1365,7 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, doubl
     {
         var upward = (Kind == ChartSeriesKind.RangeBar) || (bar.Value >= 0);
         var clipped = IsClipped(bar);
-        if ((bar.BottomText is not null) && !clipped)
+        if ((bar.BottomText is not null) && !clipped && !IsThin(bar))
         {
             return (bar.BottomText, bar.HeightText, upward ? null : bar.BottomText);
         }
@@ -1198,7 +1376,11 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, doubl
         }
 
         var end = upward ? top : bottom;
-        if (clipped)
+        if (IsThin(bar))
+        {
+            (bottom, top) = Thicken(bottom, top);
+        }
+        else if (clipped)
         {
             (bottom, top) = Clamp(bottom, top);
         }
@@ -1218,7 +1400,11 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, doubl
             return false;
         }
 
-        if (IsClipped(bar))
+        if (IsThin(bar))
+        {
+            (bottom, top) = Thicken(bottom, top);
+        }
+        else if (IsClipped(bar))
         {
             (bottom, top) = Clamp(bottom, top);
         }
@@ -1261,6 +1447,15 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, doubl
         return (low, Math.Max(Math.Min(top, RangeHigh), low));
     }
 
+    private (double Bottom, double Top) Thicken(double bottom, double top)
+    {
+        var center = (bottom + top) / 2;
+        return (center - (MinimumLength / 2), center + (MinimumLength / 2));
+    }
+
+    private bool IsThin(in SeriesBar bar) =>
+        (Kind == ChartSeriesKind.RangeBar) && (Coordinate(bar.Top) - Coordinate(bar.Bottom) < MinimumLength);
+
     private bool IsClipped(in SeriesBar bar) =>
         (Kind is ChartSeriesKind.Bar or ChartSeriesKind.RangeBar) && ((Coordinate(bar.Bottom) < RangeLow) || (Coordinate(bar.Top) > RangeHigh));
 
@@ -1269,6 +1464,8 @@ internal sealed record SeriesView(SeriesState State, ChartSeriesKind Kind, doubl
 
 internal readonly record struct MarkerView(long Key, double X, double Size, string XText, string YText, string Cx, string Cy, string R, string? Path, string? OutsideText)
 {
+    public string? Color { get; init; }
+
     public string? Class { get; init; }
 }
 

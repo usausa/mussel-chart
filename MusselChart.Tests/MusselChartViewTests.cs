@@ -748,7 +748,7 @@ public sealed class MusselChartViewTests : BunitContext
         var cut = RenderLine(CreateBuffer(10, 10));
         await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
 
-        await cut.InvokeAsync(() => new ChartScriptBridge(cut.Instance).OnResize(812));
+        await cut.InvokeAsync(() => new ChartScriptBridge(cut.Instance).OnResize(812, null, 0));
 
         Assert.Contains("mussel-unmeasured", cut.Find("svg").ClassList);
     }

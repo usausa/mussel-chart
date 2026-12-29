@@ -37,6 +37,8 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
 
     private bool collecting;
 
+    private TimeZoneInfo? browserZone;
+
     protected ChartViewBase()
     {
         sources = new ChartSourceWatcher(InvokeAsync, StateHasChanged);
@@ -152,6 +154,14 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
         return base.SetParametersAsync(parameters);
     }
 
+    internal void Locate(string? zone, int offset)
+    {
+        if (!Measured)
+        {
+            browserZone = BrowserZone.Find(zone, offset);
+        }
+    }
+
     internal void OnResize(double value)
     {
         var rounded = Math.Floor(value);
@@ -212,6 +222,8 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
         var margin = Math.Max((end - start) / 2, 1);
         return (start <= 0) && (end >= DateTime.MaxValue.Ticks) ? Task.CompletedTask : ReportTimeRangeAsync(callback, start - margin, end + margin);
     }
+
+    private protected TimeZoneInfo ZoneOf(TimeZoneInfo? given) => given ?? browserZone ?? TimeZoneInfo.Local;
 
     private protected void TrackRange(DateTime? minimum, DateTime? maximum, TimeSpan? windowSize)
     {

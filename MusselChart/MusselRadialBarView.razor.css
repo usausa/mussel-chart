@@ -35,6 +35,8 @@
 .mussel-radial-sweep div {
     width: 100%;
     height: 100%;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
 }
 
 .mussel-radial-hit {

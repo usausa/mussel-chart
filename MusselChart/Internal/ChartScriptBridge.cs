@@ -5,10 +5,11 @@ using Microsoft.JSInterop;
 internal sealed class ChartScriptBridge(ChartViewBase view)
 {
     [JSInvokable]
-    public void OnResize(double value)
+    public void OnResize(double value, string? zone, int offset)
     {
         if (!view.IsDisposed)
         {
+            view.Locate(zone, offset);
             view.OnResize(value);
         }
     }

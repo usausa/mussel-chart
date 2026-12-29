@@ -114,12 +114,15 @@ public sealed partial class MusselChartView
                     continue;
                 }
 
-                dropped = view.Log && !(bar.Top > 0);
-                if (!dropped && view.TryGetBarRange(bar, out var low, out var high))
+                dropped = true;
+                if ((view.Log && !(bar.Top > 0)) || !view.TryGetBarRange(bar, out var low, out var high))
                 {
-                    var value = share ? Math.Sign(bar.Value) * (bar.Top - bar.Bottom) : bar.Value;
-                    labelItems.Add(new LabelItem(bar.Key, bar.X + state.BarOffset, low, high, value, range ? bar.Bottom : value) { Dimmed = view.Picking && !view.IsPicked(bar) });
+                    continue;
                 }
+
+                dropped = false;
+                var value = share ? Math.Sign(bar.Value) * (bar.Top - bar.Bottom) : bar.Value;
+                labelItems.Add(new LabelItem(bar.Key, bar.X + state.BarOffset, low, high, value, range ? bar.Bottom : value) { Painted = state.ValueOf(bar), Dimmed = view.Picking && !view.IsPicked(bar) });
             }
         }
         else
@@ -196,7 +199,7 @@ public sealed partial class MusselChartView
         var atHigh = view.Kind == ChartSeriesKind.RangeBar ? high : item.Value >= 0;
         if (TryPlaceBarLabel(view, item, atHigh, ChartText.Measure(text, DataLabelFontSize), axis.Map, plot, out var box, out var inside))
         {
-            AddDataLabel(axis, view.State, item.Key, !high, text, box, inside ? ChartColor.Contrast(view.State.Color) : null, inside && item.Dimmed);
+            AddDataLabel(axis, view.State, item.Key, !high, text, box, inside ? ChartColor.Contrast(view.State.ColorOf(item.Painted)) : null, inside && item.Dimmed);
         }
     }
 
@@ -242,7 +245,7 @@ public sealed partial class MusselChartView
         var (x2, y2) = map.MapFromOrigin(item.Position + half, item.High);
         var bar = new LabelBox(Math.Max(Math.Min(x1, x2), plot.Left), Math.Max(Math.Min(y1, y2), plot.Top), Math.Min(Math.Max(x1, x2), plot.Right), Math.Min(Math.Max(y1, y2), plot.Bottom));
         inside = true;
-        if ((bar.Right < bar.Left) || (bar.Bottom < bar.Top))
+        if ((bar.Right < bar.Left - LabelEdgeTolerance) || (bar.Bottom < bar.Top - LabelEdgeTolerance))
         {
             box = default;
             return false;
@@ -377,6 +380,8 @@ public sealed partial class MusselChartView
 
     private readonly record struct LabelItem(long Key, double Position, double Low, double High, double Value, double LowValue)
     {
+        public double Painted { get; init; }
+
         public bool Dimmed { get; init; }
     }
 

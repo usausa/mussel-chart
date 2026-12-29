@@ -286,7 +286,7 @@ public sealed partial class MusselStateTimelineView<TItem>
         var culture = Culture ?? CultureInfo.CurrentCulture;
         WatchSource(Items);
         BeginRender();
-        var zone = TimeZone ?? TimeZoneInfo.Local;
+        var zone = ZoneOf(TimeZone);
         layout.Update(new StateTimelineLayoutOptions
         {
             Mappings = ValueMappings,

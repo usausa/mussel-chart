@@ -126,7 +126,7 @@ public sealed partial class MusselChartView
         PrepareAnnotations();
         var appendable = (xKind == ChartXKind.Time) && (stackMode == ChartStackMode.Normal) && StacksShareSources(ordered);
         var appended = Read(ordered);
-        var rebuild = rebuildRequired || !appendable || !appended || !AppendsInOrder() || !CanRevise();
+        var rebuild = rebuildRequired || !appendable || !appended || !AppendsInOrder() || ResumesCurve() || !CanRevise();
         if (!rebuild && (OldestVisibleTicks() is { } oldest) && (oldest - baseTicks > RebaseTicks))
         {
             rebuild = true;
@@ -143,6 +143,7 @@ public sealed partial class MusselChartView
             foreach (var state in ordered)
             {
                 state.Clear();
+                state.ApplyGaps(xKind == ChartXKind.Time);
             }
 
             var leftmost = Double.PositiveInfinity;
@@ -152,6 +153,7 @@ public sealed partial class MusselChartView
                 foreach (var (state, _, start, count) in reads)
                 {
                     var numeric = state.Visible && (state.Series.XKind == ChartXKind.Number);
+                    state.Named = (xKind == ChartXKind.Category) && HasNames(CollectionsMarshal.AsSpan(state.Data).Slice(start, count));
                     foreach (ref readonly var point in CollectionsMarshal.AsSpan(state.Data).Slice(start, count))
                     {
                         if (numeric && Double.IsFinite(point.Number))
@@ -160,9 +162,9 @@ public sealed partial class MusselChartView
                             rightmost = Math.Max(rightmost, point.Number);
                         }
 
-                        if ((xKind == ChartXKind.Category) && (point.Category is { } category))
+                        if (state.Named)
                         {
-                            AddCategory(category);
+                            AddCategory(point.Category ?? string.Empty);
                         }
                     }
                 }
@@ -469,11 +471,24 @@ public sealed partial class MusselChartView
         return index;
     }
 
-    private int GetCategoryIndex(string? category, int position)
+    private static bool HasNames(ReadOnlySpan<ChartPointData> points)
     {
-        if (category is not null)
+        foreach (ref readonly var point in points)
         {
-            return AddCategory(category);
+            if (point.Category is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private int GetCategoryIndex(bool named, string? category, int position)
+    {
+        if (named)
+        {
+            return AddCategory(category ?? string.Empty);
         }
 
         while (categories.Count <= position)
@@ -488,7 +503,7 @@ public sealed partial class MusselChartView
     {
         ChartXKind.Time => state.Series.XKind == ChartXKind.Time ? (point.Ticks - baseTicks) / (double)TimeSpan.TicksPerSecond : Double.NaN,
         ChartXKind.Number => state.Series.XKind == ChartXKind.Number ? point.Number : Double.NaN,
-        _ => GetCategoryIndex(point.Category, position)
+        _ => GetCategoryIndex(state.Named, point.Category, position)
     };
 
     private long GetStackSlot(double x, in ChartPointData point) =>
@@ -714,16 +729,20 @@ public sealed partial class MusselChartView
         }
 
         state.AddPoint(new SeriesPoint(sequence, point.Ticks, x, value, top, bottom) { Owner = owner });
+        var finite = Double.IsFinite(value);
+        var starts = finite && state.StartsLine(state.Points.Count - 1);
         if (state.Downsampled || !state.Visible)
         {
             return;
         }
 
-        if (!Double.IsFinite(value))
+        if (!finite)
         {
-            state.Gap = true;
+            state.Gap = state.Gap || !state.ConnectsNulls;
             return;
         }
+
+        state.Gap = state.Gap || starts;
 
         var text = FormatX(x);
         var origin = ValueBaseOf(state);
@@ -745,6 +764,7 @@ public sealed partial class MusselChartView
         {
             Owner = owner,
             OwnerSequence = ownerSequence,
+            OwnerPrevious = GetOwnerPrevious(owner, ownerSequence),
             OwnerTangent = GetOwnerTangent(owner, ownerSequence, log) * scale / positionScale.Value
         };
         AddChunkPoint(state, entry, stackKey is not null);
@@ -809,6 +829,18 @@ public sealed partial class MusselChartView
         state.Bars.Add(new SeriesBar(sequence, text, lowText, heightText, low, high, value, slot, x));
     }
 
+    private static long GetOwnerPrevious(SeriesState? owner, long sequence)
+    {
+        if ((owner is null) || (!owner.ConnectsNulls && (owner.LongestGap == Int64.MaxValue)))
+        {
+            return sequence - 1;
+        }
+
+        var index = IndexOfSequence(owner.Points, sequence);
+        var previous = index < 0 ? -1 : owner.FindLinked(index, -1);
+        return previous < 0 ? -1 : owner.Points[previous].Sequence;
+    }
+
     private static double GetOwnerTangent(SeriesState? owner, long sequence, bool log)
     {
         if ((owner is null) || (owner.Series.Options.Interpolation != ChartLineInterpolation.Smooth))
@@ -817,33 +849,18 @@ public sealed partial class MusselChartView
         }
 
         var points = owner.Points;
-        var low = 0;
-        var high = points.Count - 1;
-        while (low <= high)
+        var index = IndexOfSequence(points, sequence);
+        if (index < 0)
         {
-            var middle = low + ((high - low) / 2);
-            var found = points[middle].Sequence;
-            if (found == sequence)
-            {
-                var point = points[middle];
-                var previous = middle > 0 ? points[middle - 1] : point;
-                var next = middle < points.Count - 1 ? points[middle + 1] : point;
-                var hasPrevious = (previous.Sequence == sequence - 1) && Double.IsFinite(previous.Value);
-                var hasNext = (next.Sequence == sequence + 1) && Double.IsFinite(next.Value);
-                return MonotoneCurve.Tangent(point.X, CoordinateOf(point.Top, log), hasPrevious ? previous.X : Double.NaN, CoordinateOf(previous.Top, log), hasNext ? next.X : Double.NaN, CoordinateOf(next.Top, log));
-            }
-
-            if (found < sequence)
-            {
-                low = middle + 1;
-            }
-            else
-            {
-                high = middle - 1;
-            }
+            return 0;
         }
 
-        return 0;
+        var point = points[index];
+        var before = owner.FindLinked(index, -1);
+        var after = owner.FindLinked(index, 1);
+        var previous = before >= 0 ? points[before] : point;
+        var next = after >= 0 ? points[after] : point;
+        return MonotoneCurve.Tangent(point.X, CoordinateOf(point.Top, log), before >= 0 ? previous.X : Double.NaN, CoordinateOf(previous.Top, log), after >= 0 ? next.X : Double.NaN, CoordinateOf(next.Top, log));
     }
 
     private (double Top, double Bottom, SeriesState? Owner, long OwnerSequence) Stack((ChartSeriesKind Kind, string Group, ChartAxisTarget Axis) key, long slot, double value, SeriesState state, long sequence)

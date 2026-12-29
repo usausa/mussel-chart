@@ -117,20 +117,29 @@
                                                 continue;
                                             }
 
-                                            <g class="@view.Class" data-color="@view.State.Color" data-kind="@view.Kind" data-axis="@view.Axis" data-step="@view.Step" data-series="@SeriesText(i)">
+                                            <g class="@view.Class" data-color="@view.State.Color" data-kind="@view.Kind" data-axis="@view.Axis" data-step="@view.Step" data-tones="@view.State.Tones?.Text" data-series="@SeriesText(i)">
+                                                @if (view.State.HasGradient)
+                                                {
+                                                    <linearGradient id="@view.State.GradientId" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="@view.State.GradientStart" y2="@view.State.GradientEnd">
+                                                        @foreach (var stop in view.State.GradientStops)
+                                                        {
+                                                            <stop offset="@stop.Offset" stop-color="@stop.Color" />
+                                                        }
+                                                    </linearGradient>
+                                                }
                                                 @if (view.Kind == ChartSeriesKind.Area)
                                                 {
                                                     <g class="mussel-fill">
                                                         @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
                                                         {
                                                             var chunk = view.State.Chunks[c];
-                                                            <path @key="chunk.Key" d="@chunk.AreaPath" fill="@view.State.Color" fill-opacity="@view.State.OpacityText" />
+                                                            <path @key="chunk.Key" d="@chunk.AreaPath" fill="@view.State.Paint" fill-opacity="@view.State.OpacityText" />
                                                         }
                                                     </g>
                                                 }
                                                 @if (view.Kind is ChartSeriesKind.Bar or ChartSeriesKind.RangeBar)
                                                 {
-                                                    <g class="@view.BarsClass" fill="@view.State.Color" transform="@view.State.BarTransform" data-offset="@view.State.BarOffsetText">
+                                                    <g class="@view.BarsClass" fill="@view.State.GroupColor" transform="@view.State.BarTransform" data-offset="@view.State.BarOffsetText">
                                                         @for (var b = view.State.BarStart; b < view.State.BarEnd; b++)
                                                         {
                                                             var bar = view.State.Bars[b];
@@ -140,7 +149,7 @@
                                                                 continue;
                                                             }
 
-                                                            <rect @key="bar.Key" class="@(view.IsPicked(bar) ? "mussel-selected" : null)" x="@bar.XText" y="@extent.Y" width="@view.State.BarWidthText" height="@extent.Height" data-y="@extent.End" />
+                                                            <rect @key="bar.Key" class="@(view.IsPicked(bar) ? "mussel-selected" : null)" x="@bar.XText" y="@extent.Y" width="@view.State.BarWidthText" height="@extent.Height" fill="@view.State.FillOf(bar)" data-y="@extent.End" />
                                                         }
                                                     </g>
                                                 }
@@ -150,33 +159,39 @@
                                                         @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
                                                         {
                                                             var chunk = view.State.Chunks[c];
-                                                            <path @key="chunk.Key" d="@chunk.LinePath" stroke="@view.State.Color" stroke-width="@view.State.ThicknessText" />
+                                                            <path @key="chunk.Key" d="@chunk.LinePath" stroke="@view.State.Paint" stroke-width="@view.State.ThicknessText" />
                                                         }
                                                     </g>
                                                     @if (view.State.MarksAll)
                                                     {
-                                                        <g class="mussel-point-markers mussel-point-caps" stroke="@view.State.Color" stroke-width="@view.State.MarkerWidthText" stroke-linecap="@view.State.MarkerCap">
-                                                            @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
-                                                            {
-                                                                var chunk = view.State.Chunks[c];
-                                                                <path @key="chunk.Key" d="@chunk.MarkerPath" />
-                                                            }
-                                                        </g>
+                                                        for (var t = 0; t < view.State.ToneCount; t++)
+                                                        {
+                                                            <g class="mussel-point-markers mussel-point-caps" stroke="@view.State.ToneOf(t)" stroke-width="@view.State.MarkerWidthText" stroke-linecap="@view.State.MarkerCap">
+                                                                @for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
+                                                                {
+                                                                    var chunk = view.State.Chunks[c];
+                                                                    <path @key="chunk.Key" d="@chunk.MarkerPathOf(view.State.Tones, t)" />
+                                                                }
+                                                            </g>
+                                                        }
                                                     }
                                                     else if (view.State.ScalesMarkers)
                                                     {
-                                                        <g class="mussel-point-markers mussel-point-shapes" fill="@view.State.Color">
+                                                        <g class="mussel-point-markers mussel-point-shapes" fill="@view.State.GroupColor">
                                                             @foreach (var mark in view.State.PointMarkViews)
                                                             {
-                                                                <path @key="mark.Key" d="@view.State.MarkerPath" style="@mark.Style" />
+                                                                <path @key="mark.Key" d="@view.State.MarkerPath" fill="@view.State.FillAt(mark.Y)" style="@mark.Style" />
                                                             }
                                                         </g>
                                                     }
                                                     else if (view.State.PointMarkViews.Count > 0)
                                                     {
-                                                        <g class="mussel-point-markers mussel-point-caps" stroke="@view.State.Color" stroke-width="@view.State.MarkerWidthText" stroke-linecap="@view.State.MarkerCap">
-                                                            <path d="@view.State.IsolatedMarkerPath" />
-                                                        </g>
+                                                        for (var t = 0; t < view.State.ToneCount; t++)
+                                                        {
+                                                            <g class="mussel-point-markers mussel-point-caps" stroke="@view.State.ToneOf(t)" stroke-width="@view.State.MarkerWidthText" stroke-linecap="@view.State.MarkerCap">
+                                                                <path d="@view.State.IsolatedMarkerPaths[t]" />
+                                                            </g>
+                                                        }
                                                     }
                                                 }
                                             </g>
@@ -191,17 +206,17 @@
                                         continue;
                                     }
 
-                                    <g class="@view.Class" data-color="@view.State.Color" data-kind="@view.Kind" data-axis="@view.Axis" data-series="@SeriesText(i)">
-                                        <g class="@view.MarkersClass" fill="@view.State.Color" fill-opacity="@view.State.OpacityText" stroke="@view.State.Color" transform="@view.MarkerTransform">
+                                    <g class="@view.Class" data-color="@view.State.Color" data-kind="@view.Kind" data-axis="@view.Axis" data-tones="@view.State.Tones?.Text" data-series="@SeriesText(i)">
+                                        <g class="@view.MarkersClass" fill="@view.State.GroupColor" fill-opacity="@view.State.OpacityText" stroke="@view.State.GroupColor" transform="@view.MarkerTransform">
                                             @foreach (var marker in view.Markers)
                                             {
                                                 if (marker.Path is null)
                                                 {
-                                                    <circle @key="marker.Key" class="@marker.Class" cx="@marker.Cx" cy="@marker.Cy" r="@marker.R" data-x="@marker.XText" data-y="@marker.YText" data-outside="@marker.OutsideText" />
+                                                    <circle @key="marker.Key" class="@marker.Class" cx="@marker.Cx" cy="@marker.Cy" r="@marker.R" fill="@marker.Color" stroke="@marker.Color" data-x="@marker.XText" data-y="@marker.YText" data-outside="@marker.OutsideText" />
                                                 }
                                                 else
                                                 {
-                                                    <path @key="marker.Key" class="@marker.Class" d="@marker.Path" data-x="@marker.XText" data-y="@marker.YText" data-outside="@marker.OutsideText" />
+                                                    <path @key="marker.Key" class="@marker.Class" d="@marker.Path" fill="@marker.Color" stroke="@marker.Color" data-x="@marker.XText" data-y="@marker.YText" data-outside="@marker.OutsideText" />
                                                 }
                                             }
                                         </g>

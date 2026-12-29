@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attach, attachKeys, barEntry, clipBounds, fillTooltip, fromPosition, horizontalTooltipLeft, hoverDots, inView, isSafeColor, nearestMarker, pathPoints, plotMatrix, readSeries, seenBounds, toPosition, viewOf } from '../../MusselChart/wwwroot/MusselChart.js';
+import { attach, attachKeys, barEntry, clipBounds, colorAt, fillTooltip, fromPosition, horizontalTooltipLeft, hoverDots, inView, isSafeColor, nearestMarker, pathPoints, plotMatrix, readSeries, seenBounds, toPosition, viewOf, zoneOf } from '../../MusselChart/wwwroot/MusselChart.js';
 
 const parentNode = { dataset: { offset: '0.5' } };
-const rect = (attributes, dataset) => ({ getAttribute: (name) => attributes[name], dataset, parentNode });
+const rect = (attributes, dataset) => ({ getAttribute: (name) => attributes[name] ?? null, dataset, parentNode });
 
 test('hover dots leave out the points outside the clip and the series without a point there', () => {
     const matrix = { a: 10, b: 0, c: 0, d: -1, e: 50, f: 200 };
@@ -80,6 +80,30 @@ test('the clip bounds come from the rect of the clip path', () => {
     assert.deepEqual(clipBounds(chart), { left: 40, top: 6, right: 630, bottom: 222 });
 });
 
+test('the first width and the ones after it are sent with the zone of the browser', () => {
+    const saved = [globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.cancelAnimationFrame, globalThis.requestAnimationFrame];
+    const calls = [];
+    let resize = null;
+    globalThis.ResizeObserver = class { constructor(heard) { resize = heard; } observe() { } disconnect() { } };
+    globalThis.MutationObserver = class { observe() { } disconnect() { } };
+    globalThis.cancelAnimationFrame = () => { };
+    globalThis.requestAnimationFrame = draw => draw();
+    try {
+        const element = { dataset: {}, addEventListener() { }, removeEventListener() { }, closest: () => null, querySelectorAll: () => [], querySelector: () => null };
+        attach(element, { invokeMethodAsync: async (...args) => { calls.push(args); } });
+        for (const width of [0, 640.6, 640.2, 500]) {
+            resize([{ contentRect: { width } }]);
+        }
+
+        const id = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const offset = -new Date().getTimezoneOffset();
+        assert.deepEqual(calls, [['OnResize', 640, id, offset], ['OnResize', 500, id, offset]]);
+        assert.deepEqual(zoneOf(), { id, offset });
+    } finally {
+        [globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.cancelAnimationFrame, globalThis.requestAnimationFrame] = saved;
+    }
+});
+
 test('the root loses its mark when the script is disposed', () => {
     const saved = [globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.cancelAnimationFrame];
     globalThis.ResizeObserver = class { observe() { } disconnect() { } };
@@ -99,9 +123,24 @@ test('the root loses its mark when the script is disposed', () => {
 });
 
 test('the dot of a bar is on its upper end, or on the value that a cut bar or a bar below zero keeps', () => {
-    assert.deepEqual(barEntry(rect({ x: '1', y: '10', height: '4' }, {})), { y: 14, center: 1.5 });
-    assert.deepEqual(barEntry(rect({ x: '2', y: '-3', height: '3' }, { y: '-3' })), { y: -3, center: 2.5 });
-    assert.deepEqual(barEntry(rect({ x: '1', y: '0', height: '600' }, { y: '700' })), { y: 700, center: 1.5 });
+    assert.deepEqual(barEntry(rect({ x: '1', y: '10', height: '4' }, {})), { y: 14, center: 1.5, color: null });
+    assert.deepEqual(barEntry(rect({ x: '2', y: '-3', height: '3' }, { y: '-3' })), { y: -3, center: 2.5, color: null });
+    assert.deepEqual(barEntry(rect({ x: '1', y: '0', height: '600' }, { y: '700' })), { y: 700, center: 1.5, color: null });
+});
+
+test('a dot takes the color of its height, and a bar its own', () => {
+    const tones = ['#000', '10', '#111', '20', '#222'];
+    assert.deepEqual([9.9, 10, 19.9, 20, 1e9, -1e9].map(y => colorAt({ color: '#fff', tones }, y)), ['#000', '#111', '#111', '#222', '#222', '#000']);
+    assert.equal(colorAt({ color: '#fff', tones: ['#111'] }, 5), '#111');
+    assert.equal(colorAt({ color: '#fff', tones: null }, 5), '#fff');
+
+    const matrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    const bounds = { left: 0, top: 0, right: 100, bottom: 100 };
+    const series = [
+        { color: '#fff', tones, values: new Map([[1, { y: 15 }]]) },
+        { color: '#fff', tones, values: new Map([[1, { y: 15, center: 2, color: '#333' }]]) },
+    ];
+    assert.deepEqual(hoverDots(series, 1, matrix, bounds).map(dot => dot[2]), ['#111', '#333']);
 });
 
 test('a series reads the places of its lines, bars and markers with its color, kind and plot', () => {
@@ -113,12 +152,13 @@ test('a series reads the places of its lines, bars and markers with its color, k
         '.mussel-markers > *': [element({}, { x: '4', y: '10' })],
     };
     const group = (axis, dataset) => ({ dataset: { ...dataset, axis }, closest: () => plots[axis], querySelectorAll: (selector) => (axis === undefined ? parts[selector] : []) });
-    const groups = [group(undefined, { color: '#fff', kind: 'Bar' }), group('secondary', {})];
+    const groups = [group(undefined, { color: '#fff', kind: 'Bar' }), group('secondary', { tones: '["#000","1","#111"]' })];
 
     const [first, second] = readSeries({ querySelectorAll: () => groups, querySelector: () => null });
 
-    assert.deepEqual([...first.values], [[0, { y: 0 }], [1, { y: 65 }], [2, { y: 3 }], [3, { y: 5, center: 3.5 }], [4, { y: 10 }]]);
+    assert.deepEqual([...first.values], [[0, { y: 0 }], [1, { y: 65 }], [2, { y: 3 }], [3, { y: 5, center: 3.5, color: null }], [4, { y: 10 }]]);
     assert.deepEqual([first.color, first.kind, first.group, first.plot], ['#fff', 'Bar', groups[0], plots.undefined]);
+    assert.deepEqual([first.tones, second.tones], [null, ['#000', '1', '#111']]);
     assert.deepEqual([second.color, second.kind, second.group, second.plot], ['#B5B3AA', 'Line', groups[1], plots.secondary]);
 });
 
@@ -272,6 +312,7 @@ function openPointerChart(dataset, prepare) {
     globalThis.Node = { ELEMENT_NODE: 1 };
     globalThis.document = {
         createElementNS: () => ({ attributes: {}, children: [], setAttribute(name, value) { this.attributes[name] = value; }, appendChild(child) { this.children.push(child); } }),
+        querySelectorAll: () => [],
         elementFromPoint: (x, y) => {
             probes.push([x, y]);
             return null;
@@ -1601,6 +1642,32 @@ test('a chart without a tooltip asks nothing and one whose tooltip is turned off
             assert.deepEqual([before, seen()], [true, { lines }]);
         }, places);
     }
+});
+
+test('a chart that goes away while it is pointed at or moved by the keys leaves nothing in its group', async () => {
+    const seen = async (use, gone = first => first.chart.attached.dispose()) => {
+        const first = openWideChart({ group: 'g', groupMode: 'tooltip', keys: 'x' }, scrollerOf('50 10 450 200'));
+        const second = openWideChart({ group: 'g', groupMode: 'tooltip' }, scrollerOf('50 10 450 200'));
+        try {
+            globalThis.document.querySelectorAll = () => [first.chart.element, second.chart.element];
+            await use(first, second);
+            const before = second.seen().lines;
+            gone(first);
+            return [before, second.seen().lines];
+        } finally {
+            second.close();
+            first.close();
+        }
+    };
+
+    assert.deepEqual(await seen(first => first.fire('pointermove', { clientX: 200, clientY: 50 })), [[390], []]);
+    assert.deepEqual(await seen(first => {
+        const tools = keyTools(first);
+        tools.focus();
+        tools.down('ArrowRight');
+        tools.restore();
+    }).then(([before, after]) => [before.length, after]), [1, []]);
+    assert.deepEqual(await seen((first, second) => second.fire('pointermove', { clientX: 200, clientY: 50 })), [[390], [390]]);
 });
 
 test('each chart of a group is asked for its own point and only when the group shows tooltips', async () => {

@@ -14,6 +14,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
     private const double ValueCharWidth = 7.5;
 
+    private const double ValueFontSize = 12;
+
     private const double ValueLineHeight = 16;
 
     private readonly string idPrefix = "mussel-" + Guid.NewGuid().ToString("N")[..12];
@@ -252,7 +254,7 @@ public sealed partial class MusselBarGaugeView : IDisposable
         var items = ReadItems();
         selection.Resolve(Selectable, items);
         var picking = selection.Indexes.Count > 0;
-        var longest = 0;
+        var widest = 0d;
         for (var i = 0; i < items.Count; i++)
         {
             var item = items[i];
@@ -289,7 +291,7 @@ public sealed partial class MusselBarGaugeView : IDisposable
                 ChartBarGaugeValueMode.ValueOfMaximum => $"{FormatValue(item.Value, culture)} / {FormatValue(maximum, culture)}",
                 _ => FormatValue(item.Value, culture)
             };
-            longest = Math.Max(longest, text.Length);
+            widest = Math.Max(widest, ChartText.Reserve(text, ValueCharWidth, ValueFontSize));
             var target = (item.Target is { } goal) && scaled ? ToPercent(((goal / 2) - (Minimum / 2)) / range) : null;
             rows.Add(new GaugeRow(
                 item.Label,
@@ -305,7 +307,7 @@ public sealed partial class MusselBarGaugeView : IDisposable
                 Selectable ? taps[i] : default));
         }
 
-        valueWidth = ChartFormat.Pixel(Math.Max(longest, 3) * ValueCharWidth);
+        valueWidth = ChartFormat.Pixel(Math.Max(widest, 3 * ValueCharWidth));
     }
 
     private List<ChartEntry> ReadItems()

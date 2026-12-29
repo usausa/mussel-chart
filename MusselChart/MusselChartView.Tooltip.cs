@@ -168,7 +168,7 @@ public sealed partial class MusselChartView
     {
         var (format, formatter) = ValueFormatOf(view.State.Series);
         var value = ChartFormat.Value(point.Value, format, formatter, culture);
-        return new ChartTipRow(view.State.Color, view.State.Series.Title, view.Kind switch
+        return new ChartTipRow(view.State.ColorOf(view.State.PaintedValueOf(point)), view.State.Series.Title, view.Kind switch
         {
             ChartSeriesKind.RangeBar => $"{ChartFormat.Value(point.Bottom, format, formatter, culture)} – {value}",
             ChartSeriesKind.Bubble => $"{value} ({CompactNumberFormat.Format(size, culture)})",

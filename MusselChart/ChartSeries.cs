@@ -33,6 +33,12 @@ public abstract class ChartSeries : ComponentBase, IDisposable
     public ChartAxisTarget YAxis { get; set; }
 
     [Parameter]
+    public IReadOnlyList<ChartThreshold>? Thresholds { get; set; }
+
+    [Parameter]
+    public ChartColorBy ColorBy { get; set; }
+
+    [Parameter]
     public bool TrackItemChanges { get; set; } = true;
 
     internal abstract ChartSeriesKind Kind { get; }
@@ -82,13 +88,13 @@ public abstract class ChartSeries : ComponentBase, IDisposable
                 DataVersion++;
             }
 
-            Chart?.InvalidateSeries(!ReferenceEquals(current.Source, options.Source) || (current.XKind != options.XKind) || (current.IsVisible != options.IsVisible) || (current.YAxis != options.YAxis) || (current.Interpolation != options.Interpolation) || !String.Equals(current.Stack, options.Stack, StringComparison.Ordinal));
+            Chart?.InvalidateSeries(!ReferenceEquals(current.Source, options.Source) || (current.XKind != options.XKind) || (current.IsVisible != options.IsVisible) || (current.YAxis != options.YAxis) || (current.Interpolation != options.Interpolation) || (current.ConnectNulls != options.ConnectNulls) || (current.MaxGap != options.MaxGap) || !String.Equals(current.Stack, options.Stack, StringComparison.Ordinal));
         }
 
         options = current;
     }
 
-    internal virtual SeriesOptions CreateOptions() => new(Title, Color, IsVisible, LegendVisible, ValueFormat, ValueFormatter, Source, XKind, 0, 0, null, false) { YAxis = YAxis, Tracked = TrackItemChanges };
+    internal virtual SeriesOptions CreateOptions() => new(Title, Color, IsVisible, LegendVisible, ValueFormat, ValueFormatter, Source, XKind, 0, 0, null, false) { YAxis = YAxis, Tracked = TrackItemChanges, Thresholds = Thresholds, ColorBy = ColorBy };
 
     private protected void RequestRender() => Chart?.RequestDataRender();
 
@@ -185,9 +191,15 @@ public class LineSeries<TItem> : XySeries<TItem>
     [Parameter]
     public ChartMarkerShape MarkerShape { get; set; }
 
+    [Parameter]
+    public bool ConnectNulls { get; set; }
+
+    [Parameter]
+    public TimeSpan? MaxGap { get; set; }
+
     internal override ChartSeriesKind Kind => ChartSeriesKind.Line;
 
-    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = Thickness, Live = LiveIndicatorVisible, Interpolation = Interpolation, ShowMarkers = ShowMarkers, MarkerSize = MarkerSize, Shape = MarkerShape };
+    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = Thickness, Live = LiveIndicatorVisible, Interpolation = Interpolation, ShowMarkers = ShowMarkers, MarkerSize = MarkerSize, Shape = MarkerShape, ConnectNulls = ConnectNulls, MaxGap = MaxGap };
 }
 
 public sealed class AreaSeries<TItem> : LineSeries<TItem>

@@ -54,6 +54,14 @@ internal sealed record SeriesOptions(
 
     public bool SizeIncludesZero { get; init; }
 
+    public IReadOnlyList<ChartThreshold>? Thresholds { get; init; }
+
+    public ChartColorBy ColorBy { get; init; }
+
+    public bool ConnectNulls { get; init; }
+
+    public TimeSpan? MaxGap { get; init; }
+
     public SeriesSelectors Selectors { get; init; }
 
     public ChartAxisTarget YAxis { get; init; }

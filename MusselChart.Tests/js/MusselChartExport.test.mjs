@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arcPath, arcToCubics, canDrawAt, escapeXml, num, outerBox, parseColor, pathSegments, sweepPieces, transformPath, unrolledLayout } from '../../MusselChart/wwwroot/MusselChartExport.js';
+import { arcPath, arcToCubics, canDrawAt, escapeXml, num, outerBox, parseColor, pathSegments, pixelBox, sweepPieces, transformPath, unrolledLayout } from '../../MusselChart/wwwroot/MusselChartExport.js';
 
 const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-6, `${message ?? ''} ${actual} is not ${expected}`);
 const nearBounds = (actual, expected) => {
@@ -283,6 +283,17 @@ test('an image grows by whole pixels for what sticks out more than a pixel', () 
 test('an edge is compared at the precision of the written numbers', () => {
     assert.deepEqual(outerBox({ left: -1.000004, top: 0, right: 507.0000038, bottom: 48 }, 506, 48), { x: 0, y: 0, width: 506, height: 48 });
     assert.deepEqual(outerBox({ left: 0, top: 0, right: 508.0000038, bottom: 48 }, 506, 48), { x: 0, y: 0, width: 508, height: 48 });
+});
+
+test('a drawing inside a page takes the whole pixels the browser draws it on', () => {
+    const box = { left: 10.25, top: 20.75, right: 110.75, bottom: 28.25 };
+    assert.deepEqual(pixelBox(box, true, true), { left: 10, top: 21, right: 111, bottom: 28 });
+    assert.deepEqual(pixelBox(box, true, false), { left: 10, top: 21, right: 111, bottom: 28.5 });
+    assert.deepEqual(pixelBox(box, false, true), { left: 10, top: 21, right: 110.5, bottom: 28 });
+    const thin = { left: 10.1, top: 20.6, right: 10.3, bottom: 28.6 };
+    assert.equal(pixelBox(thin, true, true), thin);
+    const flat = { left: 10.1, top: 20.6, right: 14.3, bottom: 20.7 };
+    assert.equal(pixelBox(flat, true, true), flat);
 });
 
 test('a canvas can draw at a point only when the pixel reads back', () => {

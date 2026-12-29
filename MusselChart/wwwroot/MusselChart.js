@@ -9,6 +9,7 @@ let keyed = null;
 
 export function attach(element, dotnet) {
     const state = { width: 0, frame: 0, target: null, last: null };
+    const zone = zoneOf();
     state.observer = new ResizeObserver(entries => {
         const width = Math.floor(entries[0].contentRect.width);
         if (width <= 0 || width === state.width) {
@@ -17,7 +18,7 @@ export function attach(element, dotnet) {
 
         state.width = width;
         cancelAnimationFrame(state.frame);
-        state.frame = requestAnimationFrame(() => dotnet.invokeMethodAsync('OnResize', width).catch(() => { }));
+        state.frame = requestAnimationFrame(() => dotnet.invokeMethodAsync('OnResize', width, zone.id, zone.offset).catch(() => { }));
     });
     state.observer.observe(element);
 
@@ -766,6 +767,10 @@ export function attach(element, dotnet) {
     return { dispose: () => detach(element, state) };
 }
 
+export function zoneOf() {
+    return { id: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null, offset: -new Date().getTimezoneOffset() };
+}
+
 function detach(element, state) {
     state.observer.disconnect();
     state.mutations.disconnect();
@@ -787,6 +792,10 @@ function detach(element, state) {
     element.removeEventListener('focusin', state.focus);
     element.removeEventListener('focusout', state.blur);
     state.lists();
+    if (state.last !== null || state.cursor !== null) {
+        state.conceal();
+    }
+
     state.forget();
     state.stop();
     state.settle();
@@ -1301,12 +1310,26 @@ export function readSeries(chart) {
 
         return {
             color: group.dataset.color ?? '#B5B3AA',
+            tones: group.dataset.tones === undefined ? null : JSON.parse(group.dataset.tones),
             kind: group.dataset.kind ?? 'Line',
             group,
             plot: plotOf(chart, group),
             values
         };
     });
+}
+
+export function colorAt({ color, tones }, y) {
+    if (!tones) {
+        return color;
+    }
+
+    let index = tones.length - 1;
+    while (index > 0 && !(y >= Number(tones[index - 1]))) {
+        index -= 2;
+    }
+
+    return tones[index];
 }
 
 export function pathPoints(d) {
@@ -1425,7 +1448,7 @@ export function hoverDots(series, x, matrix, bounds) {
         const dotX = (own.a * along) + (own.c * entry.y) + own.e;
         const dotY = (own.b * along) + (own.d * entry.y) + own.f;
         if (contains(bounds, dotX, dotY)) {
-            dots.push([dotX, dotY, item.color]);
+            dots.push([dotX, dotY, entry.color ?? colorAt(item, entry.y)]);
         }
     }
 
@@ -1501,7 +1524,7 @@ function drawPoint(chart, series, best) {
     placeCross(chart, px, py);
     const hover = chart.querySelector('.mussel-hover');
     hover.replaceChildren();
-    addDot(hover, px, py, best.item.color);
+    addDot(hover, px, py, colorAt(best.item, best.y));
 
     if (chart.dataset.tooltip !== 'true') {
         hideTip(chart);
@@ -1699,7 +1722,8 @@ export function barEntry(rect) {
     const { y } = rect.dataset;
     return {
         y: y === undefined ? Number(rect.getAttribute('y')) + Number(rect.getAttribute('height')) : Number(y),
-        center: Number(rect.getAttribute('x')) + Number(rect.parentNode.dataset.offset)
+        center: Number(rect.getAttribute('x')) + Number(rect.parentNode.dataset.offset),
+        color: rect.getAttribute('fill')
     };
 }
 

@@ -225,7 +225,7 @@ public sealed partial class MusselChartView
             ChartGeometry.Text(y),
             ChartGeometry.Text(radius),
             MarkerGeometry.Path(x, y, radius, options.Shape),
-            state.Color));
+            state.ColorOf(point.Top)));
     }
 
     private string? SeriesText(int index) => (KeysText is not null) && Selectable ? index.ToString(CultureInfo.InvariantCulture) : null;
@@ -275,8 +275,19 @@ public sealed partial class MusselChartView
         }
 
         var points = view.State.Points;
-        var found = FindNearest(points, AxisOf(view.State.Series).Map.ToPosition(Orientation == ChartOrientation.Horizontal ? y : x));
-        return (found >= 0) && Double.IsFinite(points[found].Value) ? (view.State, points[found].Sequence) : default;
+        var position = AxisOf(view.State.Series).Map.ToPosition(Orientation == ChartOrientation.Horizontal ? y : x);
+        var found = FindNearest(points, position);
+        if ((found >= 0) && Double.IsFinite(points[found].Value))
+        {
+            return (view.State, points[found].Sequence);
+        }
+
+        if (!view.State.ConnectsNulls || !IsSorted(points) || !TryFindEnds(view.State, position, out var from, out var to))
+        {
+            return default;
+        }
+
+        return (view.State, position - from.X < to.X - position ? from.Sequence : to.Sequence);
     }
 
     private (SeriesState? State, long Sequence) HitColumn(double x, double y, int? series)
@@ -476,19 +487,11 @@ public sealed partial class MusselChartView
                 continue;
             }
 
-            var next = LowerBound(points, position);
-            var previous = next;
-            if ((next >= points.Count) || !points[next].X.Equals(position))
+            if (!TryFindEnds(state, position, out var from, out var to))
             {
-                previous = next - 1;
-                if ((previous < 0) || (next >= points.Count))
-                {
-                    continue;
-                }
+                continue;
             }
 
-            var from = points[previous];
-            var to = points[next];
             var ratio = to.X > from.X ? (position - from.X) / (to.X - from.X) : 0;
             var top = Lerp(axis.Coordinate(from.Top), axis.Coordinate(to.Top), ratio);
             var bottom = Lerp(axis.Coordinate(from.Bottom), axis.Coordinate(to.Bottom), ratio);
@@ -506,6 +509,25 @@ public sealed partial class MusselChartView
         }
 
         return default;
+    }
+
+    private static bool TryFindEnds(SeriesState state, double position, out SeriesPoint from, out SeriesPoint to)
+    {
+        var points = state.Points;
+        var next = LowerBound(points, position);
+        var previous = (next < points.Count) && points[next].X.Equals(position) ? next : next - 1;
+        previous = state.SkipNulls(previous, -1);
+        next = state.SkipNulls(next, 1);
+        if ((previous < 0) || (next >= points.Count) || state.IsCut(points[previous], points[next]))
+        {
+            from = default;
+            to = default;
+            return false;
+        }
+
+        from = points[previous];
+        to = points[next];
+        return true;
     }
 
     private int FindNearest(List<SeriesPoint> points, double position)

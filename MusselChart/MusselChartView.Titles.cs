@@ -31,7 +31,7 @@ public sealed partial class MusselChartView
 
     private static double MarkersWidth(int count) => count * (TitleMarkerSize + TitleMarkerGap);
 
-    private IReadOnlyList<string> TitleColors(ValueAxisState axis) => hasSecondaryAxis ? [.. axis.Visible.Select(static x => x.Color)] : NoTitleColors;
+    private IReadOnlyList<string> TitleColors(ValueAxisState axis) => hasSecondaryAxis ? [.. axis.Visible.Select(static x => x.LegendColor)] : NoTitleColors;
 
     private void PlaceAxisTitles(in TitleAxes axes, bool horizontal, in LabelBox view, double rowSpace)
     {

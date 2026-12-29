@@ -337,6 +337,7 @@ public sealed class MusselChartKindsTests : BunitContext
 
         var cut = Render<MusselChartView>(parameters => parameters
             .Add(static p => p.Culture, CultureInfo.InvariantCulture)
+            .Add(static p => p.Height, 5000d)
             .AddChildContent<RangeBarSeries<CategoryItem>>(series => series
                 .Add(static p => p.Items, items)
                 .Add(static p => p.Category, static x => x.Name)
