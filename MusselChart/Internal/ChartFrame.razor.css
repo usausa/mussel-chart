@@ -9,6 +9,11 @@
     touch-action: pan-y;
 }
 
+.mussel-view-plot[data-keys]:focus-visible {
+    outline: 2px solid var(--mussel-primary-text, #0B0B0B);
+    outline-offset: -2px;
+}
+
 .mussel-view-plot ::deep .mussel-view-svg {
     display: block;
     max-width: 100%;
@@ -118,6 +123,14 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+}
+
+.mussel-view-legend[data-key-list]:focus-visible {
+    outline: none;
+}
+
+.mussel-view-legend:focus-visible .mussel-view-legend-item[data-current] {
+    outline: 2px solid var(--mussel-primary-text, #0B0B0B);
 }
 
 .mussel-view-legend-marker {

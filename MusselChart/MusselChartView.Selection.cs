@@ -1,5 +1,7 @@
 namespace MusselChart;
 
+using System.Globalization;
+
 using Microsoft.AspNetCore.Components;
 
 using MusselChart.Internal;
@@ -43,14 +45,16 @@ public sealed partial class MusselChartView
 
     internal override bool Selectable => SelectionMode != ChartSelectionMode.None;
 
-    private protected override bool? OnTap(double x, double y)
+    internal override bool SeriesPickable => SelectionMode == ChartSelectionMode.Item;
+
+    private protected override bool? OnTap(double x, double y, int? series)
     {
         if (SelectionMode == ChartSelectionMode.None)
         {
             return null;
         }
 
-        var (state, sequence) = SelectionMode == ChartSelectionMode.Category ? HitColumn(x, y) : HitItem(x, y);
+        var (state, sequence) = SelectionMode == ChartSelectionMode.Category ? HitColumn(x, y, series) : HitItem(x, y, series);
         var removed = (state is not null) && RemoveSelection(state, sequence);
         var added = !removed && (state is not null) && AddSelection(state, sequence);
         if (removed || added || selection.Clear())
@@ -224,8 +228,15 @@ public sealed partial class MusselChartView
             state.Color));
     }
 
-    private (SeriesState? State, long Sequence) HitItem(double x, double y)
+    private string? SeriesText(int index) => (KeysText is not null) && Selectable ? index.ToString(CultureInfo.InvariantCulture) : null;
+
+    private (SeriesState? State, long Sequence) HitItem(double x, double y, int? series)
     {
+        if (series is { } index)
+        {
+            return HitSeries(x, y, index);
+        }
+
         var plot = plotBox;
         if ((x < plot.Left - PointRadius) || (x > plot.Right + PointRadius) || (y < plot.Top - PointRadius) || (y > plot.Bottom + PointRadius))
         {
@@ -235,7 +246,7 @@ public sealed partial class MusselChartView
         var horizontal = Orientation == ChartOrientation.Horizontal;
         var along = horizontal ? y : x;
         var across = horizontal ? x : y;
-        var hit = FindScatter(x, y);
+        var hit = FindScatter(x, y, null);
         if (hit.State is null)
         {
             hit = FindLinePoint(along, across);
@@ -250,9 +261,27 @@ public sealed partial class MusselChartView
         return hit.State is not null ? hit : FindArea(along, across);
     }
 
-    private (SeriesState? State, long Sequence) HitColumn(double x, double y)
+    private (SeriesState? State, long Sequence) HitSeries(double x, double y, int index)
     {
-        var (state, sequence) = HitItem(x, y);
+        if ((index < 0) || (index >= seriesViews.Count))
+        {
+            return default;
+        }
+
+        var view = seriesViews[index];
+        if (view.Markers is not null)
+        {
+            return FindScatter(x, y, view);
+        }
+
+        var points = view.State.Points;
+        var found = FindNearest(points, AxisOf(view.State.Series).Map.ToPosition(Orientation == ChartOrientation.Horizontal ? y : x));
+        return (found >= 0) && Double.IsFinite(points[found].Value) ? (view.State, points[found].Sequence) : default;
+    }
+
+    private (SeriesState? State, long Sequence) HitColumn(double x, double y, int? series)
+    {
+        var (state, sequence) = HitItem(x, y, series);
         double position;
         if ((state is not null) && TryGetPoint(state, sequence, out var point))
         {
@@ -291,14 +320,14 @@ public sealed partial class MusselChartView
         return (found, foundSequence);
     }
 
-    private (SeriesState? State, long Sequence) FindScatter(double x, double y)
+    private (SeriesState? State, long Sequence) FindScatter(double x, double y, SeriesView? only)
     {
         SeriesState? found = null;
         var sequence = -1L;
         var nearest = Double.PositiveInfinity;
         foreach (var view in seriesViews)
         {
-            if (view.Markers is null)
+            if ((view.Markers is null) || ((only is not null) && !ReferenceEquals(view, only)))
             {
                 continue;
             }

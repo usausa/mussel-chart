@@ -9,7 +9,7 @@
         <g class="@sliceClass">
             @foreach (var slice in sliceViews)
             {
-                <path @key="slice.Key" class="@slice.Class" d="@slice.Path" fill="@slice.Color" fill-rule="evenodd" style="@slice.Style" data-tip="@slice.Tip" />
+                <path @key="slice.Key" class="@slice.Class" d="@slice.Path" fill="@slice.Color" fill-rule="evenodd" style="@slice.Style" data-tip="@slice.Tip" data-at="@slice.At" />
             }
         </g>
         @foreach (var label in insideLabels)

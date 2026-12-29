@@ -16,6 +16,14 @@
     }
 }
 
+.mussel-slices-hover:has([data-current]) .mussel-slice:not([data-current]) {
+    opacity: 0.35;
+}
+
+.mussel-slice[data-current], .mussel-slices-hover:has([data-current]) .mussel-slice[data-current] {
+    opacity: 1;
+}
+
 .mussel-pie-label {
     font-size: 11px;
     pointer-events: none;

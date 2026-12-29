@@ -22,6 +22,7 @@ Axes and series are written as child components, and every component passes othe
 | `TrackingGroup`, `TrackingGroupMode` | `string?`, `ChartTrackingGroupMode` | `null`, `Crosshair` | Charts of the same group follow the chart under the pointer; `Tooltip` also shows their tooltips |
 | `SelectionMode`, `MultiSelectEnabled` | `ChartSelectionMode`, `bool` | `None`, `false` | `Item` selects the item under a tap or a click, and `Category` the X under it. A tap replaces the selection, and with `MultiSelectEnabled` adds to it or takes from it. See Selection |
 | `SelectedItem`, `SelectedItems` | `object?`, `IReadOnlyList<ChartSelection>` | `null`, empty | The selection, as its first item and as the list of `(Series, Item)` in the order of the taps; bind one of them, with `SelectedItemChanged` or `SelectedItemsChanged`. See Selection |
+| `KeyboardEnabled` | `bool` | `false` | `true` takes the keys on the plot and the legend. See Keyboard |
 | `TimeRangeSelected` | `EventCallback<ChartTimeRange>` | | Reports the range of a drag across the plot or along the labels of a time X axis, and of a double click in the plot. See Time ranges |
 | `ValueZoomEnabled` | `bool` | `false` | `true` zooms the value axes with a Shift drag across the plot. See Value zoom |
 | `Downsampling` | `ChartDownsampling` | `Auto` | `Auto` draws lines and areas of many points from the first, the lowest, the highest and the last point of each step narrower than a pixel; `None` draws every point. See Downsampling |
@@ -179,10 +180,37 @@ With `CategoryWidth` on the `CategoryAxis`, each category takes at least that ma
 |---|---|
 | Parts | The plot and the labels of the categories scroll. The value axes, the titles, the legend, and the labels of thresholds and of `Y` annotations stay in view |
 | Scroll bar | The scroll bar takes 12 pixels of `Height` between the labels and the title of the X axis. A horizontal chart scrolls down within `Height`, with the scroll bar at its right edge |
-| Scrolling | Only the user scrolls: with the scroll bar, Shift and the wheel, a touchpad or a finger, and on a horizontal chart with the wheel alone. New categories, another `SelectedItem` and the pointer in another chart of a `TrackingGroup` do not scroll |
+| Scrolling | Only the user scrolls: with the scroll bar, Shift and the wheel, a touchpad or a finger, and on a horizontal chart with the wheel alone. New categories, another `SelectedItem` and the pointer in another chart of a `TrackingGroup` do not scroll. With `KeyboardEnabled`, a key that moves to a category out of view scrolls to it |
 | First position | `InitialScrollPosition` is `Start` (default) or `End`, and applies once, when the chart first has something to scroll. After that the position is kept, so a chart at its end does not follow new categories |
 | Crosshair and tooltip | They show the categories in view: beside the plot, the category at the edge of the view is taken, and after a scroll the one under the pointer is taken again. Other charts of a `TrackingGroup` show a category while its center is in view |
 | Touch | A swipe along the X axis scrolls, and hides the crosshair and the tooltip |
+
+### Keyboard
+
+With `KeyboardEnabled`, the Tab key stops once on the plot and once on a legend that can be clicked. The keys do what the pointer does, with a 2-pixel frame around the part that has the focus.  
+
+| Key | `MusselChartView` | Other views |
+|---|---|---|
+| ← → | The point beside. Held, the crosshair glides at 100 pixels a second, twice as fast with Shift, and stops on the points | The slice, the ring, the axis, the cell or the band beside |
+| ↑ ↓ | With `SelectionMode` `Item`, the series to select, whose point has a ring. On a chart of only scatter and bubble series, the series | The row of a heatmap or a state timeline; the series of a radar with `Item` |
+| Home, End | The first and the last point in the plot | The first and the last item, or those of the row |
+| Enter, Space | Pins and selects, as a tap | As a tap |
+| Space held with ← → | The range between the two points, reported by `TimeRangeSelected` when Space is released | The range from the end of one band to the end of the other |
+| `-` | As a double click in the plot | As a double click in the plot |
+| Page Up, Page Down | With `TimeRangeSelected` and the labels of the X axis, moves the range back or forward by half of its length | The same in a state timeline |
+| Escape | Drops the range being taken; otherwise ends the pin and hides the crosshair, and keeps the selection | The same |
+
+| Item | Rule |
+|---|---|
+| Start | The place under the pointer, or else the middle of the plot; the first item of a pie, a radial bar and a radar. An arrow on a pinned chart ends the pin and goes on from it |
+| Horizontal | A horizontal chart swaps the arrows. Arrows with no use in a view, and every key with Ctrl, Alt or the Windows key, are left to the page |
+| New data | The place follows its point, and takes the nearest one when it leaves the view. Moving the pointer over the plot, or over another chart of its `TrackingGroup`, goes back to the pointer |
+| Downsampling | The keys stop on the points that are drawn |
+| `CategoryWidth` | The keys scroll to the categories out of view |
+| Legend | The arrows, Home and End move over the items, or over the headers and the rows of a table, and Enter and Space click one |
+| `TrackballMode` | With `None` the plot is no stop, while the legend still is |
+
+The value zoom has no key. `MusselStatView` and `MusselSparklineView` take no keys.  
 
 ### Downsampling
 
@@ -218,6 +246,7 @@ Angles are degrees clockwise from 12 o'clock.
 | `CenterValueFormat`, `CenterValueFormatter` | `string?`, `Func<double, string>?` | `null` | Format of the center value; when neither is set, `ValueFormat` and `ValueFormatter` apply |
 | `ValueFormat`, `ValueFormatter`, `Culture` | | | Format of the slice values; the default is the compact number |
 | `TrackballMode`, `TooltipVisible`, `TooltipPinEnabled`, `EmptyText` | | `Hover`, `true`, `true`, `null` | Hovering dims the other slices while none is selected, and shows the tooltip |
+| `KeyboardEnabled` | `bool` | `false` | `true` takes the keys, as in `MusselChartView` |
 
 ## ⭕ MusselRadialBarView
 
@@ -241,6 +270,7 @@ Concentric rings that compare several progress values, the first item being the 
 | `ValueFormat`, `ValueFormatter`, `Culture` | | | Format of the values; the default is the compact number |
 | `LegendVisible`, `LegendPosition`, `LegendValueMode` | `bool?`, `ChartLegendPosition`, `ChartLegendValueMode` | `null`, `Right`, `None` | The legend and the value or the percentage in it; `null` shows the legend |
 | `TrackballMode`, `TooltipVisible`, `TooltipPinEnabled`, `EmptyText` | | `Hover`, `true`, `true`, `null` | Hovering dims the other rings while none is selected, and shows the tooltip |
+| `KeyboardEnabled` | `bool` | `false` | `true` takes the keys, as in `MusselChartView` |
 
 ⚠️ `Gradient` uses a CSS `conic-gradient` in a `foreignObject`, since SVG has no sweep gradient.  
 
@@ -257,6 +287,7 @@ Compares several series on axes that spread from the center, one axis per item.
 | `ValueFormat`, `ValueFormatter`, `Culture` | | | Format of the levels and of the series that set neither `ValueFormat` nor `ValueFormatter`; without either, the levels keep the decimals of the interval between them |
 | `LegendVisible`, `LegendPosition`, `LegendToggleEnabled` | `bool?`, `ChartLegendPosition`, `bool` | `null`, `Bottom`, `false` | `null` shows the legend for two or more series with a title; clicking an item hides or shows its series, and the last visible series stays. Hidden series show again when the toggle is turned off, when the legend is hidden, or when a series leaves the legend |
 | `TrackballMode`, `TooltipVisible`, `TooltipPinEnabled`, `EmptyText` | | `Hover`, `true`, `true`, `null` | Hovering marks the axis in that direction and shows the values of every series |
+| `KeyboardEnabled` | `bool` | `false` | `true` takes the keys, as in `MusselChartView` |
 | `SelectionMode`, `MultiSelectEnabled`, `SelectedItem`, `SelectedItems` | `ChartSelectionMode`, `bool`, `object?`, `IReadOnlyList<RadarSelection>` | `None`, `false`, `null`, empty | `Item` selects the point within 22 pixels of a tap or a click, marks it and dims the series without a selected point; `Category` selects the axis in that direction, marks the point of every series on it and writes its name in `--mussel-primary-text`, with the item of the first visible series that has a value there and a `null` `Series`. Taps and items follow the rules of `MusselChartView` |
 
 | `RadarSeries<TItem>` | Description |
@@ -287,6 +318,7 @@ The colors follow the Grafana heatmap, spread over 64 steps.
 | `ValueFormat`, `ValueFormatter`, `Culture` | | | Format of the values; without either format, the labels of the color scale keep the decimals of the interval between them, and below 1 also three significant digits (`0.00123`, `0.00235`), as the scale splits its range evenly; the week starts on the `FirstDayOfWeek` of the culture |
 | `LegendVisible`, `LegendPosition` | `bool?`, `ChartLegendPosition` | `null`, `Bottom` | The color scale and its side; `null` shows it |
 | `TrackballMode`, `TooltipVisible`, `TooltipPinEnabled`, `EmptyText` | | `Hover`, `true`, `true`, `null` | Hovering frames the cell and shows the tooltip |
+| `KeyboardEnabled` | `bool` | `false` | `true` takes the keys, as in `MusselChartView` |
 | `SelectionMode`, `MultiSelectEnabled`, `SelectedItem`, `SelectedItems` | `ChartSelectionMode`, `bool`, `TItem?`, `IReadOnlyList<TItem>` | `None`, `false`, `default`, empty | A tap or a click on a cell with a value selects its item and frames the cell; `Category` acts as `Item`. When `TItem` is a value type, bind `SelectedItems`, as the `default` of `SelectedItem` may be an item; when it is a reference type, write `TItem` to bind `SelectedItem`, as below. Taps and items follow the rules of `MusselChartView` |
 
 Rows and columns follow the order of appearance, the first value of a cell is used and a cell without a value is drawn in `--mussel-track`. A matrix has a cell for every pair of a row name and a column name, those without a value included; when the cells are more than an `int` holds, it draws no cells and shows `EmptyText`.  
@@ -328,6 +360,7 @@ Each item is the start of a state, which lasts until the next start in its row.
 | `ValueFormat`, `ValueFormatter`, `Culture`, `TimeZone` | | | Format of numeric states and the zone of the times; as in the main chart, the times use `/` and `:`, the order of the day and the month follows the culture, and the tooltip adds the date when the view or the band crosses midnight, and the year when the view crosses a year |
 | `LegendVisible`, `LegendPosition` | `bool?`, `ChartLegendPosition` | `null`, `Bottom` | The states or the threshold steps; `null` shows them |
 | `TrackballMode`, `TooltipVisible`, `TooltipPinEnabled`, `EmptyText` | | `Hover`, `true`, `true`, `null` | The tooltip shows the start and the end, the state and the duration (`2h 30m`); an end beyond the range is shown as the end of the range, and the duration stops there |
+| `KeyboardEnabled` | `bool` | `false` | `true` takes the keys, as in `MusselChartView` |
 | `SelectionMode`, `MultiSelectEnabled`, `SelectedItem`, `SelectedItems` | `ChartSelectionMode`, `bool`, `TItem?`, `IReadOnlyList<TItem>` | `None`, `false`, `default`, empty | A tap or a click on a band selects its item and frames the band; `Category` acts as `Item`. A merged band selects its first item wherever it is tapped, has a frame while any of its items is selected, and a tap on it then clears all of them. The selection is cleared when its item leaves the data, even when the band stays. When `TItem` is a value type, bind `SelectedItems`, as the `default` of `SelectedItem` may be an item; when it is a reference type, write `TItem` to bind `SelectedItem`, as in `MusselHeatmapView`. Taps and items follow the rules of `MusselChartView` |
 | `TimeRangeSelected` | `EventCallback<ChartTimeRange>` | | Reports the range of a drag across the plot or along the time labels, and of a double click in the plot, as in `MusselChartView` |
 
@@ -371,6 +404,7 @@ What does not fit whole is left out. In height, the trend at the `Bottom` goes f
 | `LabelPosition`, `ValueVisible`, `ValueMode` | Names at the `Top`, on the `Left` (one column for every bar, up to 40 % of the width) or `None`, and the value as a `Value`, a `Percent` or a `ValueOfMaximum`; a vertical gauge puts the names of `Top` and `Left` below the bars |
 | `ValueFormat`, `ValueFormatter`, `Culture` | Format of the numbers |
 | `SelectionMode`, `MultiSelectEnabled`, `SelectedItem`, `SelectedItems` | A tap or a click on a row, with its name, bar and value, selects its item and dims the other rows; `Category` acts as `Item`, and the space between the rows clears the selection, unless the app handles `onclick` of the view. Taps and items follow the rules of `MusselChartView` |
+| `KeyboardEnabled` | `true` takes the keys while `SelectionMode` is not `None`: the arrows move over the rows, and Enter and Space select. See Keyboard |
 | `TrackVisible`, `Thresholds`, `Color`, `Palette` | Track, threshold colors by percentage and the bar color; a bar below the first threshold and a `-` take the color of the item, `Color` or the first color of `Palette`; `Segmented` always draws the cells that are not lit |
 
 The bar of `Basic`, its fill and the line at its end, moves to a new length over a second, as in Grafana, while `Segmented` lights its cells at once, as the LCD gauge of Grafana does. A bar does not move when it first appears, and stays still when the system asks for reduced motion (`prefers-reduced-motion: reduce`).  

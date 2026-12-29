@@ -14,7 +14,7 @@
             @{
                 void DrawChart(string css, string width, string height, string viewBox, bool still)
                 {
-                    <svg class="@css" role="@(summaryText is null ? null : "img")" aria-label="@summaryText" width="@width" height="@height" viewBox="@viewBox" data-base="@baseText" data-position-scale="@positionScale.Text">
+                    <svg class="@css" role="@(summaryText is null ? null : "img")" aria-label="@summaryText" width="@width" height="@height" viewBox="@viewBox" data-base="@baseText" data-position-scale="@positionScale.Text" data-keys="@(still ? KeysText : null)" tabindex="@(still ? TabText : null)">
                         @{
                             DrawParts(true, still);
                         }
@@ -117,7 +117,7 @@
                                                 continue;
                                             }
 
-                                            <g class="@view.Class" data-color="@view.State.Color" data-kind="@view.Kind" data-axis="@view.Axis" data-step="@view.Step">
+                                            <g class="@view.Class" data-color="@view.State.Color" data-kind="@view.Kind" data-axis="@view.Axis" data-step="@view.Step" data-series="@SeriesText(i)">
                                                 @if (view.Kind == ChartSeriesKind.Area)
                                                 {
                                                     <g class="mussel-fill">
@@ -183,14 +183,15 @@
                                         }
                                     </g>
                                 }
-                                @foreach (var view in seriesViews)
+                                @for (var i = 0; i < seriesViews.Count; i++)
                                 {
+                                    var view = seriesViews[i];
                                     if (view.Markers is null)
                                     {
                                         continue;
                                     }
 
-                                    <g class="@view.Class" data-color="@view.State.Color" data-kind="@view.Kind" data-axis="@view.Axis">
+                                    <g class="@view.Class" data-color="@view.State.Color" data-kind="@view.Kind" data-axis="@view.Axis" data-series="@SeriesText(i)">
                                         <g class="@view.MarkersClass" fill="@view.State.Color" fill-opacity="@view.State.OpacityText" stroke="@view.State.Color" transform="@view.MarkerTransform">
                                             @foreach (var marker in view.Markers)
                                             {
@@ -405,8 +406,8 @@
             }
             @if (scrollFrame is { } frame)
             {
-                <div class="@ScrollClass">
-                    <div class="mussel-scroll" style="@frame.Style" data-view="@frame.View">
+                <div class="@ScrollClass" data-keys="@KeysText" tabindex="@TabText">
+                    <div class="mussel-scroll" style="@frame.Style" data-view="@frame.View" tabindex="@(KeysText is null ? null : "-1")">
                         @{
                             DrawChart("mussel-chart-svg", frame.Width, frame.Height, frame.ViewBox, false);
                         }
@@ -425,7 +426,7 @@
             <ChartTooltip />
             @if (legendVisible && (LegendMode == ChartLegendMode.Table))
             {
-                <table class="@(LegendSortEnabled ? "mussel-legend-table mussel-legend-sortable" : "mussel-legend-table")">
+                <table class="@(LegendSortEnabled ? "mussel-legend-table mussel-legend-sortable" : "mussel-legend-table")" data-key-list="@LegendKeysText" tabindex="@(LegendKeysText is null ? null : "0")">
                     <thead>
                         <tr>
                             @foreach (var column in legendColumns)
@@ -469,7 +470,7 @@
             }
             @if (legendVisible && (LegendMode == ChartLegendMode.List))
             {
-                <div class="mussel-legend">
+                <div class="mussel-legend" data-key-list="@LegendKeysText" tabindex="@(LegendKeysText is null ? null : "0")">
                     @foreach (var right in legendSections)
                     {
                         <div class="@(right ? "mussel-legend-section mussel-legend-right" : "mussel-legend-section")">

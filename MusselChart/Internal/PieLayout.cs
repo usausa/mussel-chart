@@ -173,6 +173,13 @@ internal sealed class PieLayout
         return (x * options.Explode, y * options.Explode);
     }
 
+    public (double X, double Y) GetAnchor(PieSlice slice)
+    {
+        var (x, y) = ChartGeometry.GetPoint(CenterX, CenterY, (OuterRadius + InnerRadius) / 2, GetAngle((slice.Start + slice.End) / 2));
+        var (dx, dy) = GetOffset(slice);
+        return (x + dx, y + dy);
+    }
+
     public PieSlice? HitTest(double x, double y)
     {
         foreach (var selected in selectedSlices)

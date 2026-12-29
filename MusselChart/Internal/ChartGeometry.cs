@@ -157,6 +157,8 @@ internal static class ChartGeometry
         return (rounded == 0 ? 0 : rounded).ToString("0.##", CultureInfo.InvariantCulture);
     }
 
+    public static string PointText((double X, double Y) point) => Text(point.X) + " " + Text(point.Y);
+
     private static bool Coincide(double x1, double y1, double x2, double y2) =>
         (Math.Abs(Math.Round(x1, 2) - Math.Round(x2, 2)) < 0.005) && (Math.Abs(Math.Round(y1, 2) - Math.Round(y2, 2)) < 0.005);
 

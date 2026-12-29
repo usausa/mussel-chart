@@ -5,7 +5,7 @@
 <MudText Typo="Typo.h6" HtmlTag="h1" Class="mt-2 mb-2">Charts</MudText>
 <div class="grid">
     <SampleCard Title="Temperature (°C) with thresholds">
-        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" Thresholds="TemperatureThresholds" ThresholdsMode="ChartThresholdsMode.Lines | ChartThresholdsMode.Bands" TrackingGroup="weather" SelectionMode="ChartSelectionMode.Item">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" Thresholds="TemperatureThresholds" ThresholdsMode="ChartThresholdsMode.Lines | ChartThresholdsMode.Bands" TrackingGroup="weather" SelectionMode="ChartSelectionMode.Item" KeyboardEnabled="true">
             <DateTimeAxis />
             <NumericAxis SoftMinimum="10" SoftMaximum="35" />
             <LineSeries Items="Weather" X="static x => x.Time" Y="static x => x.Tokyo" Title="Tokyo" ValueFormat="{0:N1} °C" />
@@ -13,14 +13,14 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Humidity (%)">
-        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" TrackingGroup="weather" TrackingGroupMode="ChartTrackingGroupMode.Tooltip">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" TrackingGroup="weather" TrackingGroupMode="ChartTrackingGroupMode.Tooltip" KeyboardEnabled="true">
             <DateTimeAxis />
             <NumericAxis Minimum="0" Maximum="100" />
             <AreaSeries Items="Weather" X="static x => x.Time" Y="static x => x.Humidity" Title="Humidity" Color="#3274D9" FillOpacity="0.2" ValueFormat="{0:N0}%" />
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Temperature and humidity">
-        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" Thresholds="HumidityThresholds" ThresholdsMode="ChartThresholdsMode.Lines" TrackingGroup="weather">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" Thresholds="HumidityThresholds" ThresholdsMode="ChartThresholdsMode.Lines" TrackingGroup="weather" KeyboardEnabled="true">
             <DateTimeAxis Title="Time" />
             <NumericAxis Title="Temperature" LabelFormat="{0:0} °C" />
             <SecondaryNumericAxis Title="Humidity" Minimum="0" Maximum="100" LabelFormat="{0:0}%" />
@@ -29,7 +29,7 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Room temperature and setpoint (°C)">
-        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" KeyboardEnabled="true">
             <DateTimeAxis />
             <NumericAxis SoftMinimum="16" SoftMaximum="24" />
             <LineSeries Items="Room" X="static x => x.Time" Y="static x => x.Value" Title="Room" ValueFormat="{0:N1} °C" />
@@ -37,7 +37,7 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Smooth lines and point markers">
-        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" KeyboardEnabled="true">
             <DateTimeAxis />
             <LineSeries Items="Sensors" X="static x => x.Time" Y="static x => x.First" Title="Circle" Interpolation="ChartLineInterpolation.Smooth" />
             <LineSeries Items="Sensors" X="static x => x.Time" Y="static x => x.Second" Title="Square" Interpolation="ChartLineInterpolation.Smooth" MarkerShape="ChartMarkerShape.Square" />
@@ -45,7 +45,7 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Response time (s, log scale)">
-        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" KeyboardEnabled="true">
             <DateTimeAxis />
             <NumericAxis ScaleDistribution="ChartScaleDistribution.Log" />
             <LineSeries Items="Latency" X="static x => x.Time" Y="static x => x.Median" Title="p50" />
@@ -57,20 +57,20 @@
             <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="dayRange is null" OnClick="ResetDay">Reset</MudButton>
         </Actions>
         <ChildContent>
-            <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" TimeRangeSelected="ZoomDay" ValueZoomEnabled="true">
+            <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" TimeRangeSelected="ZoomDay" ValueZoomEnabled="true" KeyboardEnabled="true">
                 <DateTimeAxis Minimum="dayRange?.Start" Maximum="dayRange?.End" />
                 <LineSeries Items="Seconds" X="static x => x.Time" Y="static x => x.Value" Title="Requests" ValueFormat="{0:N1}" />
             </MusselChartView>
         </ChildContent>
     </SampleCard>
     <SampleCard Title="Daily profit">
-        <MusselChartView Height="240" LegendMode="ChartLegendMode.Table" LegendValues="ChartLegendValues.Min | ChartLegendValues.Max | ChartLegendValues.Mean" LegendVisible="true" DataLabelsMode="ChartDataLabelsMode.MinMax">
+        <MusselChartView Height="240" LegendMode="ChartLegendMode.Table" LegendValues="ChartLegendValues.Min | ChartLegendValues.Max | ChartLegendValues.Mean" LegendVisible="true" DataLabelsMode="ChartDataLabelsMode.MinMax" KeyboardEnabled="true">
             <DateTimeAxis />
             <BarSeries Items="Profits" X="static x => x.Time" Y="static x => x.Value" Title="Profit" Color="#56A64B" ValueFormat="{0:N0}" />
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Empty">
-        <MusselChartView Height="240" EmptyText="No data">
+        <MusselChartView Height="240" EmptyText="No data" KeyboardEnabled="true">
             <LineSeries Items="Empty" X="static x => x.Time" Y="static x => x.Value" Title="None" />
         </MusselChartView>
     </SampleCard>

@@ -9,7 +9,7 @@ using MusselChart.Internal;
 
 public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
 {
-    private const string ModulePath = "./_content/MusselChart/MusselChart.js";
+    internal const string ModulePath = "./_content/MusselChart/MusselChart.js";
 
     private const double DefaultWidth = 640;
 
@@ -59,6 +59,9 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
     public bool TooltipPinEnabled { get; set; } = true;
 
     [Parameter]
+    public bool KeyboardEnabled { get; set; }
+
+    [Parameter]
     public CultureInfo? Culture { get; set; }
 
     [Parameter]
@@ -73,7 +76,13 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
 
     internal bool Pinnable => TooltipPinEnabled && TooltipVisible && (TrackballMode == ChartTrackballMode.Hover);
 
+    internal string? TabText => KeysText is null ? null : "0";
+
+    internal string? KeysText => !KeyboardEnabled || (TrackballMode != ChartTrackballMode.Hover) ? null : SeriesPickable ? "series" : string.Empty;
+
     internal virtual bool Selectable => false;
+
+    internal virtual bool SeriesPickable => false;
 
     internal virtual bool RangeSelectable => false;
 
@@ -158,9 +167,9 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
 
     internal void RequestDataRender() => sources.Request();
 
-    internal bool? Tap(double x, double y)
+    internal bool? Tap(double x, double y, int? series)
     {
-        var picked = OnTap(x, y);
+        var picked = OnTap(x, y, series);
         if (picked is not null)
         {
             _ = ReportSelectionAsync();
@@ -181,7 +190,7 @@ public abstract class ChartViewBase : ComponentBase, IAsyncDisposable
 
     internal virtual string? CreatePointTooltip(string origin, string? scale, int series, double x, double y) => null;
 
-    private protected virtual bool? OnTap(double x, double y) => null;
+    private protected virtual bool? OnTap(double x, double y, int? series) => null;
 
     private protected virtual Task NotifySelectionAsync() => Task.CompletedTask;
 

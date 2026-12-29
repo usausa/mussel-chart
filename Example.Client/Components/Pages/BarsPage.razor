@@ -5,7 +5,7 @@
 <MudText Typo="Typo.h6" HtmlTag="h1" Class="mt-2 mb-2">Bars</MudText>
 <div class="grid">
     <SampleCard Title="Grouped bars and a line">
-        <MusselChartView Height="240" LegendToggleEnabled="true" SelectionMode="ChartSelectionMode.Category">
+        <MusselChartView Height="240" LegendToggleEnabled="true" SelectionMode="ChartSelectionMode.Category" KeyboardEnabled="true">
             <CategoryAxis />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Store" Title="Store" ValueFormat="N0" />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Online" Title="Online" ValueFormat="N0" />
@@ -13,7 +13,7 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Stacked bars">
-        <MusselChartView Height="240" DataLabelsMode="ChartDataLabelsMode.All" SelectionMode="ChartSelectionMode.Item" MultiSelectEnabled="true">
+        <MusselChartView Height="240" DataLabelsMode="ChartDataLabelsMode.All" SelectionMode="ChartSelectionMode.Item" MultiSelectEnabled="true" KeyboardEnabled="true">
             <CategoryAxis />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Store" Title="Store" StackGroup="total" ValueFormat="N0" />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Online" Title="Online" StackGroup="total" ValueFormat="N0" />
@@ -21,7 +21,7 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="100% stacked bars">
-        <MusselChartView Height="240" StackMode="ChartStackMode.Percent" DataLabelsMode="ChartDataLabelsMode.All">
+        <MusselChartView Height="240" StackMode="ChartStackMode.Percent" DataLabelsMode="ChartDataLabelsMode.All" KeyboardEnabled="true">
             <CategoryAxis />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Store" Title="Store" StackGroup="total" ValueFormat="N0" />
             <BarSeries Items="Sales" Category="static x => x.Month" Y="static x => x.Online" Title="Online" StackGroup="total" ValueFormat="N0" />
@@ -29,20 +29,20 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Horizontal ranking">
-        <MusselChartView Height="240" Orientation="ChartOrientation.Horizontal" LegendVisible="false" DataLabelsMode="ChartDataLabelsMode.All">
+        <MusselChartView Height="240" Orientation="ChartOrientation.Horizontal" LegendVisible="false" DataLabelsMode="ChartDataLabelsMode.All" KeyboardEnabled="true">
             <CategoryAxis />
             <BarSeries Items="Ranking" Category="static x => x.Name" Y="static x => x.Value" Title="Units" Color="#3274D9" ValueFormat="N0" />
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Range bars of temperature (°C)">
-        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" DataLabelsMode="ChartDataLabelsMode.All">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" DataLabelsMode="ChartDataLabelsMode.All" KeyboardEnabled="true">
             <CategoryAxis />
             <RangeBarSeries Items="Temperatures" Category="static x => x.Month" Low="static x => x.Low" High="static x => x.High" Title="Range" ValueFormat="{0:N1} °C" />
             <LineSeries Items="Temperatures" Category="static x => x.Month" Y="static x => x.Mean" Title="Mean" ValueFormat="{0:N1} °C" />
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Stacked bars with negative values on a time axis">
-        <MusselChartView Height="240" Palette="ChartPalettes.MaterialLight">
+        <MusselChartView Height="240" Palette="ChartPalettes.MaterialLight" KeyboardEnabled="true">
             <DateTimeAxis />
             <BarSeries Items="Flows" X="static x => x.Time" Y="static x => x.In" Title="In" StackGroup="flow" ValueFormat="N0" />
             <BarSeries Items="Flows" X="static x => x.Time" Y="static x => x.Other" Title="Other" StackGroup="flow" ValueFormat="N0" />
@@ -50,14 +50,14 @@
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Orders by day">
-        <MusselChartView Height="240">
+        <MusselChartView Height="240" KeyboardEnabled="true">
             <CategoryAxis CategoryWidth="40" InitialScrollPosition="ChartInitialScrollPosition.End" />
             <BarSeries Items="Orders" Category="static x => x.Day" Y="static x => x.Web" Title="Web" StackGroup="orders" ValueFormat="N0" />
             <BarSeries Items="Orders" Category="static x => x.Day" Y="static x => x.App" Title="App" StackGroup="orders" ValueFormat="N0" />
         </MusselChartView>
     </SampleCard>
     <SampleCard Title="Requests by country">
-        <MusselChartView Height="240" Orientation="ChartOrientation.Horizontal" LegendVisible="false" DataLabelsMode="ChartDataLabelsMode.All">
+        <MusselChartView Height="240" Orientation="ChartOrientation.Horizontal" LegendVisible="false" DataLabelsMode="ChartDataLabelsMode.All" KeyboardEnabled="true">
             <CategoryAxis CategoryWidth="24" />
             <BarSeries Items="Countries" Category="static x => x.Name" Y="static x => x.Value" Title="Requests" Color="#8F3BB8" ValueFormat="N0" />
         </MusselChartView>

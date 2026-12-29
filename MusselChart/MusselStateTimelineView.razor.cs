@@ -199,14 +199,14 @@ public sealed partial class MusselStateTimelineView<TItem>
 
     protected override Task OnAfterRenderAsync(bool firstRender) => NotifySelectionAsync();
 
-    private protected override bool? OnTap(double x, double y)
+    private protected override bool? OnTap(double x, double y, int? series)
     {
         if (!Selectable)
         {
             return null;
         }
 
-        var band = FindBand(x, y);
+        var band = series is { } index ? FindDrawnBand(index) : FindBand(x, y);
         var added = (band >= 0) && ToggleBand(band);
         if ((band >= 0) || selection.Clear())
         {
@@ -239,6 +239,19 @@ public sealed partial class MusselStateTimelineView<TItem>
         {
             var area = bandAreas[i];
             if ((x >= area.X) && (x < area.X + area.Width) && (y >= area.Y) && (y < area.Y + area.Height))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private int FindDrawnBand(int index)
+    {
+        for (var i = 0; i < bandAreas.Count; i++)
+        {
+            if ((bandAreas[i].Width > 0) && (index-- == 0))
             {
                 return i;
             }

@@ -1,11 +1,11 @@
 <div @ref="root" @attributes="Attributes" class="@ChartFormat.MergeClass(RootClass, Attributes)">
-    <div @ref="plot" class="@(Owner.Measured ? "mussel-view-plot" : Owner.Prerendering ? "mussel-view-plot mussel-prerendering" : "mussel-view-plot mussel-unmeasured")" data-trackball="@Owner.TrackballText" data-tooltip="@Owner.TooltipText" data-hover="item" data-pin="@Owner.Pinnable" data-select="@Owner.Selectable" data-range="@Owner.RangeText">
+    <div @ref="plot" class="@(Owner.Measured ? "mussel-view-plot" : Owner.Prerendering ? "mussel-view-plot mussel-prerendering" : "mussel-view-plot mussel-unmeasured")" data-trackball="@Owner.TrackballText" data-tooltip="@Owner.TooltipText" data-hover="item" data-pin="@Owner.Pinnable" data-select="@Owner.Selectable" data-range="@Owner.RangeText" data-keys="@Owner.KeysText" tabindex="@Owner.TabText">
         @ChildContent
         <ChartTooltip />
     </div>
     @if (LegendItems is { Count: > 0 })
     {
-        <div class="mussel-view-legend">
+        <div class="mussel-view-legend" data-key-list="@LegendKeysText" tabindex="@(LegendKeysText is null ? null : "0")">
             @foreach (var item in LegendItems)
             {
                 <span class="@(item.Hidden ? "mussel-view-legend-item mussel-view-legend-hidden" : "mussel-view-legend-item")" @onclick="() => OnLegendClick.InvokeAsync(item.Key)">

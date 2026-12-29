@@ -45,23 +45,25 @@ public sealed partial class MusselRadarChartView
 
     protected override Task OnAfterRenderAsync(bool firstRender) => NotifySelectionAsync();
 
-    private protected override bool? OnTap(double x, double y)
+    internal override bool SeriesPickable => SelectionMode == ChartSelectionMode.Item;
+
+    private protected override bool? OnTap(double x, double y, int? series)
     {
         if (SelectionMode == ChartSelectionMode.None)
         {
             return null;
         }
 
-        var (series, axis) = layout.FindNearestPoint(x, y, visible);
+        var (owner, axis) = series is { } row ? FindRow(x, y, row) : layout.FindNearestPoint(x, y, visible);
         if (SelectionMode == ChartSelectionMode.Category)
         {
-            axis = series >= 0 ? axis : layout.FindAxis(x, y);
-            series = axis >= 0 ? FindLead(axis) : -1;
+            axis = owner >= 0 ? axis : layout.FindAxis(x, y);
+            owner = axis >= 0 ? FindLead(axis) : -1;
         }
 
-        var source = (series >= 0) && (series < laidOut.Count) ? layout.GetSource(series, axis) : -1;
-        var removed = (source >= 0) && RemoveSelection(laidOut[series], source, axis);
-        var added = !removed && (source >= 0) && AddSelection(laidOut[series], source);
+        var source = (owner >= 0) && (owner < laidOut.Count) ? layout.GetSource(owner, axis) : -1;
+        var removed = (source >= 0) && RemoveSelection(laidOut[owner], source, axis);
+        var added = !removed && (source >= 0) && AddSelection(laidOut[owner], source);
         if (removed || added || selection.Clear())
         {
             StateHasChanged();
@@ -111,11 +113,19 @@ public sealed partial class MusselRadarChartView
 
     private int FindAxis(RadarSeriesBase owner, long source) => layout.FindSourceAxis(laidOut.IndexOf(owner), (int)source);
 
-    private int FindLead(int axis)
+    private (int Series, int Axis) FindRow(double x, double y, int row)
+    {
+        var axis = layout.FindAxis(x, y);
+        return (axis >= 0 ? FindShown(axis, row) : -1, axis);
+    }
+
+    private int FindLead(int axis) => FindShown(axis, 0);
+
+    private int FindShown(int axis, int row)
     {
         for (var s = 0; s < visible.Count; s++)
         {
-            if (visible[s] && Double.IsFinite(layout.GetValue(s, axis)))
+            if (visible[s] && Double.IsFinite(layout.GetValue(s, axis)) && (row-- == 0))
             {
                 return s;
             }

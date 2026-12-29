@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attach, barEntry, clipBounds, fillTooltip, fromPosition, horizontalTooltipLeft, hoverDots, inView, isSafeColor, nearestMarker, pathPoints, plotMatrix, readSeries, seenBounds, toPosition, viewOf } from '../../MusselChart/wwwroot/MusselChart.js';
+import { attach, attachKeys, barEntry, clipBounds, fillTooltip, fromPosition, horizontalTooltipLeft, hoverDots, inView, isSafeColor, nearestMarker, pathPoints, plotMatrix, readSeries, seenBounds, toPosition, viewOf } from '../../MusselChart/wwwroot/MusselChart.js';
 
 const parentNode = { dataset: { offset: '0.5' } };
 const rect = (attributes, dataset) => ({ getAttribute: (name) => attributes[name], dataset, parentNode });
@@ -86,7 +86,7 @@ test('the root loses its mark when the script is disposed', () => {
     globalThis.MutationObserver = class { observe() { } disconnect() { } };
     globalThis.cancelAnimationFrame = () => { };
     try {
-        const element = { dataset: {}, addEventListener() { }, removeEventListener() { }, querySelectorAll: () => [], querySelector: () => null };
+        const element = { dataset: {}, addEventListener() { }, removeEventListener() { }, closest: () => null, querySelectorAll: () => [], querySelector: () => null };
 
         const attached = attach(element, null);
         const marked = Object.hasOwn(element.dataset, 'attached');
@@ -375,7 +375,7 @@ function openPointerChart(dataset, prepare) {
             [globalThis.ResizeObserver, globalThis.MutationObserver, globalThis.cancelAnimationFrame, globalThis.DOMPoint, globalThis.document, globalThis.window, globalThis.Node] = saved;
         }
     };
-    return { fire, calls, close, chart: { element, lists, layer, axis, pans, parts, captures, phases, classes, keys, scrolls, ctm, scroll, press, beside, heard, shown, answers, probes, observers, watched, pending, listeners, dataset } };
+    return { fire, calls, close, chart: { element, lists, layer, axis, pans, parts, captures, phases, classes, keys, scrolls, ctm, scroll, press, beside, heard, shown, answers, probes, observers, watched, pending, listeners, dataset, attached } };
 }
 
 test('a press that moves less than five pixels is sent as one tap at the press in svg coordinates', () => {
@@ -388,7 +388,7 @@ test('a press that moves less than five pixels is sent as one tap at the press i
     });
 
     assert.equal(captured, 0);
-    assert.deepEqual(calls, [['OnTapAsync', 190, 80]]);
+    assert.deepEqual(calls, [['OnTapAsync', 190, 80, null]]);
 });
 
 test('a press that moves five pixels is not a tap even when it comes back', () => {
@@ -559,7 +559,7 @@ test('a press that moves less than five pixels on a chart with both is a tap and
     });
 
     assert.equal(band, null);
-    assert.deepEqual(calls, [['OnTapAsync', 190, 80]]);
+    assert.deepEqual(calls, [['OnTapAsync', 190, 80, null]]);
 });
 
 test('a cancelled drag removes the band and disposing the chart ends a drag in progress', () => {
@@ -614,7 +614,7 @@ test('a move of another pointer does not end a tap', () => {
         fire('pointerup', { clientX: 100, clientY: 50 });
     });
 
-    assert.deepEqual(calls, [['OnTapAsync', 190, 80]]);
+    assert.deepEqual(calls, [['OnTapAsync', 190, 80, null]]);
 });
 
 test('a new press ends the drag in progress', () => {
@@ -799,7 +799,7 @@ test('a drag of the axis shorter than five pixels puts the chart back and is a t
 
     const calls = [drag({ range: '1', select: '' }, 102, 115), drag({ range: '1', select: '' }, 102, 150), drag({ range: '1' }, 102, 115), drag({ range: '1', select: '' }, 102.5, 115)];
 
-    assert.deepEqual(calls, [[['OnTapAsync', 190, 210]], [], [], [['OnPanAsync', 5]]]);
+    assert.deepEqual(calls, [[['OnTapAsync', 190, 210, null]], [], [], [['OnPanAsync', 5]]]);
     assert.deepEqual(states.slice(0, 3), [REST, REST, REST]);
 });
 
@@ -1058,7 +1058,7 @@ test('a shift press on the axis drags the axis and one that hardly moves is a ta
     });
 
     assert.deepEqual(drag(chart => ({ clientY: 115, target: chart.axis }), 130, 115), [['OnPanAsync', 60]]);
-    assert.deepEqual(drag(() => ({}), 102, 51), [['OnTapAsync', 190, 80]]);
+    assert.deepEqual(drag(() => ({}), 102, 51), [['OnTapAsync', 190, 80, null]]);
 });
 
 test('a press with shift that starts a drag does not extend a selected text', () => {
@@ -1095,7 +1095,7 @@ test('a double click in the plot is sent when the chart has a range or shows zoo
     assert.deepEqual(twice({ range: '', zoom: '' }), sent);
     assert.deepEqual(twice({ zoom: 'in' }), sent);
     assert.deepEqual(twice({ range: '' }, { pointerType: 'pen' }), sent);
-    assert.deepEqual(twice({ range: '', select: '' }), [['OnTapAsync', 190, 80], ['OnTapAsync', 190, 80], ...sent]);
+    assert.deepEqual(twice({ range: '', select: '' }), [['OnTapAsync', 190, 80, null], ['OnTapAsync', 190, 80, null], ...sent]);
     assert.deepEqual(twice({ zoom: '' }), []);
     assert.deepEqual(twice({}), []);
 });
@@ -1710,7 +1710,7 @@ test('a press beside the plot of a wide chart clears the selection and one on it
         fire('pointerup', { clientX, clientY: 50, target: targetWith(className) });
     });
 
-    assert.deepEqual(tap({ select: '' }, 'mussel-wide'), [['OnTapAsync', -1e6, -1e6]]);
+    assert.deepEqual(tap({ select: '' }, 'mussel-wide'), [['OnTapAsync', -1e6, -1e6, null]]);
     assert.deepEqual(tap({ select: '' }, 'mussel-wide', 105), []);
     assert.deepEqual(tap({}, 'mussel-wide'), []);
     assert.deepEqual(tap({ select: '' }, 'mussel-scroll'), []);
@@ -2006,7 +2006,7 @@ test('the answer of the selection decides whether the pin stays', async () => {
             }
 
             press(fire, AT);
-            assert.deepEqual([isPinned(), calls.at(-1)], [true, ['OnTapAsync', 190, 80]]);
+            assert.deepEqual([isPinned(), calls.at(-1)], [true, ['OnTapAsync', 190, 80, null]]);
             chart.answers.at(-1).resolve(picked);
             await turn();
             assert.equal(isPinned(), pinned, `${again} ${picked}`);
@@ -2050,7 +2050,7 @@ test('a chart that only selects sends its taps without a pin', async () => {
         press(fire, AT);
         chart.answers.at(-1).resolve(true);
         await turn();
-        assert.deepEqual([isPinned(), calls.at(-1)], [false, ['OnTapAsync', 190, 80]]);
+        assert.deepEqual([isPinned(), calls.at(-1)], [false, ['OnTapAsync', 190, 80, null]]);
     }, { pin: undefined, select: '' });
 });
 
@@ -2389,4 +2389,1199 @@ test('a tooltip whose text did not change is not written again', () => {
         update();
         assert.deepEqual(tooltip.texts, ['One', 'kept']);
     });
+});
+
+const hostOf = visible => {
+    const host = { isConnected: true, dataset: { keys: '' }, closest: selector => (selector === '[data-keys]' ? host : null), matches: selector => selector === ':focus-visible' && visible(), contains: target => target === host };
+    return host;
+};
+
+function keyTools(opened) {
+    const frames = [];
+    let visible = true;
+    let last = null;
+    const saved = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = callback => frames.push(callback);
+    globalThis.cancelAnimationFrame = id => { frames[id - 1] = null; };
+    const host = hostOf(() => visible);
+    globalThis.document.activeElement = null;
+    const send = (name, key, e) => {
+        const event = { key, target: host, repeat: false, prevented: 0, stopped: false, preventDefault() { this.prevented++; }, stopPropagation() { this.stopped = true; }, ...e };
+        if (name === 'keydown') {
+            [...opened.chart.keys.keys()].forEach(handler => handler(event));
+        }
+
+        last = event;
+        if (!event.stopped) {
+            opened.chart.listeners[name].forEach(handler => handler(event));
+        }
+
+        return event.prevented > 0;
+    };
+    return {
+        ...opened,
+        host,
+        down: (key, e) => send('keydown', key, e),
+        up: (key, e) => send('keyup', key, e),
+        stopped: () => last.stopped,
+        focus: (shows = true) => {
+            visible = shows;
+            globalThis.document.activeElement = host;
+            opened.fire('focusin', { target: host });
+        },
+        blur: (active = null, relatedTarget = null) => {
+            globalThis.document.activeElement = active;
+            opened.fire('focusout', { target: host, relatedTarget });
+        },
+        frame: time => {
+            const [callback] = frames.splice(0).filter(x => x !== null);
+            callback?.(time);
+            return callback !== undefined;
+        },
+        restore: () => { globalThis.requestAnimationFrame = saved; }
+    };
+}
+
+async function keyChart(dataset, run, { scroller = null, points } = {}) {
+    await wideChart(dataset, scroller ?? scrollerOf('50 10 450 200'), async opened => {
+        if (scroller === null) {
+            opened.chart.parts['.mussel-scroll'] = null;
+        }
+
+        const tools = keyTools(opened);
+        const update = () => changed(opened.chart);
+        const isPinned = () => opened.tooltip.classes.has('mussel-pinned');
+        const rings = () => opened.chart.parts['.mussel-hover'].dots.filter(dot => dot.attributes.class === 'mussel-mark-frame').map(({ attributes }) => [attributes.cx, attributes.cy]);
+        const lines = () => opened.seen().lines;
+        try {
+            await run({ ...tools, update, isPinned, rings, lines });
+        } finally {
+            tools.restore();
+        }
+    }, points);
+}
+
+const lineOf = (own, color, d, dataset = {}) => ({ ...own, dataset: { color, kind: 'Line', ...dataset }, querySelectorAll: selector => (selector === '.mussel-stroke path' ? [{ getAttribute: () => d }] : []) });
+
+const pointsOf = (own, color, values, dataset = {}) => ({ ...own, dataset: { color, kind: 'Scatter', ...dataset }, querySelectorAll: selector => (selector === '.mussel-markers > *' ? values.map(([x, y]) => ({ dataset: { x: String(x), y: String(y) } })) : []) });
+
+const withSeries = (chart, ...makers) => {
+    const [own] = chart.element.querySelectorAll('.mussel-series');
+    const list = makers.map(make => make(own));
+    chart.lists['.mussel-series'] = () => list;
+    return list;
+};
+
+test('the focus by the keyboard shows the middle and the arrows, home and end move to the points beside it', async () => {
+    await keyChart({}, async ({ focus, down, lines, seen, reply }) => {
+        focus();
+        await reply();
+        assert.deepEqual([lines(), seen().title], [[630], '14']);
+        const places = ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'End', 'ArrowRight', 'Home', 'ArrowLeft'].map(key => [down(key), lines()[0]]);
+        assert.deepEqual(places, [670, 710, 670, 1230, 1230, 70, 70].map(x => [true, x]));
+        await reply();
+        assert.equal(seen().title, '0');
+    });
+});
+
+test('a horizontal chart moves with the up and down arrows and leaves the other two to the page', async () => {
+    await keyChart({ orientation: 'horizontal' }, ({ focus, down, lines }) => {
+        focus();
+        const places = ['ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].map(key => [down(key), lines()[0]]);
+        assert.deepEqual(places, [[true, 630], [true, 590], [true, 550], [false, 550], [false, 550]]);
+    });
+});
+
+test('keys with ctrl, alt or meta, from another part of the chart and of no use to the chart are left to the page', async () => {
+    await keyChart({}, ({ focus, down, lines, calls }) => {
+        const elsewhere = { closest: () => null };
+        const inTip = { closest: selector => (selector === '[data-key-list]' ? null : inTip) };
+        for (const e of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }, { target: elsewhere }, { target: inTip }]) {
+            assert.deepEqual([down('ArrowRight', e), down('Enter', e), lines()], [false, false, []]);
+        }
+
+        focus();
+        const sent = calls.length;
+        for (const key of ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', '-', 'Tab', 'a', 'Shift']) {
+            assert.deepEqual([key, down(key), lines()], [key, false, [630]]);
+        }
+
+        assert.equal(calls.length, sent);
+    });
+});
+
+test('the focus by a press shows nothing and the first arrow starts from the pointer', async () => {
+    await keyChart({}, ({ fire, focus, down, lines }) => {
+        const move = place => fire('pointermove', { ...place, type: 'pointermove' });
+        focus(false);
+        assert.deepEqual(lines(), []);
+        down('ArrowRight');
+        assert.deepEqual(lines(), [630]);
+        move(AT);
+        assert.deepEqual(lines(), [190]);
+        move(AT);
+        down('ArrowRight');
+        assert.deepEqual(lines(), [230]);
+        move(AT);
+        assert.deepEqual(lines(), [230]);
+        move({ clientX: 100, clientY: 60 });
+        assert.deepEqual(lines(), [190]);
+        down('ArrowRight');
+        move({ clientX: 120, clientY: 60 });
+        down('ArrowRight');
+        assert.deepEqual(lines(), [270]);
+    });
+});
+
+test('the place of the keys stays while the pointer leaves the chart', async () => {
+    await keyChart({}, ({ fire, down, lines, chart }) => {
+        fire('pointermove', AT);
+        down('ArrowRight');
+        fire('pointerleave');
+        assert.deepEqual([lines(), chart.watched[0] !== null], [[230], true]);
+        down('ArrowRight');
+        assert.deepEqual(lines(), [270]);
+    });
+});
+
+test('a held arrow glides a hundred pixels a second on the points and twice as fast with shift until it is released', async () => {
+    await keyChart({}, ({ focus, down, up, frame, lines }) => {
+        const run = times => times.map(time => [frame(time), lines()[0]]);
+        focus();
+        down('ArrowRight');
+        assert.deepEqual([down('ArrowRight', { repeat: true }), lines()], [true, [670]]);
+        assert.deepEqual(run([1000, 1100, 1190, 1210, 1310]), [670, 670, 670, 710, 710].map(x => [true, x]));
+        down('Shift');
+        assert.deepEqual(run([1410, 1510]), [[true, 710], [true, 750]]);
+        up('Shift');
+        assert.deepEqual(run([1610, 1710]), [[true, 750], [true, 750]]);
+        down('ArrowRight', { repeat: true, shiftKey: true });
+        assert.deepEqual(run([1790]), [[true, 790]]);
+        up('ArrowRight');
+        assert.deepEqual([frame(1900), lines()], [false, [790]]);
+        down('ArrowRight', { repeat: true });
+        down('Home');
+        assert.deepEqual([frame(2000), lines()], [false, [70]]);
+    });
+});
+
+test('a glide stops at the end, starts again from it and takes no more than a tenth of a second at once', async () => {
+    await keyChart({}, ({ focus, down, up, frame, lines }) => {
+        focus();
+        down('End');
+        down('ArrowRight', { repeat: true });
+        [0, 100, 200, 300, 400].forEach(frame);
+        assert.deepEqual(lines(), [1230]);
+        down('ArrowLeft', { repeat: true });
+        [500, 600, 700, 710].forEach(frame);
+        assert.deepEqual(lines(), [1190]);
+        frame(9000);
+        assert.deepEqual(lines(), [1190]);
+        up('ArrowLeft');
+        down('ArrowLeft');
+        assert.deepEqual([frame(9100), lines()], [false, [1150]]);
+    });
+});
+
+test('the pointer and the end of the focus stop a glide', async () => {
+    for (const act of [({ fire }) => fire('pointermove', AT), ({ blur }) => blur(), ({ down }) => down('Escape')]) {
+        await keyChart({}, tools => {
+            tools.focus();
+            tools.down('ArrowRight', { repeat: true });
+            act(tools);
+            assert.equal(tools.frame(100), false);
+        });
+    }
+});
+
+test('the up and down arrows choose the series by its height and a ring marks its point', async () => {
+    await keyChart({ select: '', keys: 'series' }, ({ chart, focus, down, rings, lines, calls }) => {
+        withSeries(chart,
+            own => lineOf(own, '#111', 'M14,100 15,20', { series: '0' }),
+            own => lineOf(own, '#222', 'M14,150 15,30', { series: '1' }),
+            own => lineOf(own, '#333', 'M14,50', { series: '2' }));
+        focus();
+        assert.deepEqual([lines(), rings()], [[630], [[630, 100]]]);
+        const chosen = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowDown'].map(key => [down(key), rings()[0][1]]);
+        assert.deepEqual(chosen, [50, 50, 100, 150, 150].map(y => [true, y]));
+        down('ArrowUp');
+        down('ArrowUp');
+        down('ArrowRight');
+        assert.deepEqual([lines(), rings()], [[670], [[670, 170]]]);
+        down('Enter');
+        assert.deepEqual(calls.at(-1), ['OnTapAsync', 670, 170, 1]);
+        down('ArrowLeft');
+        assert.deepEqual(rings(), [[630, 50]]);
+    });
+});
+
+test('the series that is chosen stays chosen where it has no point and is taken again after it', async () => {
+    await keyChart({ select: '', keys: 'series' }, ({ chart, focus, down, rings }) => {
+        withSeries(chart, own => lineOf(own, '#111', 'M14,100 15,20 16,60'), own => lineOf(own, '#222', 'M14,150 16,30'));
+        focus();
+        down('ArrowUp');
+        down('ArrowUp');
+        assert.deepEqual(rings(), [[630, 50]]);
+        down('ArrowRight');
+        assert.deepEqual(rings(), [[670, 180]]);
+        down('ArrowRight');
+        assert.deepEqual(rings(), [[710, 170]]);
+    });
+});
+
+test('the points of a chart of points are taken in their order and the up and down arrows change the series', async () => {
+    await keyChart({ xKind: 'number', select: '', keys: 'series' }, ({ chart, focus, down, seen, rings, calls }) => {
+        withSeries(chart,
+            own => pointsOf(own, '#111', [[14, 50], [12, 100], [14, 100], [20, 60]], { series: '0' }),
+            own => pointsOf(own, '#222', [[13, 30], [19, 60]], { series: '1' }));
+        focus();
+        assert.deepEqual([seen().lines, rings()], [[630, 100], []]);
+        const places = ['ArrowRight', 'ArrowRight', 'ArrowRight', 'Home', 'ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowUp'].map(key => [down(key), ...seen().lines]);
+        assert.deepEqual(places, [[630, 150], [870, 140], [870, 140], [550, 100], [630, 100], [590, 170], [590, 170], [830, 140], [870, 140], [870, 140]].map(place => [true, ...place]));
+        down('ArrowDown');
+        down('Enter');
+        assert.deepEqual(calls.at(-1), ['OnTapAsync', 830, 140, 1]);
+    }, { points: [] });
+});
+
+test('enter and space pin and select the point like a press and end the pin when used again', async () => {
+    for (const key of ['Enter', ' ']) {
+        await keyChart({ pin: '', select: '' }, async ({ chart, focus, down, lines, calls, isPinned }) => {
+            chart.element.querySelectorAll('.mussel-series')[0].dataset.series = '4';
+            focus();
+            assert.deepEqual([down(key), isPinned(), lines(), calls.at(-1)], [true, true, [630], ['OnTapAsync', 630, 120, 4]]);
+            const sent = calls.length;
+            assert.deepEqual([down(key, { repeat: true }), calls.length], [true, sent]);
+            down(key);
+            assert.deepEqual([isPinned(), calls.length], [true, sent + 1]);
+            chart.answers.at(-1).resolve(false);
+            await turn();
+            assert.deepEqual([isPinned(), lines()], [false, [630]]);
+        });
+    }
+
+    await keyChart({ pin: '' }, ({ focus, down, lines, isPinned }) => {
+        focus();
+        down('Enter');
+        assert.equal(isPinned(), true);
+        down('Enter');
+        assert.deepEqual([isPinned(), lines()], [false, [630]]);
+    });
+    await keyChart({}, ({ focus, down, calls, isPinned }) => {
+        focus();
+        const sent = calls.length;
+        assert.deepEqual([down('Enter'), isPinned(), calls.length], [true, false, sent]);
+    });
+});
+
+test('an arrow ends the pin and moves on from it', async () => {
+    await keyChart({ pin: '' }, ({ fire, chart, down, lines, isPinned, focus }) => {
+        press(fire, AT);
+        fire('pointermove', { clientX: 200, clientY: 50 });
+        assert.deepEqual([isPinned(), lines()], [true, [190]]);
+        focus(false);
+        down('ArrowRight');
+        assert.deepEqual([isPinned(), lines()], [false, [230]]);
+        fire('pointerleave');
+        down('Enter');
+        down('ArrowLeft');
+        assert.deepEqual([isPinned(), lines(), chart.watched[0] !== null], [false, [190], true]);
+        down('ArrowRight');
+        down('Enter');
+        down('ArrowRight', { repeat: true });
+        assert.equal(isPinned(), true);
+        down('ArrowLeft');
+        assert.deepEqual([isPinned(), lines()], [false, [190]]);
+    });
+});
+
+test('escape removes the crosshair and the pin and the next arrow goes on from there', async () => {
+    await keyChart({ pin: '' }, ({ focus, down, stopped, lines, isPinned, chart }) => {
+        focus();
+        assert.deepEqual([down('Escape'), stopped(), lines(), down('Escape'), stopped(), chart.watched[0]], [true, true, [], false, false, null]);
+        down('ArrowRight');
+        assert.deepEqual(lines(), [670]);
+        down('Enter');
+        assert.deepEqual([isPinned(), down('Escape'), isPinned(), lines(), down('Escape')], [true, true, false, [], false]);
+        down('ArrowRight');
+        assert.deepEqual(lines(), [710]);
+    });
+});
+
+test('space with the arrows takes a range and sends it when it is released', async () => {
+    const plot = { plot: '50 10 1250 200' };
+    await keyChart({ range: '' }, ({ chart, focus, down, up, calls }) => {
+        Object.assign(chart.layer.dataset, plot);
+        const band = () => chart.layer.firstElementChild?.attributes;
+        const ranges = () => calls.filter(([name]) => name === 'OnRangeAsync');
+        focus();
+        assert.deepEqual([down(' '), band()], [true, undefined]);
+        down('ArrowRight');
+        down(' ', { repeat: true });
+        down('ArrowRight');
+        assert.deepEqual([Number(band().x), Number(band().width)], [630.5, 79]);
+        for (const key of ['Enter', '-', 'PageUp', 'PageDown']) {
+            assert.equal(down(key), true);
+        }
+
+        assert.deepEqual([up(' '), band(), ranges()], [true, undefined, [['OnRangeAsync', 630, 710]]]);
+        down(' ');
+        down('ArrowLeft');
+        up(' ');
+        assert.deepEqual(ranges().at(-1), ['OnRangeAsync', 670, 710]);
+        down(' ');
+        down('ArrowLeft');
+        down('ArrowRight');
+        up(' ');
+        assert.equal(ranges().length, 2);
+        down(' ');
+        down('ArrowRight');
+        assert.deepEqual([down('Escape'), band(), up(' '), ranges().length], [true, undefined, false, 2]);
+    });
+});
+
+test('a range goes on while an arrow is held and is kept when the end is pushed', async () => {
+    await keyChart({ range: '' }, ({ chart, focus, down, up, frame, calls, update }) => {
+        chart.layer.dataset.plot = '50 10 1250 200';
+        focus();
+        down(' ');
+        down('ArrowRight', { repeat: true });
+        [0, 100, 200, 300].forEach(frame);
+        assert.equal(Number(chart.layer.firstElementChild.attributes.width), 39);
+        up('ArrowRight');
+        up(' ');
+        assert.deepEqual(calls.at(-1), ['OnRangeAsync', 630, 670]);
+        down('End');
+        down('ArrowLeft');
+        down(' ');
+        down('ArrowRight');
+        down('ArrowRight');
+        chart.layer.firstElementChild.attributes.width = '0';
+        update();
+        assert.equal(Number(chart.layer.firstElementChild.attributes.width), 39);
+        up(' ');
+        assert.deepEqual(calls.at(-1), ['OnRangeAsync', 1190, 1230]);
+    });
+});
+
+test('space released without a move is a press even when an arrow was pushed at the end', async () => {
+    await keyChart({ range: '', pin: '', select: '' }, ({ chart, focus, down, up, calls, isPinned }) => {
+        chart.layer.dataset.plot = '50 10 1250 200';
+        focus();
+        down('End');
+        down(' ');
+        assert.equal(isPinned(), false);
+        down('ArrowRight');
+        up(' ');
+        assert.deepEqual([isPinned(), calls.at(-1)], [true, ['OnTapAsync', 1230, 120, null]]);
+    });
+});
+
+test('escape during a range of a pinned chart ends the range alone', async () => {
+    await keyChart({ range: '', pin: '' }, ({ chart, focus, down, up, isPinned }) => {
+        chart.layer.dataset.plot = '50 10 1250 200';
+        focus();
+        down(' ');
+        up(' ');
+        down(' ');
+        down('Escape');
+        assert.deepEqual([up(' '), isPinned()], [false, true]);
+    });
+});
+
+test('minus is a double click and page up and page down move half of the range', async () => {
+    await keyChart({ range: '' }, ({ chart, focus, down, calls }) => {
+        chart.layer.dataset.plot = '50 10 1250 200';
+        focus();
+        const sent = calls.length;
+        assert.deepEqual([down('-'), down('-', { repeat: true }), calls.slice(sent)], [true, true, [['OnDoubleTapAsync']]]);
+        assert.equal(down('PageUp'), false);
+    });
+    for (const [key, shift] of [['PageUp', 600], ['PageDown', -600]]) {
+        await keyChart({ range: '' }, ({ chart, focus, down, calls }) => {
+            chart.layer.dataset.plot = '50 10 1250 200';
+            chart.parts['.mussel-pan-area'] = {};
+            focus();
+            const sent = calls.length;
+            assert.deepEqual([down(key), down(key), calls.slice(sent)], [true, true, [['OnPanAsync', shift]]]);
+        });
+    }
+
+    await keyChart({ range: '', orientation: 'horizontal' }, ({ chart, focus, down, calls }) => {
+        chart.layer.dataset.plot = '50 10 1250 200';
+        chart.parts['.mussel-pan-area'] = {};
+        focus();
+        down('PageUp');
+        assert.deepEqual(calls.at(-1), ['OnPanAsync', 95]);
+    });
+    await keyChart({ zoom: 'in' }, ({ focus, down, calls }) => {
+        focus();
+        down('-');
+        assert.deepEqual(calls.at(-1), ['OnDoubleTapAsync']);
+    });
+});
+
+test('the place of the keys follows its point while the data moves and takes the nearest one when it is gone', async () => {
+    await keyChart({ xKind: 'number' }, ({ chart, focus, down, lines, update }) => {
+        let d = 'M10,50 11,60 12,70 13,80 14,90 15,20';
+        chart.lists['.mussel-series'] = () => [lineOf(own, '#111', d)];
+        const own = chart.element.querySelectorAll('.mussel-plot')[0] ?? { closest: () => chart.parts['.mussel-plot'] };
+        focus();
+        down('ArrowLeft');
+        assert.deepEqual(lines(), [590]);
+        chart.parts.svg.dataset.base = '2';
+        d = 'M8,50 9,60 10,70 11,80 12,90 13,20';
+        update();
+        assert.deepEqual(lines(), [510]);
+        chart.parts.svg.dataset.base = '20';
+        d = 'M0,50 1,60 2,70';
+        update();
+        assert.deepEqual(lines(), [70]);
+        down('ArrowRight');
+        assert.deepEqual(lines(), [110]);
+        d = '';
+        update();
+        assert.deepEqual(lines(), []);
+    });
+});
+
+test('the place of the keys is kept where its category is gone and starts again on another kind of axis', async () => {
+    await keyChart({}, ({ chart, focus, down, lines, update }) => {
+        focus();
+        down('ArrowRight');
+        chart.dataset.categories = JSON.stringify([...Array(30).keys()].map(index => `x${index}`));
+        update();
+        assert.deepEqual(lines(), [670]);
+        chart.dataset.xKind = 'number';
+        update();
+        assert.deepEqual(lines(), [630]);
+        const plot = chart.parts['.mussel-plot'];
+        chart.parts['.mussel-plot'] = null;
+        update();
+        assert.equal(down('ArrowRight'), false);
+        chart.parts['.mussel-plot'] = plot;
+        update();
+        assert.deepEqual(lines(), [630]);
+    });
+});
+
+test('a pinned point that is gone leaves the keys on the nearest one', async () => {
+    await keyChart({ xKind: 'number', pin: '' }, ({ chart, focus, down, lines, isPinned, update }) => {
+        withSeries(chart, own => lineOf(own, '#111', 'M10,50 14,90'));
+        focus();
+        down('Enter');
+        withSeries(chart, () => lineOf({ closest: () => chart.parts['.mussel-plot'] }, '#111', 'M10,50 12,90'));
+        update();
+        assert.deepEqual([isPinned(), lines()], [false, [550]]);
+    });
+});
+
+test('only the points inside the plot are reached', async () => {
+    await keyChart({ xKind: 'number' }, ({ chart, focus, down, lines }) => {
+        withSeries(chart, own => lineOf(own, '#111', 'M-5,50 3,50 14,90 40,50'));
+        focus();
+        down('Home');
+        assert.deepEqual(lines(), [190]);
+        down('End');
+        assert.deepEqual(lines(), [630]);
+    });
+    await keyChart({ xKind: 'number' }, ({ chart, focus, down, lines }) => {
+        const [first] = withSeries(chart, own => pointsOf(own, '#111', [[2, 50], [3, 50], [14, 90], [20, 900]]));
+        const markers = first.querySelectorAll('.mussel-markers > *');
+        markers[0].dataset.outside = 'true';
+        first.querySelectorAll = selector => (selector === '.mussel-markers > *' ? markers : []);
+        focus();
+        down('Home');
+        assert.deepEqual(lines(), [190, 150]);
+        down('End');
+        assert.deepEqual(lines(), [630, 110]);
+        assert.deepEqual([down('ArrowUp'), down('ArrowDown')], [false, false]);
+        chart.element.classList.add('mussel-shifted');
+        down('Home');
+        assert.deepEqual(lines(), []);
+    }, { points: [] });
+});
+
+test('two series of one color are told apart and one without a point inside the plot is left out', async () => {
+    await keyChart({ select: '', keys: 'series' }, ({ chart, focus, down, rings }) => {
+        withSeries(chart, own => lineOf(own, '#111', 'M14,50 15,900'), own => lineOf(own, '#111', 'M14,100 15,900'), own => lineOf(own, '#111', 'M14,150 15,900'));
+        focus();
+        const seen = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown'].map(key => [down(key), rings()[0][1]]);
+        assert.deepEqual(seen, [100, 50, 100, 150].map(y => [true, y]));
+        down('ArrowRight');
+        assert.deepEqual([down('ArrowUp'), rings()], [true, []]);
+    });
+});
+
+test('enter takes the middle first and then the place where the keys or the pointer are', async () => {
+    await keyChart({ pin: '' }, ({ focus, down, lines, isPinned }) => {
+        focus(false);
+        assert.deepEqual([down('Enter'), lines(), isPinned()], [true, [630], false]);
+        down('Enter');
+        assert.equal(isPinned(), true);
+    });
+    await keyChart({}, ({ fire, chart, down, lines }) => {
+        fire('pointermove', AT);
+        down('Enter');
+        fire('pointerleave');
+        assert.deepEqual(lines(), [190]);
+        down('Escape');
+        down('Enter');
+        assert.deepEqual([lines(), chart.watched[0] !== null], [[190], true]);
+    });
+});
+
+test('the point is asked for again when the keys come back and the mark of the current item asks nothing', async () => {
+    await keyChart({}, async ({ chart, focus, blur, down, reply, calls }) => {
+        focus();
+        await reply();
+        blur();
+        focus();
+        assert.equal(calls.length, 2);
+        await reply();
+        down('ArrowRight');
+        await reply();
+        const sent = calls.length;
+        const { dots } = chart.parts['.mussel-hover'];
+        chart.observers[0]([{ attributeName: 'data-current', target: { closest: () => null } }]);
+        assert.deepEqual([calls.length, chart.parts['.mussel-hover'].dots === dots], [sent, true]);
+    });
+});
+
+test('a glide ends with the chart', () => {
+    const opened = openWideChart({}, scrollerOf('50 10 1250 200'));
+    const tools = keyTools(opened);
+    try {
+        tools.focus();
+        tools.down('ArrowRight', { repeat: true });
+        opened.chart.attached.dispose();
+        assert.equal(tools.frame(100), false);
+    } finally {
+        tools.restore();
+        opened.close();
+    }
+});
+
+test('the end of the focus removes the crosshair and keeps the pin and the way back to the window shows it again', async () => {
+    await keyChart({ pin: '' }, ({ focus, blur, down, lines, isPinned, host }) => {
+        focus();
+        down('ArrowRight');
+        blur();
+        assert.deepEqual(lines(), []);
+        focus();
+        assert.deepEqual(lines(), [630]);
+        down('ArrowRight');
+        blur(host);
+        assert.deepEqual(lines(), []);
+        focus();
+        assert.deepEqual(lines(), [670]);
+        down('Enter');
+        blur();
+        assert.deepEqual([isPinned(), lines()], [true, [670]]);
+        focus();
+        assert.deepEqual([isPinned(), lines()], [true, [670]]);
+        down('ArrowRight');
+        blur(null, host);
+        assert.deepEqual(lines(), [710]);
+    });
+});
+
+test('the crosshair of the pointer comes back when the focus leaves', async () => {
+    await keyChart({}, ({ fire, down, blur, lines }) => {
+        fire('pointermove', AT);
+        down('End');
+        assert.deepEqual(lines(), [1230]);
+        blur();
+        assert.deepEqual(lines(), [190]);
+    });
+});
+
+test('a wide chart starts in the part in view and scrolls to the category that the keys reach', async () => {
+    const scroller = Object.assign(scrollerOf('50 10 450 200', 400), { scrollBy({ left }) { this.moves.push(left); this.scrollLeft += left; } });
+    await keyChart({}, ({ focus, down, lines }) => {
+        focus();
+        assert.deepEqual([lines(), scroller.moves], [[630], []]);
+        down('End');
+        assert.deepEqual([lines(), scroller.moves], [[1230], [400]]);
+        down('Home');
+        assert.deepEqual([lines(), scroller.moves], [[70], [400, -800]]);
+    }, { scroller });
+    await keyChart({}, ({ focus, lines }) => {
+        focus();
+        assert.deepEqual(lines(), [350]);
+    }, { scroller: scrollerOf('50 10 450 200', 100) });
+    const tall = Object.assign(scrollerOf('50 10 450 200', 0, 400), { scrollBy({ top }) { this.moves.push(top); this.scrollTop += top; } });
+    await keyChart({ orientation: 'horizontal' }, ({ focus, down }) => {
+        focus();
+        down('End');
+        assert.deepEqual(tall.moves, [610]);
+    }, { scroller: tall });
+});
+
+test('the other charts of the group follow the keys', () => {
+    const first = openWideChart({ group: 'g', groupMode: 'crosshair' }, scrollerOf('50 10 1250 200'));
+    const second = openWideChart({ group: 'g', groupMode: 'crosshair' }, scrollerOf('50 10 1250 200'));
+    const tools = keyTools({ ...first, chart: { ...first.chart, keys: second.chart.keys } });
+    try {
+        globalThis.document.querySelectorAll = () => [first.chart.element, second.chart.element];
+        tools.focus();
+        tools.down('ArrowRight');
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[670], [670]]);
+        first.chart.dataset.pin = '';
+        tools.down('Enter');
+        const [cross] = second.chart.element.querySelectorAll('.mussel-cross');
+        cross.attributes.visibility = 'hidden';
+        changed(first.chart);
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[670], [670]]);
+        tools.down('Escape');
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[], []]);
+        tools.down('ArrowRight');
+        tools.down('Enter');
+        tools.blur();
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[710], []]);
+        tools.focus();
+        tools.down('ArrowRight');
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[750], [750]]);
+        tools.blur();
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[], []]);
+        withSeries(first.chart, own => pointsOf(own, '#111', [[14, 100]]));
+        tools.focus();
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[630, 100], []]);
+    } finally {
+        tools.restore();
+        second.close();
+        first.close();
+    }
+});
+
+test('the keys ask at once when they come back though the answer before has not arrived', async () => {
+    await keyChart({}, async ({ chart, focus, blur, calls, seen }) => {
+        focus();
+        blur();
+        focus();
+        assert.equal(calls.length, 2);
+        chart.answers[1].resolve(tipOf('new'));
+        chart.answers[0].resolve(tipOf('old'));
+        await turn();
+        assert.equal(seen().title, 'new');
+    });
+});
+
+test('escape on a pinned chart leaves the crosshair of the pointer on another one', () => {
+    const first = openWideChart({ group: 'g', groupMode: 'crosshair', pin: '' }, scrollerOf('50 10 1250 200'));
+    const second = openWideChart({ group: 'g', groupMode: 'crosshair' }, scrollerOf('50 10 1250 200'));
+    const tools = keyTools({ ...first, chart: { ...first.chart, keys: second.chart.keys } });
+    try {
+        globalThis.document.querySelectorAll = () => [first.chart.element, second.chart.element];
+        press(first.fire, AT);
+        first.fire('pointerleave');
+        second.fire('pointermove', NEXT);
+        tools.down('Escape');
+        assert.deepEqual([first.seen().lines, second.seen().lines], [[], [230]]);
+    } finally {
+        tools.restore();
+        second.close();
+        first.close();
+    }
+});
+
+function keyItems(dataset, lists, run) {
+    const all = Object.values(lists).flat();
+    const opened = openPointerChart({ trackball: 'hover', hover: 'item', tooltip: 'true', keys: '', pin: '', select: '', ...dataset }, ({ element, parts, lists: own }) => {
+        element.contains = target => all.includes(target);
+        element.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200 });
+        parts['.mussel-hover'] = { dots: [], replaceChildren() { this.dots = []; }, appendChild(child) { this.dots.push(child); } };
+        parts['.mussel-tooltip'] = { hidden: true, style: {}, scrollTop: 0, offsetWidth: 50, offsetHeight: 20, texts: [], classList: { add() { }, remove() { } }, replaceChildren() { this.texts = []; }, appendChild(child) { this.texts.push(child.textContent); } };
+        parts.svg.getScreenCTM = () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, inverse() { return this; } });
+        parts.svg.contains = target => all.includes(target);
+        own['[data-tip]'] = () => all.filter(item => item.dataset.tip !== undefined);
+        for (const [selector, items] of Object.entries(lists)) {
+            own[selector] = () => items.filter(item => all.includes(item));
+        }
+    });
+    globalThis.document.createElement = () => ({ style: {}, appendChild() { }, append() { } });
+    const tools = keyTools(opened);
+    const lit = () => all.flatMap((item, index) => (item.marks.has('data-current') ? [index] : []));
+    const update = () => opened.chart.observers[0]([{ target: { closest: () => null } }]);
+    try {
+        run({ ...tools, all, lit, update, title: () => (opened.chart.parts['.mussel-tooltip'].hidden ? null : opened.chart.parts['.mussel-tooltip'].texts[0]), rings: () => opened.chart.parts['.mussel-hover'].dots.filter(dot => dot.attributes.class === 'mussel-mark-frame').map(dot => [dot.attributes.cx, dot.attributes.cy]) });
+    } finally {
+        tools.restore();
+        opened.close();
+    }
+}
+
+const itemAt = (left, top, width, height, dataset, localName = 'path') => ({
+    dataset,
+    localName,
+    marks: new Set(),
+    closest() { return this; },
+    contains(target) { return target === this; },
+    getAttribute: name => String({ x: left, y: top, width, height }[name]),
+    setAttribute(name) { this.marks.add(name); },
+    removeAttribute(name) { this.marks.delete(name); },
+    getBoundingClientRect: () => ({ left, top, width, height })
+});
+
+const tipText = (title, rest = {}) => JSON.stringify({ t: title, r: [], ...rest });
+
+function keyGroup(run, dataset = {}) {
+    const open = () => openWideChart({ group: 'g', groupMode: 'crosshair', pin: '', ...dataset }, scrollerOf('50 10 1250 200'));
+    const first = open();
+    const second = open();
+    const tools = keyTools({ ...first, chart: { ...first.chart, keys: second.chart.keys } });
+    try {
+        globalThis.document.querySelectorAll = () => [first.chart.element, second.chart.element];
+        run({ first, second, tools, lines: () => [first.seen().lines, second.seen().lines] });
+    } finally {
+        tools.restore();
+        second.close();
+        first.close();
+    }
+}
+
+test('the charts of a group stay with the last one that was moved by the keys or the pointer', () => {
+    keyGroup(({ first, second, tools, lines }) => {
+        const update = () => [first, second].map(({ chart }) => {
+            changed(chart);
+            return lines();
+        });
+        second.fire('pointermove', { ...AT, type: 'pointermove' });
+        tools.focus();
+        tools.down('ArrowRight');
+        assert.deepEqual([lines(), ...update()], [[[670], [670]], [[670], [670]], [[670], [670]]]);
+        second.fire('pointermove', { ...AT, type: 'pointermove' });
+        assert.deepEqual(lines(), [[670], [670]]);
+        second.fire('pointermove', { ...NEXT, type: 'pointermove' });
+        assert.deepEqual([lines(), ...update()], [[[230], [230]], [[230], [230]], [[230], [230]]]);
+        tools.down('ArrowRight');
+        second.fire('pointerleave');
+        assert.deepEqual(lines(), [[630], [630]]);
+        second.fire('pointermove', { ...AT, type: 'pointermove' });
+        second.fire('pointerleave');
+        assert.deepEqual([lines(), ...update()], [[[], []], [[], []], [[], []]]);
+    });
+});
+
+test('a chart of another group and one without a group keep the crosshair of the pointer', () => {
+    for (const groups of [['g', 'h'], ['g', undefined], [undefined, undefined]]) {
+        keyGroup(({ first, second, tools, lines }) => {
+            [first.chart.dataset.group, second.chart.dataset.group] = groups;
+            globalThis.document.querySelectorAll = () => [first.chart.element, second.chart.element];
+            tools.focus();
+            second.fire('pointermove', { ...AT, type: 'pointermove' });
+            assert.deepEqual(lines(), [[630], [190]]);
+            changed(second.chart);
+            assert.deepEqual(lines(), [[630], [190]]);
+            second.fire('pointerleave');
+            assert.deepEqual(lines(), [[630], []]);
+        });
+    }
+});
+
+test('a pinned chart under the pointer leaves its group to the keys of another one', () => {
+    keyGroup(({ first, second, tools, lines }) => {
+        second.fire('pointermove', AT);
+        press(second.fire, AT);
+        tools.focus();
+        assert.deepEqual(lines(), [[630], [190]]);
+        changed(second.chart);
+        assert.deepEqual(lines(), [[630], [190]]);
+    });
+});
+
+test('a move of the pointer after the keys pinned a chart keeps its group at the pin', () => {
+    keyGroup(({ first, tools, lines }) => {
+        first.fire('pointermove', AT);
+        tools.down('ArrowRight');
+        tools.down('Enter');
+        first.fire('pointermove', { ...NEXT, type: 'pointermove' });
+        assert.deepEqual(lines(), [[230], [230]]);
+    });
+});
+
+test('a chart pinned by enter at the pointer leaves its group to the pointer in another one', () => {
+    keyGroup(({ first, second, tools, lines }) => {
+        first.fire('pointermove', AT);
+        tools.down('Enter');
+        first.fire('pointerleave');
+        second.fire('pointermove', NEXT);
+        changed(first.chart);
+        assert.deepEqual(lines(), [[190], [230]]);
+    });
+});
+
+test('the end of the focus leaves the crosshair of the pointer as it is', async () => {
+    await keyChart({}, ({ fire, focus, blur, lines }) => {
+        let looked = 0;
+        globalThis.document.elementFromPoint = () => {
+            looked++;
+            return 'plot';
+        };
+        fire('pointermove', AT);
+        focus(false);
+        blur();
+        assert.deepEqual([lines(), looked], [[190], 0]);
+    });
+});
+
+test('space and an arrow that are held when the focus leaves a chart without a place of the keys end', async () => {
+    await keyChart({ range: '', pin: '' }, ({ chart, fire, focus, down, up, blur, isPinned, host }) => {
+        chart.layer.dataset.plot = '50 10 1250 200';
+        focus(false);
+        press(fire, AT);
+        down(' ');
+        blur(host);
+        focus(false);
+        assert.deepEqual([up(' '), down('ArrowRight'), chart.layer.firstElementChild, isPinned()], [false, true, null, false]);
+    });
+    await keyChart({}, ({ fire, down, blur, frame }) => {
+        fire('pointermove', AT);
+        down('ArrowRight', { repeat: true });
+        blur();
+        assert.equal(frame(0), false);
+    });
+});
+
+test('the pinned item stays in the tooltip when the focus leaves while the pointer is on another one', () => {
+    const slices = ['One', 'Two', 'Three'].map((title, index) => itemAt(index * 100, 0, 100, 100, { tip: tipText(title), at: `${(index * 100) + 50} 40` }));
+    keyItems({}, { '[data-at]': slices }, ({ fire, focus, down, blur, title }) => {
+        globalThis.document.elementFromPoint = () => slices[1];
+        focus(false);
+        fire('pointermove', { clientX: 150, clientY: 40, target: slices[1] });
+        down('ArrowRight');
+        down('Enter');
+        blur();
+        assert.equal(title(), 'Three');
+    });
+});
+
+test('points at the same place are passed in both directions and points close together are taken one by one', async () => {
+    await keyChart({ xKind: 'number' }, ({ chart, focus, down, seen }) => {
+        withSeries(chart, own => pointsOf(own, '#111', [[2, 50], [2, 50], [2.01, 50], [5, 80], [5, 80], [20, 60]]));
+        focus();
+        const walk = keys => keys.map(key => {
+            down(key);
+            return seen().lines[0];
+        });
+        assert.deepEqual(walk(['Home', 'ArrowRight', 'ArrowRight', 'ArrowRight']), [150, 150, 270, 870]);
+        assert.deepEqual(walk(['ArrowLeft', 'ArrowLeft', 'ArrowLeft']), [270, 150, 150]);
+    }, { points: [] });
+});
+
+test('the keys stay on their series where another one has a point at the same place', async () => {
+    await keyChart({ xKind: 'number' }, ({ chart, focus, down, seen }) => {
+        withSeries(chart, own => pointsOf(own, '#111', [[14, 100], [16, 100]]), own => pointsOf(own, '#222', [[14, 50], [15, 50]]));
+        focus();
+        down('ArrowDown');
+        assert.deepEqual(seen().lines, [630, 150]);
+        down('ArrowRight');
+        assert.deepEqual(seen().lines, [670, 150]);
+    }, { points: [] });
+});
+
+test('the keys go to the nearest series when the points of theirs leave the view', async () => {
+    await keyChart({ xKind: 'number' }, ({ chart, focus, down, update, seen }) => {
+        const far = own => pointsOf(own, '#333', [[25, 40]]);
+        const near = own => pointsOf(own, '#222', [[13, 30], [19, 60]]);
+        withSeries(chart, own => pointsOf(own, '#111', [[14, 100], [15, 100]]), far, near);
+        focus();
+        assert.deepEqual(seen().lines, [630, 100]);
+        withSeries(chart, own => pointsOf(own, '#111', [[90, 100]]), far, near);
+        update();
+        assert.deepEqual(seen().lines, [590, 170]);
+        assert.deepEqual([down('ArrowRight'), seen().lines], [true, [830, 140]]);
+        assert.deepEqual([down('ArrowUp'), seen().lines], [true, [1070, 160]]);
+        down('Escape');
+        withSeries(chart, own => pointsOf(own, '#111', [[2, 100], [14, 100]]), own => pointsOf(own, '#333', [[90, 40]]));
+        assert.deepEqual([down('ArrowRight'), seen().lines], [true, [630, 100]]);
+    }, { points: [] });
+});
+
+test('home and end go to the ends at once and space takes the middle first like enter', async () => {
+    for (const [key, place] of [['Home', 70], ['End', 1230]]) {
+        await keyChart({}, ({ focus, down, lines }) => {
+            focus(false);
+            down(key);
+            assert.deepEqual(lines(), [place]);
+        });
+    }
+
+    await keyChart({ range: '', pin: '' }, ({ chart, focus, down, up, lines, isPinned }) => {
+        chart.layer.dataset.plot = '50 10 1250 200';
+        focus(false);
+        down(' ');
+        up(' ');
+        assert.deepEqual([lines(), isPinned()], [[630], false]);
+        down(' ');
+        up(' ');
+        assert.equal(isPinned(), true);
+    });
+});
+
+test('the keys end when the chart turns them off or its drawing is replaced', async () => {
+    const ends = [host => { host.isConnected = false; }, host => { delete host.dataset.keys; }];
+    for (const end of ends) {
+        await keyChart({}, ({ focus, down, frame, update, lines, host }) => {
+            focus();
+            down('ArrowRight', { repeat: true });
+            end(host);
+            update();
+            assert.deepEqual([lines(), frame(0)], [[], false]);
+        });
+        await keyChart({}, ({ fire, focus, down, update, lines, host }) => {
+            fire('pointermove', AT);
+            focus();
+            down('End');
+            end(host);
+            update();
+            assert.deepEqual(lines(), [190]);
+        });
+    }
+});
+
+test('the end of the focus in the tooltip of the drawing removes the crosshair', async () => {
+    await keyChart({}, ({ chart, focus, down, lines, host, fire }) => {
+        const tip = { closest: selector => (selector === '.mussel-tooltip' ? tip : host) };
+        host.contains = target => target === host || target === tip;
+        focus();
+        down('ArrowRight');
+        fire('focusout', { target: host, relatedTarget: tip });
+        focus();
+        assert.deepEqual(lines(), [670]);
+        globalThis.document.activeElement = null;
+        fire('focusout', { target: tip, relatedTarget: null });
+        assert.deepEqual([lines(), chart.watched[0]], [[], null]);
+    });
+});
+
+test('the slices are taken in their order from the first one and stop at the last one', () => {
+    const slices = ['One', 'Two', 'Three'].map((title, index) => itemAt(index * 100, 0, 100, 100, { tip: tipText(title), at: `${(index * 100) + 50} 40` }));
+    keyItems({}, { '[data-at]': slices }, ({ focus, down, title, lit, calls, update }) => {
+        focus();
+        assert.deepEqual([title(), lit()], ['One', [0]]);
+        const seen = ['ArrowLeft', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'Home', 'End'].map(key => [down(key), title(), lit()]);
+        assert.deepEqual(seen, [['One', [0]], ['Two', [1]], ['Three', [2]], ['Three', [2]], ['One', [0]], ['Three', [2]]].map(x => [true, ...x]));
+        assert.deepEqual([down('ArrowUp'), down('ArrowDown'), title()], [false, false, 'Three']);
+        down('ArrowLeft');
+        down('Enter');
+        assert.deepEqual(calls.at(-1), ['OnTapAsync', 150, 40, 1]);
+        down('Escape');
+        assert.deepEqual([title(), lit()], [null, []]);
+        down('ArrowRight');
+        assert.equal(title(), 'Three');
+        slices[2].dataset.tip = tipText('Other');
+        update();
+        assert.equal(title(), 'Other');
+    });
+});
+
+test('the slices without a tooltip are moved over too', () => {
+    const slices = [0, 1].map(index => itemAt(index * 100, 0, 100, 100, { at: `${(index * 100) + 50} 40` }));
+    keyItems({ tooltip: 'false', pin: undefined }, { '[data-at]': slices }, ({ all, focus, down, lit, update, calls }) => {
+        focus();
+        down('ArrowRight');
+        assert.deepEqual(lit(), [1]);
+        down('Enter');
+        assert.deepEqual([lit(), calls], [[1], [['OnTapAsync', 150, 40, 1]]]);
+        all.pop();
+        update();
+        assert.deepEqual(lit(), [0]);
+    });
+});
+
+test('the cells are taken along their row and across the rows from the middle', () => {
+    const cells = [0, 1, 2].flatMap(row => [0, 1, 2].map(column => itemAt(column * 100, row * 50, 100, 50, { tip: tipText(`${row}${column}`) }, 'rect')));
+    keyItems({}, { '.mussel-heat-cells > rect, .mussel-timeline-bands > rect': cells }, ({ focus, down, title, calls }) => {
+        focus();
+        assert.equal(title(), '11');
+        const seen = ['ArrowRight', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'Home', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'End'].map(key => [down(key), title()]);
+        assert.deepEqual(seen, ['12', '12', '02', '02', '00', '10', '20', '20', '22'].map(x => [true, x]));
+        down('Enter');
+        assert.deepEqual(calls.at(-1), ['OnTapAsync', 250, 125, 8]);
+    });
+});
+
+test('the bands of another row are chosen by the time that was reached along the row', () => {
+    const band = (left, right, top, title) => itemAt(left, top, right - left, 20, { tip: tipText(title) }, 'rect');
+    const bands = [band(100, 400, 0, 'a2'), band(0, 100, 0, 'a1'), band(0, 390, 30, 'b1'), band(390, 400, 30, 'b2'), band(0, 200, 60, 'c1'), band(200, 400, 60, 'c2')];
+    keyItems({ range: '' }, { '.mussel-heat-cells > rect, .mussel-timeline-bands > rect': bands }, ({ chart, focus, down, up, title, calls }) => {
+        chart.layer.dataset.plot = '0 0 400 80';
+        focus();
+        assert.equal(title(), 'b1');
+        down('ArrowUp');
+        assert.equal(title(), 'a2');
+        down('ArrowLeft');
+        const seen = ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp'].map(key => [down(key), title()]);
+        assert.deepEqual(seen, ['b1', 'c1', 'b1', 'a1'].map(x => [true, x]));
+        down(' ');
+        down('ArrowRight');
+        assert.deepEqual([chart.layer.firstElementChild.attributes.x, chart.layer.firstElementChild.attributes.width].map(Number), [0.5, 399]);
+        up(' ');
+        assert.deepEqual(calls.at(-1), ['OnRangeAsync', 0, 400]);
+        down(' ');
+        down('ArrowRight');
+        up(' ');
+        assert.deepEqual(calls.at(-1), ['OnTapAsync', 250, 10, 0]);
+    });
+});
+
+test('a band above a narrow one is chosen where it covers the same time', () => {
+    const band = (left, right, top, title) => itemAt(left, top, right - left, 20, { tip: tipText(title) }, 'rect');
+    const bands = [band(0, 360, 0, 'a1'), band(360, 400, 0, 'a2'), band(0, 390, 30, 'b1'), band(390, 400, 30, 'b2')];
+    keyItems({}, { '.mussel-heat-cells > rect, .mussel-timeline-bands > rect': bands }, ({ focus, down, title }) => {
+        focus();
+        down('End');
+        down('ArrowDown');
+        assert.equal(title(), 'b1');
+        down('ArrowUp');
+        assert.equal(title(), 'a2');
+    });
+});
+
+test('a held arrow moves over the items one by one', () => {
+    const slices = ['One', 'Two', 'Three'].map((title, index) => itemAt(index * 100, 0, 100, 100, { tip: tipText(title), at: `${(index * 100) + 50} 40` }));
+    keyItems({}, { '[data-at]': slices }, ({ focus, down, title }) => {
+        focus();
+        assert.deepEqual([down('ArrowRight', { repeat: true }), title(), down('ArrowRight', { repeat: true }), title()], [true, 'Two', true, 'Three']);
+    });
+});
+
+test('the tooltip of the keys goes when the pointer moves beside the items or the focus leaves', () => {
+    const slices = ['One', 'Two'].map((title, index) => itemAt(index * 100, 0, 100, 100, { tip: tipText(title), at: `${(index * 100) + 50} 40` }));
+    keyItems({}, { '[data-at]': slices }, ({ fire, chart, focus, blur, down, title, lit }) => {
+        const empty = { closest: () => null };
+        chart.element.contains = () => true;
+        globalThis.document.elementFromPoint = () => empty;
+        focus();
+        fire('pointermove', { clientX: 300, clientY: 50, target: empty });
+        assert.deepEqual([title(), lit()], [null, []]);
+        down('ArrowRight');
+        assert.equal(title(), 'One');
+        blur();
+        assert.deepEqual([title(), lit()], [null, []]);
+    });
+});
+
+test('a cell that is gone leaves the keys on the nearest one', () => {
+    const cells = [0, 1, 2].map(column => itemAt(column * 100, 0, 100, 50, { tip: tipText(String(column)) }, 'rect'));
+    keyItems({}, { '.mussel-heat-cells > rect, .mussel-timeline-bands > rect': cells }, ({ all, focus, down, title, update }) => {
+        focus();
+        down('ArrowRight');
+        assert.equal(title(), '2');
+        all.pop();
+        update();
+        assert.equal(title(), '1');
+        all.splice(0);
+        update();
+        assert.equal(title(), null);
+    });
+});
+
+test('the axes of a radar are taken in their order and the up and down arrows choose the row', () => {
+    const marks = [[10, 20, '#111'], [30, 40, '#111']];
+    const axes = ['A', 'B'].map((title, index) => itemAt(index * 100, 0, 100, 100, { tip: tipText(title, { l: [0, 0, 100, 5], m: marks.map(([x, y, color]) => [x + (index * 100), y, color]) }) }));
+    keyItems({ keys: 'series' }, { '.mussel-radar-areas > path': axes }, ({ focus, down, title, rings, calls }) => {
+        focus();
+        assert.deepEqual([title(), rings()], ['A', [[10, 20]]]);
+        const seen = ['ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowUp'].map(key => [down(key), title(), rings()[0]]);
+        assert.deepEqual(seen, [['A', [30, 40]], ['A', [30, 40]], ['B', [130, 40]], ['B', [110, 20]], ['B', [110, 20]]].map(x => [true, ...x]));
+        down('ArrowDown');
+        down('Enter');
+        assert.deepEqual(calls.at(-1), ['OnTapAsync', 100, 5, 1]);
+    });
+});
+
+function keyListOf(kind, counts, run, { sortable = true, toggle = true } = {}) {
+    const listeners = {};
+    const sent = [];
+    const make = (localName, name) => ({
+        localName,
+        dataset: {},
+        moved: 0,
+        contains(target) { return target === this; },
+        closest(selector) { return selector === '[data-key-list]' ? list : null; },
+        setAttribute() { this.dataset.current = ''; },
+        removeAttribute() { delete this.dataset.current; },
+        scrollIntoView() { this.moved++; },
+        dispatchEvent(e) { sent.push([name, e.clientX, e.bubbles]); }
+    });
+    const heads = [...Array(counts.heads ?? 0).keys()].map(index => make('th', `head${index}`));
+    const rows = [...Array(counts.rows).keys()].map(index => make(kind === 'table' ? 'tr' : 'span', `row${index}`));
+    const list = {
+        dataset: { keyList: kind },
+        matches: () => sortable,
+        closest(selector) { return selector === '[data-key-list]' ? this : toggle ? this : null; },
+        querySelectorAll: selector => (selector === 'th' ? heads : rows)
+    };
+    const items = kind === 'table' ? [...(sortable ? heads : []), ...(toggle ? rows : [])] : rows;
+    const saved = globalThis.MouseEvent;
+    globalThis.MouseEvent = class { constructor(type, options) { Object.assign(this, { type }, options); } };
+    const element = { addEventListener: (name, handler) => { listeners[name] = handler; }, removeEventListener: name => { delete listeners[name]; } };
+    const release = attachKeys(element);
+    const down = (key, e) => {
+        const event = { key, target: list, repeat: false, prevented: false, preventDefault() { this.prevented = true; }, ...e };
+        listeners.keydown(event);
+        return event.prevented;
+    };
+    try {
+        run({ listeners, list, items, sent, down, release, current: () => items.flatMap((item, index) => (item.dataset.current === undefined ? [] : [index])) });
+    } finally {
+        globalThis.MouseEvent = saved;
+    }
+}
+
+test('the focus of a legend marks its first item and the arrows, home and end move the mark', () => {
+    keyListOf('list', { rows: 4 }, ({ listeners, list, items, down, current, release }) => {
+        assert.deepEqual(current(), []);
+        listeners.focusin({ target: list });
+        assert.deepEqual(current(), [0]);
+        const seen = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'ArrowUp', 'End', 'ArrowDown', 'Home'].map(key => [down(key), current()]);
+        assert.deepEqual(seen, [1, 2, 1, 0, 0, 3, 3, 0].map(x => [true, [x]]));
+        assert.deepEqual([items[1].moved, down('Tab'), down('ArrowRight', { ctrlKey: true }), down('ArrowRight', { target: { closest: () => null } }), current()], [2, false, false, false, [0]]);
+        listeners.click({ target: items[2] });
+        listeners.focusin({ target: list });
+        assert.deepEqual(current(), [2]);
+        release();
+        assert.deepEqual(Object.keys(listeners), []);
+    });
+});
+
+test('enter and space on an item are a click at the last press', () => {
+    keyListOf('list', { rows: 2 }, ({ listeners, list, sent, down }) => {
+        listeners.pointerdown({ clientX: 7, clientY: 8 });
+        listeners.focusin({ target: list });
+        down('ArrowRight');
+        assert.deepEqual([down('Enter'), down(' '), down('Enter', { repeat: true })], [true, true, true]);
+        assert.deepEqual(sent, [['row1', 7, true], ['row1', 7, true]]);
+    });
+});
+
+test('the heads and the rows of a legend table are moved over apart', () => {
+    const walk = (keys, options) => {
+        let seen = null;
+        keyListOf('table', { heads: 3, rows: 2 }, ({ listeners, list, down, current }) => {
+            listeners.focusin({ target: list });
+            seen = keys.map(key => [down(key), current()[0]]);
+        }, options);
+        return seen;
+    };
+
+    assert.deepEqual(walk(['ArrowUp', 'ArrowRight', 'End', 'ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowDown', 'Home', 'ArrowUp']), [[false, 0], [true, 1], [true, 2], [true, 2], [true, 3], [false, 3], [true, 4], [true, 4], [true, 3], [true, 0]]);
+    assert.deepEqual(walk(['ArrowRight', 'ArrowDown'], { toggle: false }), [[true, 1], [false, 1]]);
+    assert.deepEqual(walk(['ArrowRight', 'ArrowDown', 'ArrowUp', 'ArrowUp'], { sortable: false }), [[false, 0], [true, 1], [true, 0], [true, 0]]);
+});
+
+test('the gauges are moved over in the direction they are laid out', () => {
+    const walk = kind => {
+        let seen = null;
+        keyListOf(kind, { rows: 3 }, ({ listeners, list, down, current }) => {
+            listeners.focusin({ target: list });
+            seen = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'End', 'ArrowLeft', 'ArrowUp'].map(key => [down(key), current()[0]]);
+        });
+        return seen;
+    };
+
+    assert.deepEqual(walk('rows'), [[true, 0], [false, 0], [true, 1], [true, 2], [false, 2], [true, 1]]);
+    assert.deepEqual(walk('columns'), [[false, 0], [true, 1], [false, 1], [true, 2], [true, 1], [false, 1]]);
 });

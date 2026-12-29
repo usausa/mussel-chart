@@ -137,7 +137,7 @@ public sealed partial class MusselPieChartView
 
     protected override Task OnAfterRenderAsync(bool firstRender) => NotifySelectionAsync();
 
-    private protected override bool? OnTap(double x, double y)
+    private protected override bool? OnTap(double x, double y, int? series)
     {
         if (!Selectable)
         {
@@ -228,7 +228,7 @@ public sealed partial class MusselPieChartView
 
             var style = FindShift(slice);
             var dimmed = (style is null) && (exploded.Count > 0);
-            sliceViews.Add(new SliceView(slice.DataIndex, layout.GetPath(slice), color, tip, dimmed ? "mussel-slice mussel-dimmed" : "mussel-slice", style));
+            sliceViews.Add(new SliceView(slice.DataIndex, layout.GetPath(slice), color, tip, dimmed ? "mussel-slice mussel-dimmed" : "mussel-slice", style, KeysText is null ? null : ChartGeometry.PointText(layout.GetAnchor(slice))));
             if ((LabelsMode == ChartPieLabelsMode.Inside) && (layout.GetInsideLabel(slice) is { } point))
             {
                 insideLabels.Add(new InsideLabel(ChartGeometry.Text(point.X), ChartGeometry.Text(point.Y), slice.LabelText!, ChartColor.Contrast(color), dimmed ? "mussel-pie-label mussel-dimmed" : "mussel-pie-label", style));
@@ -372,7 +372,7 @@ public sealed partial class MusselPieChartView
 
     private readonly record struct ExplodedSlice(int Id, PieSlice Slice, string Shift);
 
-    private readonly record struct SliceView(int Key, string Path, string Color, string? Tip, string Class, string? Style);
+    private readonly record struct SliceView(int Key, string Path, string Color, string? Tip, string Class, string? Style, string? At);
 
     private readonly record struct InsideLabel(string X, string Y, string Text, string Color, string Class, string? Style);
 

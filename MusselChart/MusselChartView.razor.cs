@@ -105,6 +105,8 @@ public sealed partial class MusselChartView
 
     private string GroupModeText => TrackingGroupMode == ChartTrackingGroupMode.Tooltip ? "tooltip" : "crosshair";
 
+    private string? LegendKeysText => !KeyboardEnabled ? null : LegendMode == ChartLegendMode.Table ? LegendToggleEnabled || LegendSortEnabled ? "table" : null : LegendToggleEnabled ? "list" : null;
+
     private string LegendSortText => legendSortMode == ChartSortMode.Descending ? "descending" : "ascending";
 
     private string LegendArrowPoints => legendSortMode == ChartSortMode.Descending ? "0,0 3.6,3.6 7.2,0" : "0,3.6 3.6,0 7.2,3.6";

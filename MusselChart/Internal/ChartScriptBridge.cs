@@ -14,7 +14,7 @@ internal sealed class ChartScriptBridge(ChartViewBase view)
     }
 
     [JSInvokable]
-    public Task<bool?> OnTapAsync(double x, double y) => AnswerAsync(() => Task.FromResult(view.Tap(x, y)));
+    public Task<bool?> OnTapAsync(double x, double y, int? series = null) => AnswerAsync(() => Task.FromResult(view.Tap(x, y, series)));
 
     [JSInvokable]
     public Task OnRangeAsync(double start, double end) => RunAsync(() => view.OnRangeAsync(start, end));

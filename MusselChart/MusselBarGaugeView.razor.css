@@ -15,6 +15,15 @@
     transition: opacity 150ms;
 }
 
+.mussel-gauge[data-key-list]:focus-visible {
+    outline: none;
+}
+
+.mussel-gauge:focus-visible .mussel-gauge-row[data-current] {
+    outline: 2px solid var(--mussel-primary-text, #0B0B0B);
+    outline-offset: 2px;
+}
+
 .mussel-dimmed {
     opacity: 0.35;
 }

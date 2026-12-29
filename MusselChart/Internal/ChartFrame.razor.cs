@@ -33,6 +33,8 @@ public sealed partial class ChartFrame
     [Parameter]
     public EventCallback<string> OnLegendClick { get; set; }
 
+    private string? LegendKeysText => Owner.KeyboardEnabled && LegendClickable ? "list" : null;
+
     private string RootClass
     {
         get

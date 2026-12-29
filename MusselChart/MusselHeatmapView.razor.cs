@@ -113,7 +113,7 @@ public sealed partial class MusselHeatmapView<TItem>
 
     protected override Task OnAfterRenderAsync(bool firstRender) => NotifySelectionAsync();
 
-    private protected override bool? OnTap(double x, double y)
+    private protected override bool? OnTap(double x, double y, int? series)
     {
         if (!Selectable)
         {

@@ -40,7 +40,7 @@ public sealed partial class ScriptBridgeTests
         var script = String.Concat(Directory.GetFiles(Path.Combine(TestPaths.Root, "MusselChart", "wwwroot"), "*.js").Select(File.ReadAllText));
         var markup = String.Concat(Directory.GetFiles(Path.Combine(TestPaths.Root, "MusselChart"), "*.razor", SearchOption.AllDirectories).Select(File.ReadAllText));
         var written = DataAttributes().Matches(markup).Select(static x => Dash().Replace(x.Groups["name"].Value, static y => y.Groups["letter"].Value.ToUpperInvariant())).ToHashSet(StringComparer.Ordinal);
-        var names = DataNames().Matches(script).Select(static x => x.Groups["name"].Value).Where(static x => x != "attached").Distinct().ToList();
+        var names = DataNames().Matches(script).Select(static x => x.Groups["name"].Value).Where(static x => x is not ("attached" or "current")).Distinct().ToList();
 
         Assert.NotEmpty(names);
         Assert.All(names, name => Assert.Contains(name, written));

@@ -1,9 +1,11 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const TAP_SLOP = 5;
 const NOWHERE = { x: -1e6, y: -1e6 };
+const KEY_SPEED = 0.1;
 const CHANGES = { subtree: true, childList: true, attributes: true };
 const tips = new WeakMap();
 let shiftCount = 0;
+let keyed = null;
 
 export function attach(element, dotnet) {
     const state = { width: 0, frame: 0, target: null, last: null };
@@ -32,6 +34,10 @@ export function attach(element, dotnet) {
         }
     };
     state.follow = () => {
+        if (isRival(element)) {
+            return;
+        }
+
         const last = state.last;
         const target = document.elementFromPoint(last.clientX, last.clientY);
         if (!element.contains(target)) {
@@ -47,12 +53,19 @@ export function attach(element, dotnet) {
         }
     };
     state.mutations = new MutationObserver(records => {
-        if (records.every(record => isOwn(record.target))) {
+        if (records.every(isQuiet)) {
             return;
+        }
+
+        if (state.host !== null && (!state.host.isConnected || state.host.dataset.keys === undefined)) {
+            state.host = null;
+            state.drop();
         }
 
         if (state.pin !== null) {
             state.repin();
+        } else if (state.cursor !== null) {
+            state.recall();
         } else if (state.last !== null) {
             state.follow();
         }
@@ -64,6 +77,8 @@ export function attach(element, dotnet) {
 
         if (state.pin !== null) {
             state.repin();
+        } else if (state.cursor !== null) {
+            state.recall();
         } else if (state.last === null) {
             hide(element);
         } else {
@@ -71,6 +86,22 @@ export function attach(element, dotnet) {
         }
     };
     state.move = e => {
+        if (state.cursor !== null || isRival(element)) {
+            const { last } = state;
+            if (e.type === 'pointermove' && last !== null && last.clientX === e.clientX && last.clientY === e.clientY) {
+                return;
+            }
+
+            if (state.cursor === null) {
+                keyed.drop();
+            }
+
+            state.forget();
+            if (state.pin === null) {
+                state.conceal();
+            }
+        }
+
         if (element.dataset.trackball !== 'hover' || isShifted(element)) {
             return;
         }
@@ -91,11 +122,17 @@ export function attach(element, dotnet) {
     state.leave = () => {
         state.target = null;
         state.last = null;
+        if (state.cursor !== null) {
+            return;
+        }
+
         if (state.pin === null) {
             state.mutations.disconnect();
         }
 
-        members(element).filter(chart => !isPinned(chart)).forEach(hide);
+        if (!isRival(element)) {
+            state.conceal();
+        }
     };
     state.pin = null;
     state.fix = pin => {
@@ -117,7 +154,7 @@ export function attach(element, dotnet) {
             hide(element);
         } else if (!showPin(element, state.pin)) {
             state.lose();
-        } else if (state.last !== null && state.pin.color === undefined) {
+        } else if ((state.last !== null || state.cursor !== null) && state.pin.color === undefined && !isRival(element)) {
             members(element).filter(chart => !isPinned(chart)).forEach(chart => show(chart, state.pin.position, false));
         }
     };
@@ -132,7 +169,7 @@ export function attach(element, dotnet) {
         window.removeEventListener('pointerdown', state.away, true);
         window.removeEventListener('pointerup', state.aside, true);
         window.removeEventListener('keydown', state.quit, true);
-        if (state.last === null) {
+        if (state.last === null && state.cursor === null) {
             state.mutations.disconnect();
         }
 
@@ -140,13 +177,17 @@ export function attach(element, dotnet) {
     };
     state.lose = () => {
         state.release();
-        if (state.last !== null) {
+        if (state.cursor !== null) {
+            state.recall();
+        } else if (state.last !== null) {
             state.follow();
         }
     };
     state.dismiss = () => {
         state.release();
-        if (state.last !== null) {
+        if (state.cursor !== null) {
+            state.recall();
+        } else if (state.last !== null) {
             state.leave();
         }
     };
@@ -165,26 +206,43 @@ export function attach(element, dotnet) {
         if (e.key === 'Escape' && !state.press?.dragging) {
             e.preventDefault();
             e.stopPropagation();
-            state.dismiss();
+            if (state.span !== null) {
+                state.unspan();
+                return;
+            }
+
+            const { cursor, pin } = state;
+            if (cursor === null) {
+                state.dismiss();
+                return;
+            }
+
+            state.forget();
+            state.rest = { ...cursor, ...pin };
+            state.release();
+            state.leave();
         }
     };
     state.taps = 0;
     state.strike = press => {
-        const turn = ++state.taps;
         const pin = element.dataset.pin === undefined ? null : findPin(element, press);
+        const point = press.inside ? toViewBox(press.svg, press.x, press.y) : NOWHERE;
+        state.hit(pin, point, press.select, null);
+    };
+    state.hit = (pin, point, select, series) => {
+        const turn = ++state.taps;
         const same = state.pin !== null && pin !== null && isSamePin(element, state.pin, pin);
         if (pin !== null && !same) {
             state.fix(pin);
-        } else if (state.pin !== null && !(same && press.select)) {
+        } else if (state.pin !== null && !(same && select)) {
             state.dismiss();
         }
 
-        const point = press.inside ? toViewBox(press.svg, press.x, press.y) : NOWHERE;
-        if (!press.select || point === null) {
+        if (!select || point === null) {
             return;
         }
 
-        dotnet.invokeMethodAsync('OnTapAsync', point.x, point.y).then(picked => {
+        dotnet.invokeMethodAsync('OnTapAsync', point.x, point.y, series).then(picked => {
             if (turn !== state.taps || state.pin === null) {
                 return;
             }
@@ -335,6 +393,352 @@ export function attach(element, dotnet) {
             drawDrag(element, press, press.last);
         }
     };
+
+    state.host = null;
+    state.cursor = null;
+    state.rest = null;
+    state.glide = null;
+    state.span = null;
+    state.lit = null;
+    state.conceal = () => members(element).filter(chart => !isPinned(chart)).forEach(hide);
+    state.light = target => {
+        if (state.lit !== target) {
+            state.lit?.removeAttribute('data-current');
+            target?.setAttribute('data-current', '');
+            state.lit = target;
+        }
+    };
+    state.forget = () => {
+        state.stopGlide();
+        state.unspan();
+        state.light(null);
+        state.cursor = null;
+        state.target = null;
+        if (keyed?.element === element) {
+            keyed = null;
+        }
+    };
+    state.own = cursor => {
+        state.cursor = cursor;
+        keyed = { element, drop: state.drop };
+    };
+    state.drop = () => {
+        const { cursor } = state;
+        state.stopGlide();
+        state.unspan();
+        if (cursor === null) {
+            return;
+        }
+
+        state.forget();
+        if (state.last === null) {
+            state.leave();
+        } else if (state.pin === null) {
+            state.conceal();
+            state.follow();
+        }
+    };
+    state.aim = cursor => {
+        state.mutations.observe(element, CHANGES);
+        if (state.cursor === null && state.last === null) {
+            members(element).filter(chart => !isPinned(chart)).forEach(forgetQuestion);
+        }
+
+        state.own(cursor);
+        state.release();
+        reveal(element, cursor);
+        state.recall();
+    };
+    state.recall = () => {
+        if (isShifted(element) || !state.draw()) {
+            state.conceal();
+            return;
+        }
+
+        const { cursor } = state;
+        if (cursor.position !== undefined && cursor.color === undefined) {
+            members(element).filter(chart => chart !== element && !isPinned(chart)).forEach(chart => show(chart, cursor.position, false));
+        }
+
+        if (state.span !== null) {
+            drawSpan(element, state.span, cursor);
+        }
+    };
+    state.draw = () => {
+        if (!showCursor(element, state.cursor)) {
+            const other = nearestCursor(element, state.cursor);
+            if (other === null || !showCursor(element, other)) {
+                return false;
+            }
+
+            state.cursor = other;
+        }
+
+        state.light(state.cursor.target ?? null);
+        return true;
+    };
+    state.current = () => {
+        const { pin, cursor, last, rest } = state;
+        if (pin !== null) {
+            return { ...cursor, ...pin };
+        }
+
+        if (cursor !== null || last === null) {
+            return cursor ?? rest;
+        }
+
+        return pointedCursor(element, last) ?? rest;
+    };
+    state.step = (key, shift, repeat) => {
+        const from = state.current();
+        const start = from ?? firstCursor(element);
+        if (start === null) {
+            return false;
+        }
+
+        const direction = isItems(element) ? 0 : alongDirection(element, key);
+        if (repeat && direction !== 0) {
+            state.startGlide(key, direction, shift, start);
+            return true;
+        }
+
+        state.stopGlide();
+        const next = nextCursor(element, start, key);
+        if (next === null) {
+            return false;
+        }
+
+        const moved = from !== null && isElsewhere(element, start, next);
+        state.aim(from === null && key !== 'Home' && key !== 'End' ? start : next);
+        if (state.span !== null) {
+            state.span.moved ||= moved;
+            drawSpan(element, state.span, state.cursor);
+        }
+
+        return true;
+    };
+    state.startGlide = (key, direction, shift, start) => {
+        if (state.glide?.key === key) {
+            state.glide.fast = shift;
+            return;
+        }
+
+        state.stopGlide();
+        state.glide = { key, direction, fast: shift, along: alongOf(element, start), time: null, frame: requestAnimationFrame(state.slide) };
+    };
+    state.slide = time => {
+        const { glide } = state;
+        const elapsed = glide.time === null ? 0 : Math.min(time - glide.time, 100);
+        glide.time = time;
+        glide.frame = requestAnimationFrame(state.slide);
+        const cursor = state.current() ?? firstCursor(element);
+        const stops = cursor === null ? [] : readStops(element, cursor);
+        if (stops.length === 0) {
+            return;
+        }
+
+        glide.along += glide.direction * elapsed * KEY_SPEED * (glide.fast ? 2 : 1);
+        const stop = stops[nearestStop(stops, glide.along)];
+        if (stop !== stops[indexOfStop(element, stops, cursor)]) {
+            state.aim(cursorAt(element, stop, cursor));
+            if (state.span !== null) {
+                state.span.moved = true;
+                drawSpan(element, state.span, state.cursor);
+            }
+        }
+    };
+    state.stopGlide = () => {
+        if (state.glide !== null) {
+            cancelAnimationFrame(state.glide.frame);
+            state.glide = null;
+        }
+    };
+    state.push = () => {
+        const cursor = state.current();
+        if (cursor === null) {
+            const first = firstCursor(element);
+            if (first !== null) {
+                state.aim(first);
+            }
+
+            return;
+        }
+
+        if (state.cursor === null) {
+            state.own(cursor);
+            state.mutations.observe(element, CHANGES);
+        }
+
+        const place = tapPlace(element, cursor);
+        const pin = element.dataset.pin === undefined ? null : pinOf(cursor);
+        state.hit(pin, place, element.dataset.select !== undefined, place?.series ?? null);
+
+        if (state.pin === null) {
+            state.recall();
+        }
+    };
+    state.startSpan = () => {
+        const placed = state.current() !== null;
+        if (!placed) {
+            state.push();
+        }
+
+        const start = state.current();
+        if (start !== null) {
+            state.span = { start: { ...start }, placed, moved: false };
+        }
+    };
+    state.unspan = () => {
+        if (state.span !== null) {
+            state.span = null;
+            element.querySelector('.mussel-range')?.replaceChildren();
+        }
+    };
+    state.endSpan = () => {
+        const { span, cursor } = state;
+        const range = drawSpan(element, span, cursor);
+        state.unspan();
+        if (!span.moved) {
+            if (span.placed) {
+                state.push();
+            }
+        } else if (range !== null && range.end > range.start) {
+            dotnet.invokeMethodAsync('OnRangeAsync', range.start, range.end).catch(() => { });
+        }
+    };
+    state.turn = direction => {
+        if (state.held === null && element.querySelector('.mussel-pan-area') !== null) {
+            const plot = readPlot(element.querySelector('.mussel-range'));
+            state.hold(direction * (element.dataset.orientation === 'horizontal' ? plot.bottom - plot.top : plot.right - plot.left) / 2);
+        }
+    };
+    state.escapeKey = () => {
+        if (state.span !== null) {
+            state.unspan();
+            return true;
+        }
+
+        if (state.cursor === null) {
+            return false;
+        }
+
+        const { cursor } = state;
+        state.forget();
+        state.rest = cursor;
+        state.leave();
+        return true;
+    };
+    state.typed = e => {
+        const { key, repeat, shiftKey } = e;
+        const { range, zoom } = element.dataset;
+        if (key.startsWith('Arrow') || key === 'Home' || key === 'End') {
+            return state.step(key, shiftKey, repeat);
+        }
+
+        if (key === 'Shift') {
+            if (state.glide !== null) {
+                state.glide.fast = true;
+            }
+
+            return false;
+        }
+
+        if (key === 'Escape') {
+            return state.escapeKey();
+        }
+
+        if (key === ' ' && range !== undefined) {
+            if (!repeat) {
+                state.startSpan();
+            }
+
+            return true;
+        }
+
+        if (state.span !== null) {
+            return key === 'Enter' || key === '-' || key === 'PageUp' || key === 'PageDown';
+        }
+
+        if (key === ' ' || key === 'Enter') {
+            if (!repeat) {
+                state.push();
+            }
+
+            return true;
+        }
+
+        if (key === '-' && (range !== undefined || zoom === 'in')) {
+            if (!repeat) {
+                dotnet.invokeMethodAsync('OnDoubleTapAsync').catch(() => { });
+            }
+
+            return true;
+        }
+
+        if ((key === 'PageUp' || key === 'PageDown') && range !== undefined && element.querySelector('.mussel-pan-area') !== null) {
+            state.turn(key === 'PageUp' ? 1 : -1);
+            return true;
+        }
+
+        return false;
+    };
+    state.keydown = e => {
+        const host = keyHost(e.target);
+        if (e.ctrlKey || e.altKey || e.metaKey || host === null) {
+            return;
+        }
+
+        state.host = host;
+        if (!state.typed(e)) {
+            return;
+        }
+
+        e.preventDefault();
+        if (e.key === 'Escape') {
+            e.stopPropagation();
+        }
+    };
+    state.keyup = e => {
+        if (e.key === 'Shift' && state.glide !== null) {
+            state.glide.fast = false;
+        } else if (e.key === state.glide?.key) {
+            state.stopGlide();
+        } else if (e.key === ' ' && state.span !== null) {
+            e.preventDefault();
+            state.endSpan();
+        }
+    };
+    state.focus = e => {
+        const host = keyHost(e.target);
+        if (host === null) {
+            return;
+        }
+
+        state.host = host;
+        if (state.cursor !== null || state.pin !== null || !host.matches(':focus-visible')) {
+            return;
+        }
+
+        const cursor = state.rest ?? firstCursor(element);
+        if (cursor !== null) {
+            state.aim(cursor);
+        }
+    };
+    state.blur = e => {
+        const { cursor, host } = state;
+        if (host === null || host.contains(e.relatedTarget)) {
+            return;
+        }
+
+        state.drop();
+        state.rest = document.activeElement === e.target ? cursor : null;
+    };
+    element.addEventListener('keydown', state.keydown);
+    element.addEventListener('keyup', state.keyup);
+    element.addEventListener('focusin', state.focus);
+    element.addEventListener('focusout', state.blur);
+    state.lists = attachKeys(element.closest('.mussel-view') ?? element);
+
     element.addEventListener('pointermove', state.move);
     element.addEventListener('pointerdown', state.move);
     element.addEventListener('pointerleave', state.leave);
@@ -378,6 +782,12 @@ function detach(element, state) {
     element.removeEventListener('pointercancel', state.stop);
     element.removeEventListener('dblclick', state.double);
     element.removeEventListener('scroll', state.flow, true);
+    element.removeEventListener('keydown', state.keydown);
+    element.removeEventListener('keyup', state.keyup);
+    element.removeEventListener('focusin', state.focus);
+    element.removeEventListener('focusout', state.blur);
+    state.lists();
+    state.forget();
     state.stop();
     state.settle();
     state.release();
@@ -394,7 +804,7 @@ function createTip(dotnet) {
 }
 
 function countChange(tip, records) {
-    if (!records.every(record => isOwn(record.target))) {
+    if (!records.every(isQuiet)) {
         tip.version++;
     }
 }
@@ -560,11 +970,15 @@ function drawRange(element, press, e) {
         return null;
     }
 
-    const plot = readPlot(layer);
     const { axis, start } = press.drag;
+    return fillRange(layer, axis, start, point[axis]);
+}
+
+function fillRange(layer, axis, start, stop) {
+    const plot = readPlot(layer);
     const [low, high] = axis === 'x' ? [plot.left, plot.right] : [plot.top, plot.bottom];
     const begin = Math.min(Math.max(start, low), high);
-    const end = Math.min(Math.max(point[axis], low), high);
+    const end = Math.min(Math.max(stop, low), high);
     const range = { start: Math.min(begin, end), end: Math.max(begin, end) };
     let rect = layer.firstElementChild;
     if (rect === null) {
@@ -657,6 +1071,15 @@ function endShift(element) {
 function isOwn(node) {
     const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
     return Boolean(element?.closest('.mussel-hover, .mussel-tooltip, .mussel-cross, .mussel-range'));
+}
+
+function isQuiet(record) {
+    return record.attributeName === 'data-current' || isOwn(record.target);
+}
+
+function isRival(element) {
+    const { group } = element.dataset;
+    return keyed !== null && keyed.element !== element && Boolean(group) && keyed.element.dataset.group === group;
 }
 
 function members(element) {
@@ -1283,4 +1706,612 @@ export function barEntry(rect) {
 export function plotMatrix(plot) {
     const list = plot?.transform?.baseVal;
     return list?.numberOfItems > 0 ? list.getItem(0).matrix : null;
+}
+
+function keyHost(target) {
+    return target.closest?.('.mussel-tooltip') ? null : target.closest?.('[data-keys]') ?? null;
+}
+
+function isItems(chart) {
+    return chart.dataset.hover === 'item';
+}
+
+function picksSeries(chart) {
+    return chart.querySelector('[data-keys="series"]') !== null || chart.dataset.keys === 'series';
+}
+
+function alongDirection(chart, key) {
+    const [back, forward] = chart.dataset.orientation === 'horizontal' ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
+    return key === back ? -1 : key === forward ? 1 : 0;
+}
+
+function acrossDirection(chart, key) {
+    const [back, forward] = chart.dataset.orientation === 'horizontal' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+    return key === back ? -1 : key === forward ? 1 : 0;
+}
+
+function alongOf(chart, cursor) {
+    const { horizontal, matrix } = readAxis(chart);
+    const x = fromPosition(chart, cursor.position);
+    return !matrix || (cursor.position.kind === 'category' && x < 0) ? cursor.along : horizontal ? (matrix.b * x) + matrix.f : (matrix.a * x) + matrix.e;
+}
+
+function readAxis(chart) {
+    return { horizontal: chart.dataset.orientation === 'horizontal', matrix: plotMatrix(chart.querySelector('.mussel-plot')) };
+}
+
+function readStops(chart, cursor) {
+    const { horizontal, matrix } = readAxis(chart);
+    const series = matrix ? readSeries(chart) : [];
+    if (series.length === 0) {
+        return [];
+    }
+
+    const bounds = clipBounds(chart);
+    if (series.every(isPoints)) {
+        const own = seriesOf(series, cursor);
+        const groups = readGroups(chart, series);
+        const along = alongOf(chart, cursor);
+        const away = points => Math.abs(points[nearestStop(points, along)].along - along);
+        return groups.find(points => points[0].item === own) ?? groups.reduce((best, points) => best.length === 0 || away(points) < away(best) ? points : best, []);
+    }
+
+    const [low, high, scale, origin] = horizontal ? [bounds.top, bounds.bottom, matrix.b, matrix.f] : [bounds.left, bounds.right, matrix.a, matrix.e];
+    return [...new Set(series.flatMap(item => [...item.values.keys()]))]
+        .map(x => ({ x, along: (scale * x) + origin }))
+        .filter(({ along }) => within(along, low, high))
+        .sort((a, b) => a.along - b.along);
+}
+
+function readGroups(chart, series) {
+    const { horizontal, matrix } = readAxis(chart);
+    const bounds = clipBounds(chart);
+    return series.map(item => readPoints(item, matrix, horizontal, bounds)).filter(points => points.length > 0);
+}
+
+function readPoints(item, matrix, horizontal, bounds) {
+    const own = matrixOf(item, matrix);
+    const points = [];
+    for (const { dataset } of item.group.querySelectorAll('.mussel-markers > *')) {
+        const x = Number(dataset.x);
+        const y = Number(dataset.y);
+        const px = (own.a * x) + (own.c * y) + own.e;
+        const py = (own.b * x) + (own.d * y) + own.f;
+        if (dataset.outside !== 'true' && contains(bounds, px, py)) {
+            points.push({ item, x, y, along: horizontal ? py : px, across: horizontal ? px : py });
+        }
+    }
+
+    return points.sort((a, b) => a.along - b.along || a.across - b.across);
+}
+
+function seriesOf(series, pick) {
+    return series[pick.index]?.color === pick.color ? series[pick.index] : series.find(item => item.color === pick.color) ?? series[0];
+}
+
+function nearestStop(stops, along) {
+    let best = 0;
+    for (let i = 1; i < stops.length; i++) {
+        if (Math.abs(stops[i].along - along) < Math.abs(stops[best].along - along)) {
+            best = i;
+        }
+    }
+
+    return best;
+}
+
+function indexOfStop(chart, stops, cursor, direction = 0) {
+    const along = alongOf(chart, cursor);
+    const same = stops.filter(stop => stop.y === cursor.y && Math.abs(stop.along - along) < 0.5);
+    if (same.length === 0) {
+        return nearestStop(stops, along);
+    }
+
+    const stop = same[nearestStop(same, along)];
+    const equal = same.filter(x => x.along === stop.along);
+    return stops.indexOf(direction > 0 ? equal.at(-1) : equal[0]);
+}
+
+function cursorAt(chart, stop, cursor) {
+    const position = toPosition(chart, stop.x);
+    if (stop.item === undefined) {
+        return { position, along: stop.along, pick: cursor?.pick };
+    }
+
+    return { position, along: stop.along, y: stop.y, color: stop.item.color, index: readSeries(chart).findIndex(item => item.group === stop.item.group) };
+}
+
+function pointedCursor(chart, last) {
+    const target = document.elementFromPoint(last.clientX, last.clientY);
+    if (target === null || !chart.contains(target)) {
+        return null;
+    }
+
+    if (isItems(chart)) {
+        const items = readItems(chart);
+        const item = items.find(x => x.target.contains(target));
+        return item === undefined ? null : itemCursor(chart, items, item);
+    }
+
+    const pin = findPin(chart, { target, svg: chart.querySelector('svg'), x: last.clientX, y: last.clientY });
+    return pin === null ? null : { ...pin, along: alongOf(chart, pin) };
+}
+
+function firstCursor(chart) {
+    if (isItems(chart)) {
+        return firstItem(chart);
+    }
+
+    const { horizontal, matrix } = readAxis(chart);
+    if (!matrix) {
+        return null;
+    }
+
+    const bounds = seenBounds(clipBounds(chart), viewOf(chart));
+    const [middle, center] = horizontal
+        ? [(bounds.top + bounds.bottom) / 2, (bounds.left + bounds.right) / 2]
+        : [(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2];
+    const series = readSeries(chart);
+    if (series.length > 0 && series.every(isPoints)) {
+        const best = nearestPoint(series.flatMap(item => readPoints(item, matrix, horizontal, bounds)), middle, center);
+        return best === null ? null : cursorAt(chart, best);
+    }
+
+    const stops = readStops(chart, null);
+    return stops.length === 0 ? null : cursorAt(chart, stops[nearestStop(stops, middle)]);
+}
+
+function nearestPoint(points, along, across) {
+    let best = null;
+    for (const point of points) {
+        if (best === null || Math.hypot(point.along - along, point.across - across) < Math.hypot(best.along - along, best.across - across)) {
+            best = point;
+        }
+    }
+
+    return best;
+}
+
+function nearestCursor(chart, cursor) {
+    if (isItems(chart)) {
+        return nearestItem(chart, cursor);
+    }
+
+    if (cursor.position === undefined || (chart.dataset.xKind ?? 'time') !== cursor.position.kind || !readAxis(chart).matrix) {
+        return firstCursor(chart);
+    }
+
+    const stops = readStops(chart, cursor);
+    return stops.length === 0 ? null : cursorAt(chart, stops[nearestStop(stops, alongOf(chart, cursor))], cursor);
+}
+
+function nextCursor(chart, cursor, key) {
+    if (isItems(chart)) {
+        return nextItem(chart, cursor, key);
+    }
+
+    const across = acrossDirection(chart, key);
+    if (across !== 0) {
+        return nextSeries(chart, cursor, across);
+    }
+
+    const stops = readStops(chart, cursor);
+    if (stops.length === 0) {
+        return null;
+    }
+
+    const along = alongDirection(chart, key);
+    const index = key === 'Home' ? 0 : key === 'End' ? stops.length - 1 : indexOfStop(chart, stops, cursor, along) + along;
+    return cursorAt(chart, stops[Math.min(Math.max(index, 0), stops.length - 1)], cursor);
+}
+
+function nextSeries(chart, cursor, direction) {
+    const series = readSeries(chart);
+    if (series.length > 0 && series.every(isPoints)) {
+        const groups = readGroups(chart, series);
+        if (groups.length < 2) {
+            return null;
+        }
+
+        const stops = readStops(chart, cursor);
+        const from = groups.findIndex(points => points[0].item.group === stops[0].item.group);
+        const { along, across } = stops[indexOfStop(chart, stops, cursor)];
+        const to = Math.min(Math.max(from + direction, 0), groups.length - 1);
+        return cursorAt(chart, nearestPoint(groups[to], along, across));
+    }
+
+    if (!picksSeries(chart)) {
+        return null;
+    }
+
+    const picks = readPicks(chart, series, cursor);
+    const from = picks.indexOf(findPick(picks, cursor.pick));
+    const next = picks[Math.min(Math.max(from + direction, 0), picks.length - 1)];
+    return next === undefined ? cursor : { ...cursor, pick: { color: next.item.color, index: next.index } };
+}
+
+function readPicks(chart, series, cursor) {
+    const { horizontal, matrix } = readAxis(chart);
+    const x = nearest(series, fromPosition(chart, cursor.position));
+    const bounds = clipBounds(chart);
+    return series
+        .map((item, index) => ({ item, index, x, dot: hoverDots([item], x, matrix, bounds)[0] }))
+        .filter(({ dot }) => dot !== undefined)
+        .sort((a, b) => horizontal ? a.dot[0] - b.dot[0] || a.index - b.index : a.dot[1] - b.dot[1] || a.index - b.index);
+}
+
+function findPick(picks, pick) {
+    const same = pick === undefined ? [] : picks.filter(({ item }) => item.color === pick.color);
+    return same.find(({ index }) => index === pick.index) ?? same[0] ?? picks.reduce((best, x) => best === undefined || x.index < best.index ? x : best, undefined);
+}
+
+function showCursor(chart, cursor) {
+    if (isItems(chart)) {
+        return showItemCursor(chart, cursor);
+    }
+
+    if (!showPin(chart, cursor)) {
+        return false;
+    }
+
+    if (cursor.color === undefined && picksSeries(chart)) {
+        const pick = findPick(readPicks(chart, readSeries(chart), cursor), cursor.pick);
+        if (pick !== undefined) {
+            addRing(chart, pick.dot[0], pick.dot[1]);
+        }
+    }
+
+    return true;
+}
+
+function addRing(chart, x, y) {
+    const ring = document.createElementNS(SVG_NS, 'circle');
+    ring.setAttribute('class', 'mussel-mark-frame');
+    ring.setAttribute('cx', x);
+    ring.setAttribute('cy', y);
+    ring.setAttribute('r', '6');
+    chart.querySelector('.mussel-hover').appendChild(ring);
+}
+
+function reveal(chart, cursor) {
+    const view = viewOf(chart);
+    if (view === null) {
+        return;
+    }
+
+    const { horizontal, matrix } = readAxis(chart);
+    const half = Math.abs(horizontal ? matrix.b : matrix.a) / 2;
+    const along = alongOf(chart, cursor);
+    const [low, high] = horizontal ? [view.top, view.bottom] : [view.left, view.right];
+    const shift = along - half < low ? along - half - low : Math.max(along + half - high, 0);
+    if (shift !== 0) {
+        chart.querySelector('.mussel-scroll').scrollBy({ [horizontal ? 'top' : 'left']: shift, behavior: 'instant' });
+    }
+}
+
+function pinOf(cursor) {
+    const { along, pick, order, rect, sticky, ...pin } = cursor;
+    return pin;
+}
+
+function tapPlace(chart, cursor) {
+    if (isItems(chart)) {
+        const target = findCursorItem(chart, cursor);
+        const items = readItems(chart);
+        const item = items.find(x => x.target === target);
+        return item === undefined ? null : { x: item.x, y: item.y, series: chart.dataset.keys === 'series' ? markOf(target, cursor)?.index ?? 0 : items.indexOf(item) };
+    }
+
+    const series = readSeries(chart);
+    const { matrix } = readAxis(chart);
+    if (!matrix || series.length === 0) {
+        return null;
+    }
+
+    if (cursor.color !== undefined) {
+        const item = seriesOf(series, cursor);
+        const own = matrixOf(item, matrix);
+        const x = fromPosition(chart, cursor.position);
+        return { x: (own.a * x) + (own.c * cursor.y) + own.e, y: (own.b * x) + (own.d * cursor.y) + own.f, series: seriesNumber(item) };
+    }
+
+    const pick = findPick(readPicks(chart, series, cursor), cursor.pick);
+    if (pick === undefined) {
+        return null;
+    }
+
+    const own = matrixOf(pick.item, matrix);
+    const { y } = pick.item.values.get(pick.x);
+    return { x: (own.a * pick.x) + (own.c * y) + own.e, y: (own.b * pick.x) + (own.d * y) + own.f, series: seriesNumber(pick.item) };
+}
+
+function seriesNumber({ group }) {
+    return group.dataset.series === undefined ? null : Number(group.dataset.series);
+}
+
+function spanRange(chart, start, cursor) {
+    if (isItems(chart)) {
+        const first = findCursorItem(chart, start);
+        const last = findCursorItem(chart, cursor);
+        const rects = first === null || last === null ? [] : [readRect(first), readRect(last)];
+        return rects.length === 0 ? null : { start: Math.min(...rects.map(rect => rect.left)), end: Math.max(...rects.map(rect => rect.right)) };
+    }
+
+    const [from, to] = [alongOf(chart, start), alongOf(chart, cursor)];
+    return { start: Math.min(from, to), end: Math.max(from, to) };
+}
+
+function isElsewhere(chart, from, to) {
+    return isItems(chart) ? findCursorItem(chart, from) !== findCursorItem(chart, to) : alongOf(chart, from) !== alongOf(chart, to);
+}
+
+function drawSpan(chart, span, cursor) {
+    const layer = chart.querySelector('.mussel-range');
+    const range = span.moved ? spanRange(chart, span.start, cursor) : null;
+    return range === null ? null : fillRange(layer, chart.dataset.orientation === 'horizontal' ? 'y' : 'x', range.start, range.end);
+}
+
+function readItems(chart) {
+    const items = [];
+    for (const target of chart.querySelectorAll('.mussel-heat-cells > rect, .mussel-timeline-bands > rect')) {
+        const rect = readRect(target);
+        items.push({ target, rect, x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 });
+    }
+
+    for (const target of chart.querySelectorAll('[data-at]')) {
+        const [x, y] = target.dataset.at.split(' ').map(Number);
+        items.push({ target, x, y });
+    }
+
+    for (const target of chart.querySelectorAll('.mussel-radar-areas > path')) {
+        const [, , x, y] = JSON.parse(target.dataset.tip).l;
+        items.push({ target, x, y });
+    }
+
+    return items;
+}
+
+function readRect(target) {
+    const [left, top, width, height] = ['x', 'y', 'width', 'height'].map(name => Number(target.getAttribute(name)));
+    return { left, top, right: left + width, bottom: top + height };
+}
+
+function itemCursor(chart, items, item, cursor) {
+    const { target, rect, x, y } = item;
+    const mark = chart.dataset.keys === 'series' ? markOf(target, cursor ?? {}) : null;
+    const [px, py] = mark === null ? [x, y] : mark.dot;
+    const screen = new DOMPoint(px, py).matrixTransform(chart.querySelector('svg').getScreenCTM());
+    const bounds = target.getBoundingClientRect();
+    return {
+        target,
+        key: target.dataset.tip === undefined ? null : itemKey(target),
+        left: (screen.x - bounds.left) / bounds.width,
+        top: (screen.y - bounds.top) / bounds.height,
+        order: items.indexOf(item),
+        rect,
+        sticky: x,
+        pick: cursor?.pick
+    };
+}
+
+function firstItem(chart) {
+    const items = readItems(chart);
+    if (items.length === 0) {
+        return null;
+    }
+
+    if (items[0].rect === undefined) {
+        return itemCursor(chart, items, items[0]);
+    }
+
+    const [left, right] = [Math.min(...items.map(item => item.rect.left)), Math.max(...items.map(item => item.rect.right))];
+    const [top, bottom] = [Math.min(...items.map(item => item.rect.top)), Math.max(...items.map(item => item.rect.bottom))];
+    return itemCursor(chart, items, nearestRect(items, (left + right) / 2, (top + bottom) / 2));
+}
+
+function nearestRect(items, x, y) {
+    const beside = ({ rect }) => Math.max(rect.left - x, x - rect.right, 0);
+    const away = item => Math.abs(item.y - y);
+    return items.reduce((best, item) => (away(item) - away(best) || beside(item) - beside(best)) < 0 ? item : best);
+}
+
+function nearestItem(chart, cursor) {
+    const items = readItems(chart);
+    if (items.length === 0) {
+        return null;
+    }
+
+    const item = cursor.rect === undefined
+        ? items[Math.min(Math.max(cursor.order ?? 0, 0), items.length - 1)]
+        : nearestRect(items, (cursor.rect.left + cursor.rect.right) / 2, (cursor.rect.top + cursor.rect.bottom) / 2);
+    return itemCursor(chart, items, item, cursor);
+}
+
+function nextItem(chart, cursor, key) {
+    const items = readItems(chart);
+    const target = findCursorItem(chart, cursor);
+    const from = items.find(item => item.target === target);
+    if (from === undefined) {
+        return nearestItem(chart, cursor);
+    }
+
+    const vertical = key === 'ArrowUp' ? -1 : key === 'ArrowDown' ? 1 : 0;
+    if (from.rect !== undefined && vertical !== 0) {
+        const tops = [...new Set(items.map(item => item.rect.top))].sort((a, b) => a - b);
+        const top = tops[tops.indexOf(from.rect.top) + vertical];
+        const sticky = cursor.sticky ?? from.x;
+        return top === undefined
+            ? cursor
+            : { ...itemCursor(chart, items, nearestRect(items.filter(item => item.rect.top === top), sticky, top)), sticky };
+    }
+
+    if (vertical !== 0) {
+        return chart.dataset.keys === 'series' ? nextMark(chart, items, from, cursor, vertical) : null;
+    }
+
+    const line = from.rect === undefined ? items : items.filter(item => item.rect.top === from.rect.top).sort((a, b) => a.x - b.x);
+    const index = key === 'Home' ? 0 : key === 'End' ? line.length - 1 : line.indexOf(from) + (key === 'ArrowLeft' ? -1 : 1);
+    return itemCursor(chart, items, line[Math.min(Math.max(index, 0), line.length - 1)], cursor);
+}
+
+function nextMark(chart, items, item, cursor, direction) {
+    const marks = JSON.parse(item.target.dataset.tip).m ?? [];
+    const mark = markOf(item.target, cursor);
+    if (mark === null) {
+        return cursor;
+    }
+
+    const index = Math.min(Math.max(mark.index + direction, 0), marks.length - 1);
+    return itemCursor(chart, items, item, { pick: { color: marks[index][2], index } });
+}
+
+function markOf(target, { pick }) {
+    const marks = JSON.parse(target.dataset.tip).m ?? [];
+    if (marks.length === 0) {
+        return null;
+    }
+
+    const same = pick === undefined ? 0 : marks[pick.index]?.[2] === pick.color ? pick.index : marks.findIndex(mark => mark[2] === pick.color);
+    const index = Math.max(same, 0);
+    return { index, dot: marks[index] };
+}
+
+function findCursorItem(chart, cursor) {
+    if (cursor.key !== null) {
+        return findItem(chart, cursor);
+    }
+
+    return chart.contains(cursor.target) ? cursor.target : null;
+}
+
+function showItemCursor(chart, cursor) {
+    const target = findCursorItem(chart, cursor);
+    if (target === null) {
+        return false;
+    }
+
+    cursor.target = target;
+    if (cursor.key === null) {
+        return true;
+    }
+
+    cursor.rect = target.localName === 'rect' ? readRect(target) : undefined;
+    showPinnedItem(chart, cursor);
+    const mark = chart.dataset.keys === 'series' ? markOf(target, cursor) : null;
+    if (mark !== null) {
+        addRing(chart, mark.dot[0], mark.dot[1]);
+    }
+
+    return true;
+}
+
+export function attachKeys(element) {
+    let pressed = null;
+    const press = e => {
+        pressed = { clientX: e.clientX, clientY: e.clientY };
+    };
+    const focus = e => {
+        const list = keyList(e.target);
+        const items = list === null ? [] : listItems(list);
+        if (items.length > 0 && !items.some(isCurrent)) {
+            setCurrent(items, items[0]);
+        }
+    };
+    const click = e => {
+        const list = keyList(e.target);
+        const items = list === null ? [] : listItems(list);
+        const item = items.find(x => x.contains(e.target));
+        if (item !== undefined) {
+            setCurrent(items, item);
+        }
+    };
+    const keydown = e => {
+        const list = keyList(e.target);
+        if (list === null || e.ctrlKey || e.altKey || e.metaKey) {
+            return;
+        }
+
+        const items = listItems(list);
+        const index = items.findIndex(isCurrent);
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (!e.repeat) {
+                items[index]?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...pressed }));
+            }
+
+            return;
+        }
+
+        const next = nextInList(list, items, index, e.key);
+        if (next !== null) {
+            e.preventDefault();
+            setCurrent(items, items[next]);
+            items[next].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+    };
+    element.addEventListener('pointerdown', press);
+    element.addEventListener('focusin', focus);
+    element.addEventListener('click', click);
+    element.addEventListener('keydown', keydown);
+    return () => {
+        element.removeEventListener('pointerdown', press);
+        element.removeEventListener('focusin', focus);
+        element.removeEventListener('click', click);
+        element.removeEventListener('keydown', keydown);
+    };
+}
+
+function keyList(target) {
+    return target.closest?.('[data-key-list]') ?? null;
+}
+
+function listItems(list) {
+    if (list.dataset.keyList !== 'table') {
+        return [...list.querySelectorAll('.mussel-legend-item, .mussel-view-legend-item, .mussel-gauge-row')];
+    }
+
+    return [
+        ...(list.matches('.mussel-legend-sortable') ? list.querySelectorAll('th') : []),
+        ...(list.closest('.mussel-toggle') === null ? [] : list.querySelectorAll('.mussel-legend-row'))
+    ];
+}
+
+function isCurrent(item) {
+    return item.dataset.current !== undefined;
+}
+
+function setCurrent(items, current) {
+    for (const item of items) {
+        if (item !== current && isCurrent(item)) {
+            item.removeAttribute('data-current');
+        }
+    }
+
+    current.setAttribute('data-current', '');
+}
+
+export function nextInList(list, items, index, key) {
+    const kind = list.dataset.keyList;
+    const heads = kind === 'table' ? items.filter(item => item.localName === 'th').length : 0;
+    const [low, high] = index < heads ? [0, heads - 1] : [heads, items.length - 1];
+    const across = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0;
+    const down = key === 'ArrowUp' ? -1 : key === 'ArrowDown' ? 1 : 0;
+    if (items.length === 0 || (across === 0 && down === 0 && key !== 'Home' && key !== 'End')) {
+        return null;
+    }
+
+    if (index < 0 || key === 'Home' || key === 'End') {
+        return index < 0 ? 0 : key === 'Home' ? low : high;
+    }
+
+    if (heads > 0 && index < heads && down !== 0) {
+        return down > 0 && items.length > heads ? heads : null;
+    }
+
+    if (heads > 0 && index === heads && down < 0) {
+        return 0;
+    }
+
+    const step = kind === 'columns' ? across : kind === 'list' || index < heads ? across + down : down;
+    return step === 0 ? null : Math.min(Math.max(index + step, low), high);
 }

@@ -21,6 +21,8 @@ public sealed partial class MusselRadialBarView
 
     private const double Tolerance = 1e-6;
 
+    private const double MinAnchorRatio = 0.02;
+
     private readonly string glowId = "mussel-" + Guid.NewGuid().ToString("N")[..12];
 
     private readonly RadialBarLayout layout = new();
@@ -166,7 +168,7 @@ public sealed partial class MusselRadialBarView
 
     protected override Task OnAfterRenderAsync(bool firstRender) => NotifySelectionAsync();
 
-    private protected override bool? OnTap(double x, double y)
+    private protected override bool? OnTap(double x, double y, int? series)
     {
         if (!Selectable)
         {
@@ -319,7 +321,10 @@ public sealed partial class MusselRadialBarView
             tip = ChartTip.Create(null, tipRows);
         }
 
-        return new RingView(row.Slot, tip, arcs, caps, sweep, wrap, (selection.Indexes.Count > 0) && !selection.Contains(row.Slot));
+        var at = (KeysText is not null) && (radius > 0) && (layout.Thickness > 0)
+            ? ChartGeometry.PointText(ChartGeometry.GetPoint(layout.CenterX, layout.CenterY, radius, GetAngle(Math.Clamp(row.Ratio, MinAnchorRatio, 1) / 2)))
+            : null;
+        return new RingView(row.Slot, tip, at, arcs, caps, sweep, wrap, (selection.Indexes.Count > 0) && !selection.Contains(row.Slot));
     }
 
     private List<ChartEntry> ReadItems()
@@ -490,5 +495,5 @@ public sealed partial class MusselRadialBarView
 
     private readonly record struct SweepView(string X, string Y, string Size, string Style, string Shape, string Stops);
 
-    private sealed record RingView(int Key, string? Tip, List<ArcView> Arcs, List<CapView> Caps, SweepView? Sweep, ArcView? Wrap, bool Dimmed);
+    private sealed record RingView(int Key, string? Tip, string? At, List<ArcView> Arcs, List<CapView> Caps, SweepView? Sweep, ArcView? Wrap, bool Dimmed);
 }

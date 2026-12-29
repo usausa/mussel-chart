@@ -51,7 +51,7 @@
         <g class="@ringClass" stroke-width="@thicknessText">
             @foreach (var ring in ringViews)
             {
-                <g @key="ring.Key" class="@(ring.Dimmed ? "mussel-ring mussel-dimmed" : "mussel-ring")" data-tip="@ring.Tip">
+                <g @key="ring.Key" class="@(ring.Dimmed ? "mussel-ring mussel-dimmed" : "mussel-ring")" data-tip="@ring.Tip" data-at="@ring.At">
                     @foreach (var arc in ring.Arcs)
                     {
                         <path class="@arc.Class" d="@arc.Path" stroke="@arc.Color" stroke-linecap="@arc.Cap" />

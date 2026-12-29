@@ -3,7 +3,7 @@
     Prepare();
 }
 
-<div @ref="root" @onpointerdown="@(Selectable ? pressed : default)" @onclick="@(Selectable ? cleared : default)" @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass(rootClass, AdditionalAttributes)">
+<div @ref="root" @onpointerdown="@(Selectable ? pressed : default)" @onclick="@(Selectable ? cleared : default)" data-key-list="@KeysText" tabindex="@(KeysText is null ? null : "0")" @attributes="AdditionalAttributes" class="@ChartFormat.MergeClass(rootClass, AdditionalAttributes)">
     @foreach (var row in rows)
     {
         <div class="@row.Class" style="@columnStyle" @onpointerdown="@(Selectable ? pressed : default)" @onclick="row.Tapped">

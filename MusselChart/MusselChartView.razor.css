@@ -11,6 +11,11 @@
     overflow: visible;
 }
 
+.mussel-chart-svg[data-keys]:focus-visible, .mussel-wide[data-keys]:focus-visible {
+    outline: 2px solid var(--mussel-primary-text, #0B0B0B);
+    outline-offset: -2px;
+}
+
 .mussel-wide {
     position: relative;
 }
@@ -257,6 +262,12 @@
     pointer-events: none;
 }
 
+.mussel-hover ::deep .mussel-mark-frame {
+    fill: none;
+    stroke: var(--mussel-primary-text, #0B0B0B);
+    stroke-width: 2;
+}
+
 .mussel-chart[data-range] .mussel-chart-svg,
 .mussel-chart[data-zoom] .mussel-chart-svg {
     -webkit-user-select: none;
@@ -313,6 +324,19 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+}
+
+[data-key-list]:focus-visible {
+    outline: none;
+}
+
+.mussel-legend:focus-visible .mussel-legend-item[data-current] {
+    outline: 2px solid var(--mussel-primary-text, #0B0B0B);
+}
+
+.mussel-legend-table:focus-visible [data-current] {
+    outline: 2px solid var(--mussel-primary-text, #0B0B0B);
+    outline-offset: -2px;
 }
 
 .mussel-legend-marker {

@@ -68,6 +68,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
     private bool shown;
 
+    private bool keysAttached;
+
     private bool disposed;
 
     public MusselBarGaugeView()
@@ -133,6 +135,9 @@ public sealed partial class MusselBarGaugeView : IDisposable
     public IReadOnlyList<string>? Palette { get; set; }
 
     [Parameter]
+    public bool KeyboardEnabled { get; set; }
+
+    [Parameter]
     public CultureInfo? Culture { get; set; }
 
     [Parameter]
@@ -157,6 +162,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
 
     private bool Selectable => SelectionMode != ChartSelectionMode.None;
+
+    private string? KeysText => !KeyboardEnabled || !Selectable ? null : vertical ? "columns" : "rows";
 
     public void Dispose()
     {
@@ -369,7 +376,33 @@ public sealed partial class MusselBarGaugeView : IDisposable
         exporter.Rendered();
     }
 
-    protected override Task OnAfterRenderAsync(bool firstRender) => NotifySelectionAsync();
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!keysAttached && (KeysText is not null))
+        {
+            keysAttached = true;
+            await AttachKeysAsync().ConfigureAwait(true);
+        }
+
+        await NotifySelectionAsync().ConfigureAwait(true);
+    }
+
+    private async Task AttachKeysAsync()
+    {
+        try
+        {
+            var module = await Runtime.InvokeAsync<IJSObjectReference>("import", ChartViewBase.ModulePath).ConfigureAwait(true);
+            if (!disposed)
+            {
+                await module.InvokeVoidAsync("attachKeys", root).ConfigureAwait(true);
+            }
+
+            await module.DisposeAsync().ConfigureAwait(true);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
 
     private sealed record GaugeStop(string Offset, string Color);
 

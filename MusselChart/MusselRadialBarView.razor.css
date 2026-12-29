@@ -16,6 +16,14 @@
     }
 }
 
+.mussel-rings-hover:has([data-current]) .mussel-ring:not([data-current]) {
+    opacity: 0.35;
+}
+
+.mussel-ring[data-current], .mussel-rings-hover:has([data-current]) .mussel-ring[data-current] {
+    opacity: 1;
+}
+
 .mussel-radial-glow {
     pointer-events: none;
 }
