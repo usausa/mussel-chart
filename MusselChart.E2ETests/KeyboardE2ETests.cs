@@ -195,7 +195,7 @@ public sealed class KeyboardE2ETests(AppFixture app) : IClassFixture<AppFixture>
         var gauge = page.Locator(".mussel-gauge-left");
         var current = gauge.Locator(".mussel-gauge-row[data-current] .mussel-gauge-label");
         var lit = gauge.Locator(".mussel-gauge-row:not(.mussel-dimmed) .mussel-gauge-label");
-        await gauge.FocusAsync();
+        await page.WaitForFunctionAsync("() => { const gauge = document.querySelector('.mussel-gauge-left'); gauge?.blur(); gauge?.focus(); return (gauge?.querySelector('[data-current]') ?? null) !== null; }");
 
         await Expect(current).ToHaveTextAsync(["C: System"]);
         await page.Keyboard.PressAsync("ArrowDown");

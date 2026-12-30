@@ -23,11 +23,11 @@ public sealed class ChartTimeTests
         var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
         var start = new DateTime(2025, 11, 17, 5, 0, 0, DateTimeKind.Utc).Ticks;
         var end = new DateTime(2026, 11, 16, 5, 0, 0, DateTimeKind.Utc).Ticks;
-        var ticks = new List<(long Utc, double Local)>();
+        var ticks = new List<TimeTick>();
 
         TickGenerator.ZoneTime(start, end, zone, new TimeInterval(ChartDateTimeIntervalType.Months, 1), DayOfWeek.Sunday, [], ticks, []);
 
-        Assert.Equal(new DateTime(2025, 12, 1, 5, 0, 0, DateTimeKind.Utc).Ticks, ticks.Single(static x => new DateTime((long)x.Local).Month == 12).Utc);
-        Assert.Equal(new DateTime(2026, 7, 1, 4, 0, 0, DateTimeKind.Utc).Ticks, ticks.Single(static x => new DateTime((long)x.Local).Month == 7).Utc);
+        Assert.Equal(new DateTime(2025, 12, 1, 5, 0, 0, DateTimeKind.Utc).Ticks, ticks.Single(static x => new DateTime(x.Local).Month == 12).Utc);
+        Assert.Equal(new DateTime(2026, 7, 1, 4, 0, 0, DateTimeKind.Utc).Ticks, ticks.Single(static x => new DateTime(x.Local).Month == 7).Utc);
     }
 }

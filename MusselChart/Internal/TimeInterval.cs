@@ -22,16 +22,16 @@ internal readonly record struct TimeInterval(ChartDateTimeIntervalType Unit, int
         _ => TimeSpan.TicksPerSecond
     };
 
-    public string GetTickFormat(double value, bool dayFirst)
+    public string GetTickFormat(in TimeTick tick, bool dayFirst)
     {
         var precision = LabelPrecision;
-        var ticks = (long)value;
+        var ticks = tick.StartsDay ? tick.Local - (tick.Local % TimeSpan.TicksPerDay) : tick.Local;
         if ((precision > TimeLabelPrecision.Minute) || ((ticks / TimeSpan.TicksPerDay) == ((ticks - MinimumTicks) / TimeSpan.TicksPerDay)))
         {
             return GetDefaultFormat(precision, dayFirst);
         }
 
-        return (ticks % TimeSpan.TicksPerDay) == 0 ? GetDefaultFormat(TimeLabelPrecision.Day, dayFirst) : GetTrackingFormat(precision, true, dayFirst);
+        return tick.StartsDay ? GetDefaultFormat(TimeLabelPrecision.Day, dayFirst) : GetTrackingFormat(precision, (ticks % TimeSpan.TicksPerDay) != 0, dayFirst);
     }
 
     public static string GetDefaultFormat(TimeLabelPrecision precision, bool dayFirst) => precision switch

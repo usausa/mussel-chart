@@ -55,7 +55,7 @@ public sealed partial class MusselStateTimelineView<TItem>
 
     private readonly List<double> ticks = [];
 
-    private readonly List<(long Utc, double Local)> zoneTicks = [];
+    private readonly List<TimeTick> zoneTicks = [];
 
     private readonly List<long> offsetChanges = [];
 
@@ -491,11 +491,11 @@ public sealed partial class MusselStateTimelineView<TItem>
         var widths = new TimeLabelWidths(8 * LabelCharWidth, 5 * LabelCharWidth, 5 * LabelCharWidth, 7 * LabelCharWidth);
         var interval = TickGenerator.SelectTimeInterval(span, plotWidth, divisions, LabelGap, widths);
         TickGenerator.ZoneTime(Math.Clamp(start, 0, DateTime.MaxValue.Ticks), Math.Clamp(end, 0, DateTime.MaxValue.Ticks), zone, interval, culture.DateTimeFormat.FirstDayOfWeek, ticks, zoneTicks, offsetChanges);
-        foreach (var (utc, local) in zoneTicks)
+        foreach (var tick in zoneTicks)
         {
-            var x = ChartFormat.Pixel(left + ((utc - start) / span * plotWidth));
+            var x = ChartFormat.Pixel(left + ((tick.Utc - start) / span * plotWidth));
             gridLines.Add(x);
-            axisLabels.Add(new AxisLabel(x, ChartDateTime.FromTicks(local).ToString(interval.GetTickFormat(local, dayFirst), CultureInfo.InvariantCulture)));
+            axisLabels.Add(new AxisLabel(x, ChartDateTime.FromTicks(tick.Local).ToString(interval.GetTickFormat(tick, dayFirst), CultureInfo.InvariantCulture)));
         }
     }
 
@@ -556,18 +556,32 @@ public sealed partial class MusselStateTimelineView<TItem>
     private TimeLabelPrecision GetTimePrecision(long end, TimeZoneInfo zone)
     {
         times.Clear();
+        var daily = true;
         // ReSharper disable once ForCanBeConvertedToForeach
         for (var i = 0; i < layout.Segments.Count; i++)
         {
             var segment = layout.Segments[i];
-            times.Add(ToLocal(segment.Start, zone));
+            Add(segment.Start);
             if (segment.End is { } last)
             {
-                times.Add(ToLocal(Math.Min(last, end), zone));
+                Add(Math.Min(last, end));
             }
         }
 
         return TimeInterval.GetValuePrecision(CollectionsMarshal.AsSpan(times), TimeLabelPrecision.Month);
+
+        void Add(long utcTicks)
+        {
+            var local = ToLocal(utcTicks, zone);
+            var time = local % TimeSpan.TicksPerDay;
+            if (daily && (time != 0))
+            {
+                daily = ChartTime.StartsDay(utcTicks, zone);
+                local -= daily ? time : 0;
+            }
+
+            times.Add(local);
+        }
     }
 
     private void AddBandText(in StateTimelineState state, double from, double width, double middle)

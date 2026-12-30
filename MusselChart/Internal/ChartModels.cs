@@ -100,6 +100,14 @@ internal static class ChartTime
 
     public static long OffsetOf(long utcTicks, TimeZoneInfo zone) => zone.GetUtcOffset(new DateTime(Math.Clamp(utcTicks, 0, DateTime.MaxValue.Ticks), DateTimeKind.Utc)).Ticks;
 
+    public static bool StartsDay(long utcTicks, TimeZoneInfo zone)
+    {
+        var offset = OffsetOf(utcTicks, zone);
+        var before = OffsetOf(utcTicks - TimeSpan.TicksPerSecond, zone);
+        var ticks = utcTicks + offset;
+        return before != offset ? (utcTicks - 1 + before) / TimeSpan.TicksPerDay < ticks / TimeSpan.TicksPerDay : (ticks % TimeSpan.TicksPerDay) == 0;
+    }
+
     public static void FindOffsetChanges(long start, long end, TimeZoneInfo zone, List<long> changes)
     {
         changes.Clear();
@@ -138,7 +146,7 @@ internal static class ChartTime
             }
         }
 
-        return high;
+        return (high + (TimeSpan.TicksPerSecond / 2)) / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond;
     }
 }
 

@@ -122,7 +122,7 @@ public sealed partial class MusselChartView
 
     private readonly List<double> ticks = [];
 
-    private readonly List<(long Utc, double Local)> zoneTicks = [];
+    private readonly List<TimeTick> zoneTicks = [];
 
     private readonly List<long> offsetChanges = [];
 
@@ -1001,10 +1001,10 @@ public sealed partial class MusselChartView
         var interval = TickGenerator.SelectTimeInterval(span, length, divisions, LabelGap * 2, widths);
         TickGenerator.ZoneTime(start, end, zone, interval, culture.DateTimeFormat.FirstDayOfWeek, ticks, zoneTicks, offsetChanges);
         var dayFirst = ChartFormat.IsDayFirst(culture);
-        foreach (var (utc, local) in zoneTicks)
+        foreach (var tick in zoneTicks)
         {
-            var text = ChartFormat.Time(ChartDateTime.FromTicks(local), axis?.LabelFormat, axis?.LabelFormatter, interval.GetTickFormat(local, dayFirst), timeCulture);
-            positionTicks.Add(((utc - start) / span, text));
+            var text = ChartFormat.Time(ChartDateTime.FromTicks(tick.Local), axis?.LabelFormat, axis?.LabelFormatter, interval.GetTickFormat(tick, dayFirst), timeCulture);
+            positionTicks.Add(((tick.Utc - start) / span, text));
         }
     }
 

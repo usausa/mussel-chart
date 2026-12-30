@@ -144,10 +144,11 @@ internal static class TickGenerator
         }
     }
 
-    public static void ZoneTime(long start, long end, TimeZoneInfo zone, TimeInterval interval, DayOfWeek firstDayOfWeek, List<double> buffer, List<(long Utc, double Local)> ticks, List<long> changes)
+    public static void ZoneTime(long start, long end, TimeZoneInfo zone, TimeInterval interval, DayOfWeek firstDayOfWeek, List<double> buffer, List<TimeTick> ticks, List<long> changes)
     {
         ticks.Clear();
         ChartTime.FindOffsetChanges(start, end, zone, changes);
+        var daily = (interval.MinimumTicks % TimeSpan.TicksPerDay) == 0;
         var zoneStart = start;
         foreach (var change in changes)
         {
@@ -160,10 +161,24 @@ internal static class TickGenerator
         void AddZone(long from, long to)
         {
             var offset = ChartTime.OffsetOf(from, zone);
-            Time(Math.Clamp(from + offset, 0, DateTime.MaxValue.Ticks), Math.Clamp(to + offset, 0, DateTime.MaxValue.Ticks), interval, firstDayOfWeek, buffer);
-            foreach (var tick in buffer)
+            var first = Math.Clamp(from + offset, 0, DateTime.MaxValue.Ticks);
+            var next = daily && (ticks.Count > 0) ? Math.Max(first, ticks[^1].Local + TimeSpan.TicksPerSecond) : first;
+            if (ChartTime.StartsDay(from, zone))
             {
-                ticks.Add(((long)tick - offset, tick));
+                var midnight = first - (first % TimeSpan.TicksPerDay);
+                Time(midnight, midnight, interval, firstDayOfWeek, buffer);
+                if (buffer.Count > 0)
+                {
+                    ticks.Add(new TimeTick(from, first, true));
+                    next = first + TimeSpan.TicksPerSecond;
+                }
+            }
+
+            Time(next, Math.Clamp(to + offset, 0, DateTime.MaxValue.Ticks), interval, firstDayOfWeek, buffer);
+            foreach (var value in buffer)
+            {
+                var tick = (long)value;
+                ticks.Add(new TimeTick(tick - offset, tick, ((tick % TimeSpan.TicksPerDay) == 0) && (tick != first)));
             }
         }
     }
