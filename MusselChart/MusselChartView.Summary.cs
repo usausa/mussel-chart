@@ -33,7 +33,7 @@ public sealed partial class MusselChartView
                 continue;
             }
 
-            var range = series.Kind == ChartSeriesKind.RangeBar;
+            var range = IsRangeKind(series.Kind);
             var points = state.Points;
             var (format, formatter) = ValueFormatOf(series);
             text.BeginSeries(series.Title, named ? i + 1 : 0);

@@ -85,6 +85,42 @@
             <BarSeries Items="Profits" X="static x => x.Time" Y="static x => x.Value" Title="Profit" Color="#56A64B" Thresholds="ProfitThresholds" ValueFormat="{0:N0}" />
         </MusselChartView>
     </SampleCard>
+    <SampleCard Title="Gradient fill">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" FillMode="ChartFillMode.Gradient" KeyboardEnabled="true">
+            <DateTimeAxis />
+            <BarSeries Items="Traffic" X="static x => x.Time" Y="static x => x.Requests" Title="Requests" ValueFormat="N0" />
+            <AreaSeries Items="Traffic" X="static x => x.Time" Y="static x => x.Visitors" Title="Visitors" FillOpacity="0.4" ValueFormat="N0" />
+        </MusselChartView>
+    </SampleCard>
+    <SampleCard Title="Dashed forecast">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" KeyboardEnabled="true">
+            <DateTimeAxis />
+            <LineSeries Items="Demand" X="static x => x.Time" Y="static x => x.Actual" Title="Actual" ValueFormat="N0" />
+            <LineSeries Items="Demand" X="static x => x.Time" Y="static x => x.Forecast" Title="Forecast" DashPattern="[4, 2]" ValueFormat="N0" />
+        </MusselChartView>
+    </SampleCard>
+    <SampleCard Title="Band between two values">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" KeyboardEnabled="true">
+            <DateTimeAxis />
+            <RangeAreaSeries Items="Ranges" X="static x => x.Time" Low="static x => x.Low" High="static x => x.High" Title="Range" Color="#3274D9" ValueFormat="{0:N1} °C" />
+            <LineSeries Items="Ranges" X="static x => x.Time" Y="static x => x.Mean" Title="Mean" Color="#3274D9" ValueFormat="{0:N1} °C" />
+        </MusselChartView>
+    </SampleCard>
+    <SampleCard Title="Legend values in a list">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" LegendValues="ChartLegendValues.Last | ChartLegendValues.Max | ChartLegendValues.Total" KeyboardEnabled="true">
+            <DateTimeAxis />
+            <LineSeries Items="Traffic" X="static x => x.Time" Y="static x => x.Requests" Title="Requests" ValueFormat="N0" />
+            <LineSeries Items="Traffic" X="static x => x.Time" Y="static x => x.Visitors" Title="Visitors" ValueFormat="N0" />
+        </MusselChartView>
+    </SampleCard>
+    <SampleCard Title="Tooltip sorted by value">
+        <MusselChartView Height="240" Palette="ChartPalettes.GrafanaLight" TooltipSortMode="ChartSortMode.Descending" KeyboardEnabled="true">
+            <DateTimeAxis />
+            <LineSeries Items="Sensors" X="static x => x.Time" Y="static x => x.Third" Title="Sensor 1" />
+            <LineSeries Items="Sensors" X="static x => x.Time" Y="static x => x.First" Title="Sensor 2" />
+            <LineSeries Items="Sensors" X="static x => x.Time" Y="static x => x.Second" Title="Sensor 3" />
+        </MusselChartView>
+    </SampleCard>
     <SampleCard Title="Empty">
         <MusselChartView Height="240" EmptyText="No data" KeyboardEnabled="true">
             <LineSeries Items="Empty" X="static x => x.Time" Y="static x => x.Value" Title="None" />

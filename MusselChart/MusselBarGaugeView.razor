@@ -43,8 +43,11 @@
                         <rect class="mussel-gauge-track" width="100%" height="100%" />
                     }
 
-                    <rect class="mussel-gauge-fill" width="@(vertical ? "100%" : row.Ratio)" height="@(vertical ? row.Ratio : "100%")" fill="url(#@row.GradientId)" fill-opacity="0.35" />
-                    <rect class="mussel-gauge-end" x="@(vertical ? null : row.Ratio)" y="@(vertical ? row.Ratio : null)" width="@(vertical ? barHeight : "2")" height="@(vertical ? "2" : barHeight)" transform="@(vertical ? "translate(0 -2)" : "translate(-2 0)")" fill="@row.Color" />
+                    <rect class="mussel-gauge-fill" width="@(vertical ? "100%" : row.Ratio)" height="@(vertical ? row.Ratio : "100%")" fill="url(#@row.GradientId)" fill-opacity="@fillOpacity" />
+                    if (fillOpacity is not null)
+                    {
+                        <rect class="mussel-gauge-end" x="@(vertical ? null : row.Ratio)" y="@(vertical ? row.Ratio : null)" width="@(vertical ? barHeight : "2")" height="@(vertical ? "2" : barHeight)" transform="@(vertical ? "translate(0 -2)" : "translate(-2 0)")" fill="@row.Color" />
+                    }
                 }
                 @if (row.Target is not null)
                 {

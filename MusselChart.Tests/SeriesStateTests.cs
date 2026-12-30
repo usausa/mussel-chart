@@ -60,10 +60,10 @@ public sealed class SeriesStateTests
         state.Points[0] = state.Points[0] with { Value = 6 };
         var narrower = state.MeasureStatistics(0, 2);
 
-        Assert.Equal(new SeriesStatistics(3, 5, 9, 1, 5, 5, 3, 1, 2, 0, 2), first);
+        Assert.Equal(new SeriesStatistics(3, 3, 5, 9, 1, 5, 5, 3, 1, 2, 0, 2), first);
         Assert.Equal(first, kept);
-        Assert.Equal(new SeriesStatistics(3, 5, 13, 1, 7, 7, 0, 1, 2, 0, 2), added);
-        Assert.Equal(new SeriesStatistics(2, 1, 7, 1, 6, 6, 0, 1, 2, 0, 2), narrower);
+        Assert.Equal(new SeriesStatistics(3, 7, 5, 13, 1, 7, 7, 0, 1, 2, 0, 2), added);
+        Assert.Equal(new SeriesStatistics(2, 6, 1, 7, 1, 6, 6, 0, 1, 2, 0, 2), narrower);
     }
 
     private static SeriesState Create(ChartSeries series, params double[] values)

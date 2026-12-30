@@ -425,6 +425,97 @@ public sealed class MusselChartToneTests : BunitContext
         Assert.False(cut.Find(".mussel-series").HasAttribute("data-tones"));
     }
 
+    [Fact]
+    public void ABarIsColoredByAnotherValue()
+    {
+        var cut = RenderChart(static parameters => AddBars(parameters, [30, 30, 30, 30], static series => series
+            .Add(static p => p.Thresholds, Steps)
+            .Add(static p => p.ColorValue, static x => x.Second switch { 0 => 5, 1 => 15, 2 => 25, _ => Double.NaN })));
+
+        Assert.Equal([Own, Middle, High, Own], cut.FindAll(".mussel-bars rect").Select(static x => x.GetAttribute("fill")));
+        Assert.Equal(["30"], cut.TipValues(1));
+        Assert.Equal(Middle, cut.Tip(1)!.Rows[0].Color);
+    }
+
+    [Theory]
+    [InlineData(ChartStackMode.Normal)]
+    [InlineData(ChartStackMode.Percent)]
+    public void AStackedBarIsColoredByTheValueAsItIs(ChartStackMode mode)
+    {
+        var cut = RenderChart(parameters =>
+        {
+            parameters.Add(static p => p.StackMode, mode);
+            AddBars(parameters, [90, 90], static series => series.Add(static p => p.StackGroup, "s"));
+            AddBars(parameters, [10, 10], static series => series.Add(static p => p.StackGroup, "s").Add(static p => p.Thresholds, Steps).Add(static p => p.ColorValue, static x => x.Second == 0 ? 15 : 25));
+        });
+
+        Assert.Equal([Middle, High], cut.FindAll(".mussel-bars")[1].QuerySelectorAll("rect").Select(static x => x.GetAttribute("fill")));
+    }
+
+    [Fact]
+    public void AScatteredPointAndABubbleAreColoredByAnotherValue()
+    {
+        var cut = RenderChart(static parameters => parameters
+            .AddChildContent<ScatterSeries<Sample>>(static series => Setup(series, Items([1, 2, 3])).Add(static p => p.Thresholds, Steps).Add(static p => p.ColorValue, static x => x.Second * 10))
+            .AddChildContent<BubbleSeries<Sample>>(static series => Setup(series, Items([1, 2, 3])).Add(static p => p.Size, static _ => 1).Add(static p => p.Thresholds, Steps).Add(static p => p.ColorValue, static x => 20 - (x.Second * 10))));
+
+        var markers = cut.FindAll(".mussel-markers");
+        Assert.Equal([Own, Middle, High], markers[0].QuerySelectorAll("circle").Select(static x => x.GetAttribute("fill")));
+        Assert.Equal([High, Middle, Own], markers[1].QuerySelectorAll("circle").OrderBy(static x => Number(x.GetAttribute("data-x")!)).Select(static x => x.GetAttribute("fill")));
+        Assert.Equal(Middle, cut.PointTip(markers[0].QuerySelectorAll("circle")[1])!.Rows[0].Color);
+    }
+
+    [Fact]
+    public void TheLastColorValueColorsTheWholeSeries()
+    {
+        var cut = RenderChart(static parameters => AddBars(parameters, [5, 5, 5], static series => series
+            .Add(static p => p.Thresholds, Steps)
+            .Add(static p => p.ColorBy, ChartColorBy.Last)
+            .Add(static p => p.ColorValue, static x => x.Second == 2 ? 15 : 25)));
+
+        Assert.Equal(Middle, cut.Find(".mussel-bars").GetAttribute("fill"));
+    }
+
+    [Fact]
+    public async Task ColorValuesFollowTheirPointsWhenTheOldestOnesLeave()
+    {
+        var buffer = new ChartRingBuffer<Sample>(4);
+        for (var i = 0; i < 4; i++)
+        {
+            buffer.Push(new Sample(i, 30));
+        }
+
+        var cut = RenderChart(parameters => parameters.AddChildContent<BarSeries<Sample>>(series => Setup(series, buffer)
+            .Add(static p => p.Thresholds, Steps)
+            .Add(static p => p.ColorValue, static x => (x.Second % 3) * 10)));
+        for (var i = 4; i < 7; i++)
+        {
+            buffer.Push(new Sample(i, 30));
+            await cut.Instance.RefreshAsync();
+        }
+
+        Assert.Equal([Own, Middle, High, Own], cut.FindAll(".mussel-bars rect").Select(static x => x.GetAttribute("fill")));
+    }
+
+    [Fact]
+    public void AColorValueWithoutThresholdsChangesNothing()
+    {
+        var cut = RenderChart(static parameters => AddBars(parameters, [30, 30], static series => series.Add(static p => p.ColorValue, static x => x.Second)));
+
+        Assert.All(cut.FindAll(".mussel-bars rect"), static x => Assert.False(x.HasAttribute("fill")));
+        Assert.Equal(["30"], cut.TipValues(1));
+    }
+
+    [Fact]
+    public void ChangingTheColorValueChangesTheColors()
+    {
+        var cut = RenderChart(static parameters => AddBars(parameters, [30], static series => series.Add(static p => p.Thresholds, Steps).Add(static p => p.ColorValue, static _ => 5)));
+
+        cut.FindComponent<BarSeries<Sample>>().Render(static parameters => parameters.Add(static p => p.ColorValue, static _ => 15));
+
+        Assert.Equal(Middle, cut.Find(".mussel-bars rect").GetAttribute("fill"));
+    }
+
     private static Task<string?> Tip(IRenderedComponent<MusselChartView> cut)
     {
         var svg = cut.Find("svg");

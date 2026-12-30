@@ -152,7 +152,7 @@ public sealed partial class MusselChartView
 
     private string SeriesClassOf(SeriesState state, ChartSeriesKind kind)
     {
-        if ((picked.Count == 0) || (picked[0].State is null) || (kind is not (ChartSeriesKind.Line or ChartSeriesKind.Area)))
+        if ((picked.Count == 0) || (picked[0].State is null) || !IsLineKind(kind))
         {
             return "mussel-series";
         }
@@ -473,7 +473,7 @@ public sealed partial class MusselChartView
         for (var i = seriesViews.Count - 1; i >= 0; i--)
         {
             var view = seriesViews[i];
-            if (view.Kind != ChartSeriesKind.Area)
+            if (view.Kind is not (ChartSeriesKind.Area or ChartSeriesKind.RangeArea))
             {
                 continue;
             }

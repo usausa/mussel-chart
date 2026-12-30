@@ -460,6 +460,92 @@ public sealed class MusselRadialBarViewTests : BunitContext
     }
 
     [Fact]
+    public void ThresholdLabelsAreLeftOutByDefault()
+    {
+        var cut = Render<MusselRadialBarView>(parameters => parameters
+            .Add(static p => p.Items, [new ChartEntry("A", 50)])
+            .Add(static p => p.Thresholds, Levels));
+
+        Assert.Empty(cut.FindAll(".mussel-radial-thresholds"));
+    }
+
+    [Fact]
+    public void ThresholdLabelsAreOneSetOutsideTheOuterRing()
+    {
+        ChartThreshold[] thresholds = [new() { Level = ChartThresholdLevel.Good }, new() { Value = 25 }, new() { Value = 62.5 }, new() { Value = 120 }, new() { Value = -5 }];
+        var layout = new RadialBarLayout();
+
+        layout.Update(300, 300, new RadialBarLayoutOptions { LabeledThresholds = thresholds, Culture = CultureInfo.GetCultureInfo("de-DE") }, [new ChartEntry("A", 50), new ChartEntry("B", 20)]);
+
+        Assert.Equal(["25%", "62,5%"], layout.Labels.Select(static x => x.Text));
+        Assert.True(layout.Labels[0].X - (ChartText.Measure("25%", 11) / 2) >= layout.CenterX + layout.OuterRadius);
+        Assert.Equal(layout.CenterY, layout.Labels[0].Y, 1e-6);
+        Assert.True(layout.Labels[1].X < layout.CenterX);
+        Assert.True(layout.Labels[1].Y > layout.CenterY);
+    }
+
+    [Theory]
+    [InlineData(0, 360, false)]
+    [InlineData(0, 360, true)]
+    [InlineData(225, 270, true)]
+    [InlineData(270, 180, false)]
+    public void ThresholdLabelsStayInsideTheViewAndOffTheRings(double start, double sweep, bool markers)
+    {
+        var thresholds = Enumerable.Range(0, 11).Select(static i => new ChartThreshold { Value = i * 10 }).ToArray();
+        var layout = new RadialBarLayout();
+
+        layout.Update(320, 260, new RadialBarLayoutOptions { StartAngle = start, SweepAngle = sweep, ThresholdMarkers = markers, LabeledThresholds = thresholds, Culture = CultureInfo.InvariantCulture }, [new ChartEntry("A", 50)]);
+
+        Assert.True(layout.Labels.Count >= 9);
+        var height = ChartText.LineHeight(11) / 2;
+        Assert.All(layout.Labels, x =>
+        {
+            var half = ChartText.Measure(x.Text, 11) / 2;
+            Assert.InRange(x.X, half, 320 - half);
+            Assert.InRange(x.Y, height, 260 - height);
+            var (across, down) = (Math.Max(Math.Abs(x.X - layout.CenterX) - half, 0), Math.Max(Math.Abs(x.Y - layout.CenterY) - height, 0));
+            Assert.True(Math.Sqrt((across * across) + (down * down)) >= (markers ? layout.MarkerRadius + (layout.MarkerWidth / 2) : layout.OuterRadius) + 2);
+        });
+        for (var i = 0; i < layout.Labels.Count; i++)
+        {
+            for (var j = i + 1; j < layout.Labels.Count; j++)
+            {
+                var (a, b) = (layout.Labels[i], layout.Labels[j]);
+                Assert.True((Math.Abs(a.X - b.X) >= (ChartText.Measure(a.Text, 11) + ChartText.Measure(b.Text, 11)) / 2) || (Math.Abs(a.Y - b.Y) >= height * 2));
+            }
+        }
+    }
+
+    [Fact]
+    public void AThresholdLabelThatWouldCoverAnEarlierOneIsLeftOut()
+    {
+        ChartThreshold[] thresholds = [new() { Value = 0 }, new() { Value = 50 }, new() { Value = 51 }, new() { Value = 100 }];
+        var layout = new RadialBarLayout();
+
+        layout.Update(200, 200, new RadialBarLayoutOptions { LabeledThresholds = thresholds, Culture = CultureInfo.InvariantCulture }, [new ChartEntry("A", 50)]);
+
+        Assert.Equal(["0%", "50%"], layout.Labels.Select(static x => x.Text));
+    }
+
+    [Fact]
+    public void ThresholdLabelsAreWrittenOutsideTheThresholdRing()
+    {
+        var plain = Draw(false);
+        var cut = Draw(true);
+
+        Assert.Equal(["70%", "85%"], cut.FindAll(".mussel-radial-thresholds text").Select(static x => x.TextContent));
+        Assert.Equal(3, cut.FindAll(".mussel-radial-markers path").Count);
+        Assert.NotEqual(plain.Find(".mussel-radial-track").GetAttribute("d"), cut.Find(".mussel-radial-track").GetAttribute("d"));
+
+        IRenderedComponent<MusselRadialBarView> Draw(bool visible) => Render<MusselRadialBarView>(parameters => parameters
+            .Add(static p => p.Items, [new ChartEntry("A", 50)])
+            .Add(static p => p.Thresholds, Levels)
+            .Add(static p => p.ThresholdMarkersVisible, true)
+            .Add(static p => p.Culture, CultureInfo.InvariantCulture)
+            .Add(p => p.ThresholdLabelsVisible, visible));
+    }
+
+    [Fact]
     public void ThresholdsThatAreNotNumbersDrawAsNoThresholds()
     {
         ChartThreshold[] thresholds = [new() { Value = Double.NaN, Level = ChartThresholdLevel.Critical }];

@@ -156,7 +156,62 @@ public sealed class MusselChartLegendSortTests : BunitContext
     {
         var cut = RenderTable(Three, mode: ChartSortMode.Descending, legendMode: ChartLegendMode.List);
 
+        Assert.Equal(["A", "B", "C"], cut.FindAll(".mussel-legend-item").Select(static x => x.ChildNodes.OfType<IText>().Single(static text => !String.IsNullOrWhiteSpace(text.Data)).Data.Trim()));
+    }
+
+    [Fact]
+    public void EveryValueOfASeriesHasItsColumn()
+    {
+        var cut = RenderTable([("A", [10, 1500, 40, Double.NaN, 25])], values: (ChartLegendValues)511);
+
+        Assert.Equal(["Name", "Last *", "First *", "Min", "Max", "Mean", "Total", "Count", "Range", "Difference"], cut.FindAll("th").Select(static x => x.TextContent.Trim()));
+        Assert.Equal(["A", "25", "10", "10", "1,500", "393.75", "1,575", "4", "1,490", "15"], cut.FindAll("tbody td").Select(static x => x.TextContent.Trim()));
+    }
+
+    [Theory]
+    [InlineData("First *", "B", "C", "A")]
+    [InlineData("Total", "B", "C", "A")]
+    [InlineData("Count", "A", "B", "C")]
+    [InlineData("Range", "B", "A", "C")]
+    [InlineData("Difference", "A", "C", "B")]
+    public void EachColumnIsSortedByItsValue(string header, string first, string second, string third)
+    {
+        var cut = RenderTable(Three, values: (ChartLegendValues)511);
+
+        Header(cut, header).Click();
+
+        Assert.Equal([first, second, third], Names(cut));
+    }
+
+    [Fact]
+    public void TheCountIsAWholeNumberWithoutTheFormatOfTheValues()
+    {
+        var cut = Render<MusselChartView>(static parameters =>
+        {
+            Table(parameters, [("A", [1, 2, 3])], values: ChartLegendValues.Count | ChartLegendValues.Total);
+            parameters.AddChildContent<NumericAxis>(static axis => axis.Add(static p => p.LabelFormat, "0.0 'ms'"));
+        });
+
+        Assert.Equal(["A", "6.0 ms", "3"], cut.FindAll("tbody td").Select(static x => x.TextContent.Trim()));
+    }
+
+    [Fact]
+    public void TheListShowsTheValuesAfterTheName()
+    {
+        var cut = RenderTable([("A", [10, 40, 25]), ("B", [Double.NaN])], values: ChartLegendValues.Last | ChartLegendValues.Max | ChartLegendValues.Count, legendMode: ChartLegendMode.List);
+
+        var items = cut.FindAll(".mussel-legend-item");
+        Assert.Equal(["Last *: 25", "Max: 40", "Count: 3"], items[0].QuerySelectorAll(".mussel-legend-value").Select(static x => x.TextContent));
+        Assert.Empty(items[1].QuerySelectorAll(".mussel-legend-value"));
+    }
+
+    [Fact]
+    public void TheListWithoutValuesHasOnlyTheNames()
+    {
+        var cut = RenderTable(Three, values: ChartLegendValues.None, legendMode: ChartLegendMode.List);
+
         Assert.Equal(["A", "B", "C"], cut.FindAll(".mussel-legend-item").Select(static x => x.TextContent.Trim()));
+        Assert.Empty(cut.FindAll(".mussel-legend-value"));
     }
 
     private static IElement Header(IRenderedComponent<MusselChartView> cut, string text) =>

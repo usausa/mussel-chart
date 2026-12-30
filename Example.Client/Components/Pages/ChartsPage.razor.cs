@@ -46,6 +46,12 @@ public sealed partial class ChartsPage
 
     private static readonly SensorPoint[] Missing = CreateMissing();
 
+    private static readonly TrafficPoint[] Traffic = CreateTraffic();
+
+    private static readonly DemandPoint[] Demand = CreateDemand();
+
+    private static readonly RangePoint[] Ranges = CreateRanges();
+
     private static readonly ValuePoint[] Empty = [];
 
     private static readonly ValuePoint[] Seconds = CreateSeconds();
@@ -116,6 +122,33 @@ public sealed partial class ChartsPage
                 x.Drop ? Double.NaN : Math.Round(18 + (6 * Math.Sin(i * 0.6)), 1)))
             .ToArray();
 
+    private static TrafficPoint[] CreateTraffic() =>
+        Enumerable.Range(0, 14)
+            .Select(static i => new TrafficPoint(
+                new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Unspecified).AddDays(i),
+                Math.Round(320 + (120 * Math.Sin(i * 0.8)) + (i * 6)),
+                Math.Round(180 + (60 * Math.Sin((i * 0.8) + 0.6)) + (i * 3))))
+            .ToArray();
+
+    private static DemandPoint[] CreateDemand() =>
+        Enumerable.Range(0, 24)
+            .Select(static i => (Index: i, Value: Math.Round(420 + (110 * Math.Sin((i - 8) * Math.PI / 12)) + (((i * 5) % 4) * 6))))
+            .Select(static x => new DemandPoint(
+                new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Unspecified).AddHours(x.Index),
+                x.Index <= 15 ? x.Value : Double.NaN,
+                x.Index >= 15 ? x.Value : Double.NaN))
+            .ToArray();
+
+    private static RangePoint[] CreateRanges() =>
+        Enumerable.Range(0, 31)
+            .Select(static i => (Index: i, Mean: 25 + (3 * Math.Sin(i * 0.4))))
+            .Select(static x => new RangePoint(
+                new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Unspecified).AddDays(x.Index),
+                Math.Round(x.Mean - 3.5 - (1.2 * Math.Cos(x.Index * 0.9)), 1),
+                Math.Round(x.Mean + 4 + (1.5 * Math.Sin(x.Index * 0.7)), 1),
+                Math.Round(x.Mean, 1)))
+            .ToArray();
+
     private static ValuePoint[] CreateSeconds()
     {
         var start = new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Local).ToUniversalTime();
@@ -142,6 +175,12 @@ public sealed partial class ChartsPage
     private sealed record LatencyPoint(DateTime Time, double Median, double Tail);
 
     private sealed record UsagePoint(DateTime Time, double Cpu, double Memory);
+
+    private sealed record TrafficPoint(DateTime Time, double Requests, double Visitors);
+
+    private sealed record DemandPoint(DateTime Time, double Actual, double Forecast);
+
+    private sealed record RangePoint(DateTime Time, double Low, double High, double Mean);
 
     private sealed record ValuePoint(DateTime Time, double Value);
 }

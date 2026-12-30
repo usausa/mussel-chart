@@ -1289,13 +1289,27 @@ function matrixOf(item, matrix) {
 export function readSeries(chart) {
     return [...chart.querySelectorAll('.mussel-series')].map(group => {
         const step = group.dataset.step !== undefined;
+        const toned = group.dataset.tones !== undefined;
         const values = new Map();
         for (const line of group.querySelectorAll('.mussel-stroke path')) {
-            pathPoints(line.getAttribute('d') ?? '').forEach(([x, y], index) => {
-                if (!(step && (index % 2 === 1))) {
-                    values.set(x, { y });
+            const d = line.getAttribute('d') ?? '';
+            for (const run of line.getAttribute('stroke-dasharray') ? d.split(/(?=M)/) : [d]) {
+                pathPoints(run).forEach(([x, y], index) => {
+                    if (!(step && (index % 2 === 1))) {
+                        values.set(x, { y });
+                    }
+                });
+            }
+        }
+
+        if (group.dataset.kind === 'RangeArea') {
+            for (const area of group.querySelectorAll('.mussel-fill path')) {
+                const points = pathPoints(area.getAttribute('d') ?? '');
+                for (let index = 0; index < points.length / 2; index += step ? 2 : 1) {
+                    const [x, y] = points[index];
+                    values.set(x, { y, low: points[points.length - 1 - index][1] });
                 }
-            });
+            }
         }
 
         for (const rect of group.querySelectorAll('.mussel-bars rect')) {
@@ -1304,7 +1318,7 @@ export function readSeries(chart) {
 
         for (const marker of group.querySelectorAll('.mussel-markers > *')) {
             if (marker.dataset.outside !== 'true') {
-                values.set(Number(marker.dataset.x), { y: Number(marker.dataset.y) });
+                values.set(Number(marker.dataset.x), toned ? { y: Number(marker.dataset.y), color: marker.getAttribute('fill') } : { y: Number(marker.dataset.y) });
             }
         }
 
@@ -1445,10 +1459,12 @@ export function hoverDots(series, x, matrix, bounds) {
 
         const along = entry.center ?? x;
         const own = matrixOf(item, matrix);
-        const dotX = (own.a * along) + (own.c * entry.y) + own.e;
-        const dotY = (own.b * along) + (own.d * entry.y) + own.f;
-        if (contains(bounds, dotX, dotY)) {
-            dots.push([dotX, dotY, entry.color ?? colorAt(item, entry.y)]);
+        for (const y of entry.low === undefined ? [entry.y] : [entry.y, entry.low]) {
+            const dotX = (own.a * along) + (own.c * y) + own.e;
+            const dotY = (own.b * along) + (own.d * y) + own.f;
+            if (contains(bounds, dotX, dotY)) {
+                dots.push([dotX, dotY, entry.color ?? colorAt(item, y)]);
+            }
         }
     }
 

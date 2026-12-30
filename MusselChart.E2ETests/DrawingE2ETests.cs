@@ -71,6 +71,68 @@ public sealed class DrawingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
     }
 
     [Theory]
+    [InlineData("charts", "Gradient fill", new[] { "linearGradient > stop[stop-opacity='0']", "linearGradient > stop[stop-opacity='0.4']", "[fill^='url(#']" })]
+    [InlineData("charts", "Dashed forecast", new[] { "path[stroke-dasharray='8 4']" })]
+    [InlineData("charts", "Band between two values", new[] { "path[fill='#3274D9'][fill-opacity='0.35']" })]
+    [InlineData("charts", "Legend values in a list", new[] { "text=Total: 5,197", "text=Total: 2,837" })]
+    [InlineData("bars", "Rotated labels", new[] { "text[transform^='rotate(-45 ']", "text=Tokyo Station" })]
+    [InlineData("bars", "Bars colored by another value", new[] { "rect[fill='#FF9830']", "rect[fill='#56A64B']" })]
+    [InlineData("points", "Points colored by another value", new[] { "[fill='#FF9830']", "[fill='#E02F44']" })]
+    [InlineData("radial", "Gauge with threshold labels", new[] { "text=60%", "text=85%" })]
+    [InlineData("radial", "Rings with states", new[] { "text=Stopped", "text=Full", "[stroke='#8F3BB8']" })]
+    [InlineData("widgets", "Tiles with states", new[] { "text=72" })]
+    [InlineData("widgets", "Bar gauges with a gradient and states", new[] { "text=Stopped", "linearGradient > stop[offset='0.35']" })]
+    public async Task ACardIsTheSameInItsExport(string path, string card, string[] parts)
+    {
+        opened = await app.OpenAsync("timeline", ForcedMode ?? "server");
+        await opened.Page.Locator($"a[href={path}]").ClickAsync();
+        var view = opened.Page.Locator(".sample-card").Filter(new() { Has = opened.Page.GetByText(card, new() { Exact = true }) }).Locator("[class*='mussel-']").First;
+        await view.WaitForAsync();
+        await view.EvaluateAsync(
+            """
+            async view => {
+                const card = view.closest('.sample-card');
+                card.style.cssText = `position: fixed; z-index: 9999; top: 0; left: 0; box-sizing: border-box; width: ${card.offsetWidth}px`;
+                const top = view.getBoundingClientRect().top;
+                card.style.top = `${Math.ceil(top) - top}px`;
+                await new Promise(resolve => setTimeout(resolve, 300));
+                await Promise.all(view.getAnimations({ subtree: true }).map(animation => animation.finished));
+            }
+            """);
+
+        var result = await view.EvaluateAsync<double[]>(
+            """
+            async (view, { image, parts }) => {
+                const { exportView, takeExport } = await import(new URL('_content/MusselChart/MusselChartExport.js', document.baseURI));
+                await exportView(view, -1, 'svg', true, true, false, 1, 1);
+                const svg = new DOMParser().parseFromString(await takeExport(view, -1).text(), 'image/svg+xml');
+                const texts = [...svg.querySelectorAll('text')].map(text => text.textContent.trim());
+                const found = parts.filter(part => part.startsWith('text=') ? texts.includes(part.slice(5)) : svg.querySelector(part) !== null).length;
+                const ids = [...document.querySelectorAll('[id]')].map(element => element.id);
+                await exportView(view, -2, 'png', true, true, false, 1, 1);
+                const sources = [takeExport(view, -2), await (await fetch(`data:image/png;base64,${image}`)).blob()];
+                const [first, second] = await Promise.all(sources.map(async source => {
+                    const bitmap = await createImageBitmap(source);
+                    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+                    context.drawImage(bitmap, 0, 0);
+                    return context.getImageData(0, 0, Math.floor(view.clientWidth), Math.floor(view.clientHeight)).data;
+                }));
+                let different = 0;
+                for (let i = 0; i < first.length; i += 4) {
+                    different += Math.abs(first[i + 1] - second[i + 1]) > 44 ? 1 : 0;
+                }
+
+                return [found, ids.length - new Set(ids).size, different * 4 / first.length];
+            }
+            """,
+            new { image = Convert.ToBase64String(await view.ScreenshotAsync()), parts });
+
+        Assert.Equal(parts.Length, result[0]);
+        Assert.Equal(0, result[1]);
+        Assert.InRange(result[2], 0, 0.0005);
+    }
+
+    [Theory]
     [InlineData("Usage colored by thresholds (%)", "#F2495C", 0, 0.2, "#56A64B", 0.4, 1)]
     [InlineData("Daily profit", "#56A64B", 0, 0.5, "#E02F44", 0.5, 1)]
     public async Task ASeriesChangesColorAtItsThresholdsOnTheScreenAndInAnExport(string card, string above, double aboveTop, double aboveBottom, string below, double belowTop, double belowBottom)

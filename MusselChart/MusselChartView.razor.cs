@@ -53,6 +53,9 @@ public sealed partial class MusselChartView
     public ChartStackMode StackMode { get; set; }
 
     [Parameter]
+    public ChartFillMode FillMode { get; set; }
+
+    [Parameter]
     public bool? LegendVisible { get; set; }
 
     [Parameter]
@@ -78,6 +81,9 @@ public sealed partial class MusselChartView
 
     [Parameter]
     public EventCallback<ChartSortMode> LegendSortModeChanged { get; set; }
+
+    [Parameter]
+    public ChartSortMode TooltipSortMode { get; set; }
 
     [Parameter]
     public ChartDataLabelsMode DataLabelsMode { get; set; }

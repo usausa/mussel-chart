@@ -41,7 +41,7 @@ public sealed partial class MusselChartView
 
         foreach (var view in seriesViews)
         {
-            if (view.Markers is null)
+            if ((view.Markers is null) && (view.Kind != ChartSeriesKind.RangeArea))
             {
                 labelSeries.Add(CollectLabelItems(view, position));
             }
@@ -122,7 +122,7 @@ public sealed partial class MusselChartView
 
                 dropped = false;
                 var value = share ? Math.Sign(bar.Value) * (bar.Top - bar.Bottom) : bar.Value;
-                labelItems.Add(new LabelItem(bar.Key, bar.X + state.BarOffset, low, high, value, range ? bar.Bottom : value) { Painted = state.ValueOf(bar), Dimmed = view.Picking && !view.IsPicked(bar) });
+                labelItems.Add(new LabelItem(bar.Key, bar.X + state.BarOffset, low, high, value, range ? bar.Bottom : value) { Painted = state.PaintedValueOf(bar), Dimmed = view.Picking && !view.IsPicked(bar) });
             }
         }
         else

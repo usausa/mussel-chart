@@ -32,6 +32,8 @@ internal sealed record RadialBarLayoutOptions
 
     public bool ThresholdMarkers { get; init; }
 
+    public IReadOnlyList<ChartThreshold>? LabeledThresholds { get; init; }
+
     public ChartCenterValueMode CenterValueMode { get; init; }
 
     public string? CenterText { get; init; }
@@ -42,12 +44,16 @@ internal sealed record RadialBarLayoutOptions
 
     public Func<double, string>? ValueFormatter { get; init; }
 
+    public IReadOnlyList<ChartValueMapping>? Mappings { get; init; }
+
     public IReadOnlyList<int> Selected { get; init; } = [];
 
     public CultureInfo Culture { get; init; } = CultureInfo.InvariantCulture;
 }
 
 internal sealed record RadialBarRow(int Slot, string? Label, double Ratio, double Percent, string? Color, string? PercentText, string? ValueText);
+
+internal readonly record struct RadialBarLabel(string Text, double X, double Y);
 
 internal sealed class RadialBarLayout
 {
@@ -79,7 +85,13 @@ internal sealed class RadialBarLayout
 
     private const double MaxMarkerSpacing = 12;
 
+    private const double LabelGap = 4;
+
     private const string PercentPattern = "P0";
+
+    private readonly List<RadialBarLabel> labels = [];
+
+    private readonly List<(string Text, double Fraction, double Width)> labelTexts = [];
 
     private readonly List<RadialBarRow> rows = [];
 
@@ -89,7 +101,11 @@ internal sealed class RadialBarLayout
 
     private double sweepAngle = 360;
 
+    public const double LabelFontSize = 11;
+
     public IReadOnlyList<RadialBarRow> Rows => rows;
+
+    public IReadOnlyList<RadialBarLabel> Labels => labels;
 
     public bool HasValues { get; private set; }
 
@@ -122,7 +138,9 @@ internal sealed class RadialBarLayout
         var inner = Math.Clamp(options.InnerRadius, 0, 0.95);
         BuildRows(options, items);
         var plot = new Area(Padding, Padding, Math.Max(0, width - (Padding * 2)), Math.Max(0, height - (Padding * 2)));
-        PlaceRings(plot, options, sweep, inner);
+        var margin = MeasureLabels(options, sweep);
+        PlaceRings(new Area(plot.X + margin, plot.Y + margin, Math.Max(0, plot.Width - (margin * 2)), Math.Max(0, plot.Height - (margin * 2))), options, sweep, inner);
+        PlaceLabels(sweep);
         PrepareCenter(options, plot);
     }
 
@@ -204,8 +222,9 @@ internal sealed class RadialBarLayout
 
             var raw = valid ? ((item.Value / 2) - (options.Minimum / 2)) / range : Double.NaN;
             var ratio = !valid ? 0 : wrap ? Math.Max(0, raw) : Math.Clamp(raw, 0, 1);
-            var percent = valid ? raw.ToString(PercentPattern, options.Culture) : null;
-            var value = valid ? ChartFormat.Value(item.Value, options.ValueFormat, options.ValueFormatter, options.Culture) : null;
+            var mapping = valid ? ValueMap.Find(options.Mappings, item.Value) : null;
+            var percent = valid ? mapping?.Text ?? raw.ToString(PercentPattern, options.Culture) : null;
+            var value = valid ? mapping?.Text ?? ChartFormat.Value(item.Value, options.ValueFormat, options.ValueFormatter, options.Culture) : null;
             rows.Add(new RadialBarRow(i, item.Label, ratio, valid ? raw * 100 : Double.NaN, item.Color, percent, value));
         }
     }
@@ -249,6 +268,65 @@ internal sealed class RadialBarLayout
             MarkerRadius = radius - (width / 2);
             MarkerWidth = width;
         }
+    }
+
+    private double MeasureLabels(RadialBarLayoutOptions options, double sweep)
+    {
+        labelTexts.Clear();
+        labels.Clear();
+        if ((rows.Count == 0) || (options.LabeledThresholds is not { } thresholds))
+        {
+            return 0;
+        }
+
+        var longest = 0d;
+        foreach (var threshold in thresholds)
+        {
+            if (threshold.Value is not (>= 0 and <= 100))
+            {
+                continue;
+            }
+
+            var text = threshold.Value.ToString("0.##", options.Culture) + "%";
+            var width = ChartText.Measure(text, LabelFontSize);
+            var fraction = threshold.Value / 100;
+            labelTexts.Add((text, fraction, width));
+            longest = Math.Max(longest, ReachOf(startAngle + (sweep * fraction), width) * 2);
+        }
+
+        return labelTexts.Count == 0 ? 0 : longest + LabelGap;
+    }
+
+    private void PlaceLabels(double sweep)
+    {
+        if (!(OuterRadius > 0) || !(Thickness > 0))
+        {
+            return;
+        }
+
+        var edge = (MarkerWidth > 0 ? MarkerRadius + (MarkerWidth / 2) : OuterRadius) + LabelGap;
+        var height = ChartText.LineHeight(LabelFontSize);
+        foreach (var (text, fraction, width) in labelTexts)
+        {
+            var angle = startAngle + (sweep * fraction);
+            var (x, y) = ChartGeometry.GetPoint(CenterX, CenterY, edge + ReachOf(angle, width), angle);
+            var covered = false;
+            foreach (var label in labels)
+            {
+                covered = covered || ((Math.Abs(label.X - x) < (ChartText.Measure(label.Text, LabelFontSize) + width) / 2) && (Math.Abs(label.Y - y) < height));
+            }
+
+            if (!covered)
+            {
+                labels.Add(new RadialBarLabel(text, x, y));
+            }
+        }
+    }
+
+    private static double ReachOf(double angle, double width)
+    {
+        var (sine, cosine) = Math.SinCos(angle * Math.PI / 180);
+        return ((Math.Abs(sine) * width) + (Math.Abs(cosine) * ChartText.LineHeight(LabelFontSize))) / 2;
     }
 
     private void PrepareCenter(RadialBarLayoutOptions options, Area plot)

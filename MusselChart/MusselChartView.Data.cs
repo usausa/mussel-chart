@@ -573,7 +573,7 @@ public sealed partial class MusselChartView
                 continue;
             }
 
-            var range = series.Kind == ChartSeriesKind.RangeBar;
+            var range = IsRangeKind(series.Kind);
             var (lowest, highest) = (Double.PositiveInfinity, Double.NegativeInfinity);
             foreach (ref readonly var point in CollectionsMarshal.AsSpan(state.Data).Slice(start, count))
             {
@@ -700,8 +700,8 @@ public sealed partial class MusselChartView
         var x = GetX(state, point, position);
         var value = kind switch
         {
-            ChartSeriesKind.RangeBar when !Double.IsFinite(point.Low) => Double.NaN,
-            ChartSeriesKind.RangeBar => Math.Max(point.Low, point.Value),
+            ChartSeriesKind.RangeBar or ChartSeriesKind.RangeArea when !Double.IsFinite(point.Low) => Double.NaN,
+            ChartSeriesKind.RangeBar or ChartSeriesKind.RangeArea => Math.Max(point.Low, point.Value),
             ChartSeriesKind.Bubble when !Double.IsFinite(point.Size) => Double.NaN,
             _ => point.Value
         };
@@ -711,7 +711,7 @@ public sealed partial class MusselChartView
             value = Double.NaN;
         }
 
-        var bottom = kind == ChartSeriesKind.RangeBar ? Math.Min(point.Low, point.Value) : 0d;
+        var bottom = IsRangeKind(kind) ? Math.Min(point.Low, point.Value) : 0d;
         var top = value;
         var stackKey = state.Visible ? state.Series.StackKey : null;
         var slot = 0L;
@@ -768,7 +768,7 @@ public sealed partial class MusselChartView
             OwnerTangent = GetOwnerTangent(owner, ownerSequence, log) * scale / positionScale.Value
         };
         AddChunkPoint(state, entry, stackKey is not null);
-        if (!log || (top > 0))
+        if ((kind != ChartSeriesKind.RangeArea) && (!log || (top > 0)))
         {
             state.PointMarks.Add(new PointMark(sequence, text, drawnTop));
         }
@@ -779,7 +779,7 @@ public sealed partial class MusselChartView
         var axis = AxisOf(state.Series);
         var origin = ValueBaseOf(state);
         var scale = ValueScaleOf(state);
-        var low = state.Series.Kind == ChartSeriesKind.Area ? axis.Fit(CoordinateOf(bottom, log)) : CoordinateOf(bottom, log);
+        var low = state.Series.Kind is ChartSeriesKind.Area or ChartSeriesKind.RangeArea ? axis.Fit(CoordinateOf(bottom, log)) : CoordinateOf(bottom, log);
         return ((axis.Fit(CoordinateOf(top, log)) - origin) * scale, (low - origin) * scale);
     }
 
@@ -788,7 +788,8 @@ public sealed partial class MusselChartView
         var chunk = state.Chunks.Count > 0 ? state.Chunks[^1] : null;
         if ((chunk is null) || state.Gap || (chunk.Count >= ChunkSize))
         {
-            var next = new SeriesChunk(entry.Sequence, ChunkSize + 1, state.Series.Options.Interpolation, state.Series.Kind == ChartSeriesKind.Area, stacked, xKind == ChartXKind.Time);
+            var range = state.Series.Kind == ChartSeriesKind.RangeArea;
+            var next = new SeriesChunk(entry.Sequence, ChunkSize + 1, state.Series.Options.Interpolation, range || (state.Series.Kind == ChartSeriesKind.Area), range || stacked, xKind == ChartXKind.Time);
             if ((chunk is not null) && !state.Gap)
             {
                 next.Continue(chunk);

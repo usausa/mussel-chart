@@ -36,4 +36,11 @@
             <ScatterSeries Items="Events" X="static x => x.Time" Y="static x => x.Value" Title="Response time" Color="#E02F44" ValueFormat="{0:N0} ms" />
         </MusselChartView>
     </SampleCard>
+    <SampleCard Title="Points colored by another value">
+        <MusselChartView Height="240" LegendVisible="false" KeyboardEnabled="true">
+            <NumericXAxis GridLinesVisible="true" />
+            <NumericAxis />
+            <ScatterSeries Items="Regions" XValue="static x => x.X" Y="static x => x.Y" ColorValue="static x => x.Size" Title="Regions" Color="#56A64B" MarkerSize="12" Thresholds="SizeThresholds" ValueFormat="N1" />
+        </MusselChartView>
+    </SampleCard>
 </div>

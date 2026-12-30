@@ -86,9 +86,9 @@
 
     private RenderFragment ValueFragment => @<div class="mussel-stat-value" style="@valueStyle">
         <span class="mussel-stat-number">@valueText</span>
-        @if (Double.IsFinite(Value) && !String.IsNullOrEmpty(Unit))
+        @if (!String.IsNullOrEmpty(unitText))
         {
-            <span class="mussel-stat-unit">@Unit</span>
+            <span class="mussel-stat-unit">@unitText</span>
         }
     </div>;
 

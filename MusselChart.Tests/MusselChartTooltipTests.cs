@@ -311,6 +311,44 @@ public sealed class MusselChartTooltipTests : BunitContext
     }
 
     [Theory]
+    [InlineData(ChartSortMode.None, "a", "b", "c", "d")]
+    [InlineData(ChartSortMode.Ascending, "c", "a", "d", "b")]
+    [InlineData(ChartSortMode.Descending, "b", "a", "d", "c")]
+    public void TheRowsAreSortedByTheirValuesInTheOrderOfTheSeriesForEqualOnes(ChartSortMode mode, string first, string second, string third, string fourth)
+    {
+        var cut = Render<MusselChartView>(parameters =>
+        {
+            parameters.Add(static p => p.TooltipSortMode, mode);
+            Add(parameters, "a", 20);
+            Add(parameters, "b", 100);
+            Add(parameters, "c", -5);
+            Add(parameters, "d", 20);
+        });
+
+        Assert.Equal([first, second, third, fourth], cut.Tip(0)!.Names);
+
+        static void Add(ComponentParameterCollectionBuilder<MusselChartView> parameters, string title, double value) =>
+            parameters.AddChildContent<LineSeries<PointItem>>(series => Line(series, [new(0, value, 1)]).Add(static p => p.Title, title));
+    }
+
+    [Fact]
+    public void TheRowsOfASortedTooltipAreThoseOfAnUnsortedOne()
+    {
+        var plain = Draw(ChartSortMode.None);
+        var sorted = Draw(ChartSortMode.Descending);
+
+        Assert.Equal(["30", "20", "20 (9)"], sorted.Tip(1)!.Values);
+        Assert.Equivalent(plain.Tip(1)!.Rows, sorted.Tip(1)!.Rows);
+
+        IRenderedComponent<MusselChartView> Draw(ChartSortMode mode) => Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TooltipSortMode, mode)
+            .AddChildContent<BubbleSeries<PointItem>>(static series => Bubble(series, Points).Add(static p => p.Title, "bubble"))
+            .AddChildContent<LineSeries<PointItem>>(static series => Line(series, Points).Add(static p => p.Title, "line"))
+            .AddChildContent<BarSeries<PointItem>>(static series => Bar(series, [new(1, 30, 1)]).Add(static p => p.Title, "bar"))
+            .AddChildContent<LineSeries<PointItem>>(static series => Line(series, Points).Add(static p => p.Title, "hidden").Add(static p => p.IsVisible, false)));
+    }
+
+    [Theory]
     [InlineData("size")]
     [InlineData("title")]
     [InlineData("format")]

@@ -16,6 +16,14 @@
 <div class="tile-wide">
     <MusselStatView Title="Throughput" Value="842" Unit=" req/s" ValueFormat="N0" PreviousValue="790" DeltaCaption="vs yesterday" DeltaPlacement="ChartDeltaPlacement.Auto" LayoutMode="ChartStatLayoutMode.Auto" TrendValues="Trend" TrendPlacement="ChartTrendPlacement.Background" />
 </div>
+<div class="grid mt-2">
+    <SampleCard Title="Tiles with states">
+        <div class="tiles">
+            <MusselStatView Title="Pump 1" Value="72" Unit="%" ValueMappings="PumpStates" ColorMode="ChartStatColorMode.Background" Fill="#56A64B" />
+            <MusselStatView Title="Pump 2" Value="0" Unit="%" ValueMappings="PumpStates" ColorMode="ChartStatColorMode.Background" Fill="#56A64B" />
+        </div>
+    </SampleCard>
+</div>
 
 <MudText Typo="Typo.subtitle2" HtmlTag="h2" Class="mt-2 mb-1">MusselSparklineView</MudText>
 <div class="sparklines">
@@ -35,5 +43,8 @@
     </SampleCard>
     <SampleCard>
         <MusselBarGaugeView Items="Disks" Orientation="ChartOrientation.Vertical" Height="200" DisplayMode="ChartBarGaugeMode.Segmented" BarThickness="16" Thresholds="DiskThresholds" KeyboardEnabled="true" />
+    </SampleCard>
+    <SampleCard Title="Bar gauges with a gradient and states">
+        <MusselBarGaugeView Items="Pumps" FillMode="ChartFillMode.Gradient" Thresholds="DiskThresholds" ValueMappings="PumpStates" KeyboardEnabled="true" />
     </SampleCard>
 </div>

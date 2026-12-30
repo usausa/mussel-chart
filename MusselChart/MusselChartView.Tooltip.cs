@@ -61,6 +61,7 @@ public sealed partial class MusselChartView
         string? title = null;
         AddTipRows(x, false, ref title);
         AddTipRows(x, true, ref title);
+        SortTipRows();
         return title is null ? null : ChartTip.Create(title, tipRows);
     }
 
@@ -104,6 +105,27 @@ public sealed partial class MusselChartView
                 title ??= FormatPosition(point);
                 tipRows.Add(CreateTipRow(view, point, size));
             }
+        }
+    }
+
+    private void SortTipRows()
+    {
+        if (TooltipSortMode == ChartSortMode.None)
+        {
+            return;
+        }
+
+        for (var i = 1; i < tipRows.Count; i++)
+        {
+            var row = tipRows[i];
+            var place = i;
+            while ((place > 0) && (TooltipSortMode == ChartSortMode.Descending ? row.Number > tipRows[place - 1].Number : row.Number < tipRows[place - 1].Number))
+            {
+                tipRows[place] = tipRows[place - 1];
+                place--;
+            }
+
+            tipRows[place] = row;
         }
     }
 
@@ -170,10 +192,10 @@ public sealed partial class MusselChartView
         var value = ChartFormat.Value(point.Value, format, formatter, culture);
         return new ChartTipRow(view.State.ColorOf(view.State.PaintedValueOf(point)), view.State.Series.Title, view.Kind switch
         {
-            ChartSeriesKind.RangeBar => $"{ChartFormat.Value(point.Bottom, format, formatter, culture)} – {value}",
+            ChartSeriesKind.RangeBar or ChartSeriesKind.RangeArea => $"{ChartFormat.Value(point.Bottom, format, formatter, culture)} – {value}",
             ChartSeriesKind.Bubble => $"{value} ({CompactNumberFormat.Format(size, culture)})",
             _ => value
-        });
+        }, point.Value);
     }
 
     private readonly record struct TipQuestion(string Origin, string? Scale, int Series, double X, double Y);

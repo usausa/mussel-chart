@@ -109,10 +109,16 @@ public sealed partial class MusselRadialBarView
     public bool ThresholdMarkersVisible { get; set; }
 
     [Parameter]
+    public bool ThresholdLabelsVisible { get; set; }
+
+    [Parameter]
     public ChartOverflowMode OverflowMode { get; set; }
 
     [Parameter]
     public IReadOnlyList<ChartThreshold>? Thresholds { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<ChartValueMapping>? ValueMappings { get; set; }
 
     [Parameter]
     public ChartCenterValueMode CenterValueMode { get; set; }
@@ -217,11 +223,13 @@ public sealed partial class MusselRadialBarView
             SegmentGap = SegmentGap,
             BarGlow = BarGlow,
             ThresholdMarkers = markers,
+            LabeledThresholds = ThresholdLabelsVisible ? sorted : null,
             CenterValueMode = CenterValueMode,
             CenterText = CenterText,
             CenterLabel = CenterLabel,
             ValueFormat = ValueFormat,
             ValueFormatter = ValueFormatter,
+            Mappings = ValueMappings,
             Selected = selection.Indexes,
             Culture = culture
         }, items);
@@ -243,8 +251,9 @@ public sealed partial class MusselRadialBarView
         foreach (var row in layout.Rows)
         {
             var baseColor = ChartColor.IsSafe(row.Color) ? row.Color : ChartColor.SafeAt(palette, row.Slot);
-            var color = GetThresholdColor(row.Percent, baseColor);
-            ringViews.Add(CreateRing(row, baseColor, color, tips));
+            var stateColor = row.ValueText is null ? null : ValueMap.ColorOf(ValueMap.Find(ValueMappings, items[row.Slot].Value));
+            var color = stateColor ?? GetThresholdColor(row.Percent, baseColor);
+            ringViews.Add(CreateRing(row, baseColor, color, stateColor, tips));
             if ((LegendVisible ?? true) && !String.IsNullOrEmpty(row.Label))
             {
                 var value = LegendValueMode switch
@@ -271,7 +280,7 @@ public sealed partial class MusselRadialBarView
     private string CreateArc(double radius, double from, double to) =>
         ChartGeometry.Arc(layout.CenterX, layout.CenterY, radius, GetAngle(from), Sweep * (to - from));
 
-    private RingView CreateRing(RadialBarRow row, string baseColor, string color, bool tips)
+    private RingView CreateRing(RadialBarRow row, string baseColor, string color, string? stateColor, bool tips)
     {
         var radius = layout.GetRingRadius(row.Slot);
         var arcs = new List<ArcView>();
@@ -283,7 +292,7 @@ public sealed partial class MusselRadialBarView
             var ratio = row.Ratio;
             if (DisplayMode == ChartRadialBarMode.Segmented)
             {
-                AddSegments(arcs, radius, ratio, baseColor);
+                AddSegments(arcs, radius, ratio, baseColor, stateColor);
             }
             else
             {
@@ -297,7 +306,7 @@ public sealed partial class MusselRadialBarView
                     var lapColor = color;
                     if (FillMode == ChartFillMode.Gradient)
                     {
-                        (sweep, lapColor) = AddGradient(arcs, caps, radius, ratio, baseColor);
+                        (sweep, lapColor) = AddGradient(arcs, caps, radius, ratio, baseColor, stateColor);
                     }
                     else
                     {
@@ -317,7 +326,7 @@ public sealed partial class MusselRadialBarView
         if (tips)
         {
             tipRows.Clear();
-            tipRows.Add(new ChartTipRow(color, row.Label, row.ValueText is null ? null : $"{row.ValueText} ({row.PercentText})"));
+            tipRows.Add(new ChartTipRow(color, row.Label, ReferenceEquals(row.ValueText, row.PercentText) ? row.ValueText : $"{row.ValueText} ({row.PercentText})"));
             tip = ChartTip.Create(null, tipRows);
         }
 
@@ -357,7 +366,7 @@ public sealed partial class MusselRadialBarView
         }
     }
 
-    private void AddSegments(List<ArcView> arcs, double radius, double ratio, string baseColor)
+    private void AddSegments(List<ArcView> arcs, double radius, double ratio, string baseColor, string? stateColor)
     {
         var gapAngle = SegmentGap / radius * 180 / Math.PI;
         var count = RadialBarLayout.GetSegmentCount(radius, layout.Thickness, Sweep, SegmentCount, SegmentGap);
@@ -372,15 +381,15 @@ public sealed partial class MusselRadialBarView
             }
 
             var path = ChartGeometry.Arc(layout.CenterX, layout.CenterY, radius, StartAngle + (c * step) + (gapAngle / 2), Math.Max(0, step - gapAngle));
-            arcs.Add(lit ? new ArcView(path, GetThresholdColor(fraction * 100, baseColor), null, null) : new ArcView(path, null, UnlitClass, null));
+            arcs.Add(lit ? new ArcView(path, stateColor ?? GetThresholdColor(fraction * 100, baseColor), null, null) : new ArcView(path, null, UnlitClass, null));
         }
     }
 
-    private (SweepView Sweep, string LastColor) AddGradient(List<ArcView> arcs, List<CapView> caps, double radius, double ratio, string baseColor)
+    private (SweepView Sweep, string LastColor) AddGradient(List<ArcView> arcs, List<CapView> caps, double radius, double ratio, string baseColor, string? stateColor)
     {
-        var (colors, positions) = HasThresholds
+        var (colors, positions) = HasThresholds && (stateColor is null)
             ? RadialBarGradient.GetThresholdStops(sorted, baseColor)
-            : RadialBarGradient.GetColorStops(baseColor, ratio);
+            : RadialBarGradient.GetColorStops(stateColor ?? baseColor, ratio);
         var drawn = Math.Min(ratio, 1);
 
         arcs.Add(new ArcView(CreateArc(radius, 0, drawn), null, HitClass, null));

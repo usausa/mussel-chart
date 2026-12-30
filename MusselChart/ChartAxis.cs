@@ -90,10 +90,13 @@ public sealed class CategoryAxis : ChartAxis
     public int? LabelMaxLength { get; set; }
 
     [Parameter]
+    public double LabelRotation { get; set; }
+
+    [Parameter]
     public Func<string, string>? LabelFormatter { get; set; }
 
     internal override object CreateOptions() =>
-        (IsVisible, LabelsVisible, LabelFormat, MaxLabelCount, GridLinesVisible, LabelPlacement, CategoryWidth, InitialScrollPosition, LabelMaxLength, LabelFormatter);
+        (IsVisible, LabelsVisible, LabelFormat, MaxLabelCount, GridLinesVisible, LabelPlacement, CategoryWidth, InitialScrollPosition, LabelMaxLength, LabelRotation, LabelFormatter);
 }
 
 public abstract class NumericAxisBase : ChartAxis

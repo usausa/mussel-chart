@@ -345,6 +345,15 @@
     vertical-align: middle;
 }
 
+.mussel-legend-item:has(.mussel-legend-value) {
+    flex-wrap: wrap;
+}
+
+.mussel-legend-value {
+    color: var(--mussel-secondary-text, #52514E);
+    white-space: nowrap;
+}
+
 .mussel-legend-hidden {
     opacity: 0.45;
 }

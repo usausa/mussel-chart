@@ -12,6 +12,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
 {
     private const double SegmentGap = 2;
 
+    private const string FillOpacity = "0.35";
+
     private const double ValueCharWidth = 7.5;
 
     private const double ValueFontSize = 12;
@@ -62,6 +64,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
     private string? columnStyle;
 
+    private string? fillOpacity;
+
     private bool vertical;
 
     private ElementReference root;
@@ -104,6 +108,9 @@ public sealed partial class MusselBarGaugeView : IDisposable
     public ChartBarGaugeMode DisplayMode { get; set; }
 
     [Parameter]
+    public ChartFillMode FillMode { get; set; }
+
+    [Parameter]
     public double SegmentWidth { get; set; } = 12;
 
     [Parameter]
@@ -129,6 +136,9 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
     [Parameter]
     public IReadOnlyList<ChartThreshold>? Thresholds { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<ChartValueMapping>? ValueMappings { get; set; }
 
     [Parameter]
     public string? Color { get; set; }
@@ -254,6 +264,8 @@ public sealed partial class MusselBarGaugeView : IDisposable
         var items = ReadItems();
         selection.Resolve(Selectable, items);
         var picking = selection.Indexes.Count > 0;
+        var graded = (FillMode == ChartFillMode.Gradient) && (DisplayMode != ChartBarGaugeMode.Segmented);
+        fillOpacity = graded ? null : FillOpacity;
         var widest = 0d;
         for (var i = 0; i < items.Count; i++)
         {
@@ -265,8 +277,19 @@ public sealed partial class MusselBarGaugeView : IDisposable
             var ratio = known ? ((item.Value / 2) - (Minimum / 2)) / range : 0;
             var percent = ratio * 100;
             var own = item.Color ?? fallback;
-            var color = known ? ResolveColor(percent, own) : own;
-            if (!stops.TryGetValue(own, out var gradient))
+            var mapping = known ? ValueMap.Find(ValueMappings, item.Value) : null;
+            var mapped = ValueMap.ColorOf(mapping);
+            var color = mapped ?? (known ? ResolveColor(percent, own) : own);
+            List<GaugeStop> gradient;
+            if (mapped is not null)
+            {
+                gradient = [new GaugeStop("0", mapped)];
+            }
+            else if (graded)
+            {
+                gradient = CreateGradedStops(known ? percent : Double.NaN, own);
+            }
+            else if (!stops.TryGetValue(own, out gradient!))
             {
                 gradient = CreateStops(own);
                 stops[own] = gradient;
@@ -287,6 +310,7 @@ public sealed partial class MusselBarGaugeView : IDisposable
             var text = ValueMode switch
             {
                 _ when !known => "-",
+                _ when mapping?.Text is { } state => state,
                 ChartBarGaugeValueMode.Percent => ratio.ToString("P0", culture),
                 ChartBarGaugeValueMode.ValueOfMaximum => $"{FormatValue(item.Value, culture)} / {FormatValue(maximum, culture)}",
                 _ => FormatValue(item.Value, culture)
@@ -362,6 +386,40 @@ public sealed partial class MusselBarGaugeView : IDisposable
 
         return gradient;
     }
+
+    private List<GaugeStop> CreateGradedStops(double percent, string fallback)
+    {
+        var ratio = Math.Clamp(percent / 100, 0, 1);
+        var color = ResolveColor(Double.NegativeInfinity, fallback);
+        var last = 0d;
+        var gradient = new List<GaugeStop> { new("0", color) };
+        foreach (var threshold in sorted)
+        {
+            if (Double.IsNegativeInfinity(threshold.Value))
+            {
+                continue;
+            }
+
+            if (!(percent >= threshold.Value))
+            {
+                break;
+            }
+
+            var position = Math.Clamp(threshold.Value / 100, 0, 1);
+            gradient.Add(new GaugeStop(FormatOffset(Math.Min(ratio, (position + last) / 2)), color));
+            color = ChartColor.Threshold(threshold, fallback);
+            last = position;
+        }
+
+        if (gradient.Count > 1)
+        {
+            gradient.Add(new GaugeStop(FormatOffset(ratio), color));
+        }
+
+        return gradient;
+    }
+
+    private static string FormatOffset(double ratio) => ratio.ToString("0.####", CultureInfo.InvariantCulture);
 
     private static string? ToPercent(double ratio) =>
         Double.IsFinite(ratio) ? (Math.Clamp(ratio, 0, 1) * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%" : null;

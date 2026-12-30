@@ -41,4 +41,18 @@ public sealed partial class WidgetsPage
         new("E: Work", 76, null, 100),
         new("F: Backup", 91, null, 100)
     ];
+
+    private static readonly ChartEntry[] Pumps =
+    [
+        new("Pump 1", 78, null, 100),
+        new("Pump 2", 0, null, 100),
+        new("Pump 3", 94, null, 100),
+        new("Pump 4", 100, null, 100)
+    ];
+
+    private static readonly ChartValueMapping[] PumpStates =
+    [
+        new() { Value = 0, Text = "Stopped", Color = "#8E8E8E" },
+        new() { Value = 100, Text = "Full", Color = "#8F3BB8" }
+    ];
 }

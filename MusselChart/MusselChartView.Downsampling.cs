@@ -124,7 +124,7 @@ public sealed partial class MusselChartView
         foreach (var (state, _, start, count) in reads)
         {
             var series = state.Series;
-            state.Downsampled = state.Visible && (series.Kind is ChartSeriesKind.Line or ChartSeriesKind.Area) && (series.XKind == xKind) && IsAscending(null, state.Data, start, count);
+            state.Downsampled = state.Visible && IsLineKind(series.Kind) && (series.XKind == xKind) && IsAscending(null, state.Data, start, count);
         }
 
         foreach (var state in ordered)
@@ -518,6 +518,7 @@ public sealed partial class MusselChartView
     private void CollectKept(SeriesState state, int from, int to, bool connected)
     {
         var points = state.Points;
+        var range = state.Series.Kind == ChartSeriesKind.RangeArea;
         var first = -1;
         var low = -1;
         var high = -1;
@@ -549,6 +550,11 @@ public sealed partial class MusselChartView
                 first = i;
                 low = i;
                 high = i;
+            }
+            else if (range)
+            {
+                low = point.Bottom < points[low].Bottom ? i : low;
+                high = point.Top > points[high].Top ? i : high;
             }
             else if (point.Top < points[low].Top)
             {
@@ -628,7 +634,7 @@ public sealed partial class MusselChartView
             Thinned = true
         };
         AddChunkPoint(state, entry, state.Series.StackKey is not null);
-        if (!log || (point.Top > 0))
+        if ((state.Series.Kind != ChartSeriesKind.RangeArea) && (!log || (point.Top > 0)))
         {
             state.PointMarks.Add(new PointMark(point.Sequence, text, top));
         }

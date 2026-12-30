@@ -19,4 +19,10 @@
     <SampleCard Title="Gradient without thresholds and a total">
         <MusselRadialBarView Height="220" Items="Servers" FillMode="ChartFillMode.Gradient" CenterValueMode="ChartCenterValueMode.Total" CenterLabel="Total" ValueFormat="N0" LegendPosition="ChartLegendPosition.Bottom" KeyboardEnabled="true" />
     </SampleCard>
+    <SampleCard Title="Gauge with threshold labels">
+        <MusselRadialBarView Height="220" Items="Cpu" StartAngle="250" SweepAngle="220" Thresholds="LoadThresholds" ThresholdMarkersVisible="true" ThresholdLabelsVisible="true" LegendVisible="false" KeyboardEnabled="true" />
+    </SampleCard>
+    <SampleCard Title="Rings with states">
+        <MusselRadialBarView Height="220" Items="Pumps" Thresholds="LoadThresholds" ValueMappings="PumpStates" LegendValueMode="ChartLegendValueMode.Value" ValueFormat="{0:N0}%" CenterValueMode="ChartCenterValueMode.None" KeyboardEnabled="true" />
+    </SampleCard>
 </div>

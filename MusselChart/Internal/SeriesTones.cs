@@ -81,4 +81,4 @@ internal sealed class SeriesTones
     }
 }
 
-internal readonly record struct ToneStop(string Offset, string Color);
+internal readonly record struct ToneStop(string Offset, string Color, string? Opacity = null);

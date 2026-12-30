@@ -81,6 +81,15 @@
                 <foreignObject class="mussel-radial-sweep" x="@markerRing.X" y="@markerRing.Y" width="@markerRing.Size" height="@markerRing.Size" data-sweep="@markerRing.Shape" data-stops="@markerRing.Stops"><div style="@markerRing.Style"></div></foreignObject>
             }
         </g>
+        @if (layout.Labels.Count > 0)
+        {
+            <g class="mussel-radial-thresholds" font-size="@ChartFormat.Pixel(RadialBarLayout.LabelFontSize)">
+                @foreach (var label in layout.Labels)
+                {
+                    <g><text x="@ChartGeometry.Text(label.X)" y="@ChartGeometry.Text(label.Y)" text-anchor="middle" dominant-baseline="central">@label.Text</text></g>
+                }
+            </g>
+        }
         @if (layout.Center is { } center)
         {
             <g><text class="mussel-radial-center" x="@ChartGeometry.Text(center.X)" y="@ChartGeometry.Text(center.ValueY)" text-anchor="middle" dominant-baseline="central" font-size="@ChartFormat.Pixel(center.ValueFontSize)">@center.Value</text></g>

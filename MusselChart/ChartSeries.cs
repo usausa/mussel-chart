@@ -153,7 +153,7 @@ public abstract class XySeries<TItem> : ChartSeries
         for (var i = reader.Start; i < items.Count; i++)
         {
             var item = items[i];
-            destination.Add(PointReader<TItem>.CreatePoint(item, X, XValue, Category, zone, Y(item), Double.NaN, ReadSize(item)));
+            destination.Add(PointReader<TItem>.CreatePoint(item, X, XValue, Category, zone, Y(item), ReadColorValue(item), ReadSize(item)));
         }
 
         reader.Release();
@@ -167,6 +167,8 @@ public abstract class XySeries<TItem> : ChartSeries
     internal override bool HasItem(object item, long sequence, out int generation) => reader.Contains(Items, item, sequence, out generation);
 
     internal override long FindItem(object item, long after, out int generation) => reader.Find(Items, item, after, out generation);
+
+    internal virtual double ReadColorValue(TItem item) => Double.NaN;
 
     internal virtual double ReadSize(TItem item) => Double.NaN;
 }
@@ -197,9 +199,12 @@ public class LineSeries<TItem> : XySeries<TItem>
     [Parameter]
     public TimeSpan? MaxGap { get; set; }
 
+    [Parameter]
+    public IReadOnlyList<double>? DashPattern { get; set; }
+
     internal override ChartSeriesKind Kind => ChartSeriesKind.Line;
 
-    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = Thickness, Live = LiveIndicatorVisible, Interpolation = Interpolation, ShowMarkers = ShowMarkers, MarkerSize = MarkerSize, Shape = MarkerShape, ConnectNulls = ConnectNulls, MaxGap = MaxGap };
+    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = Thickness, Live = LiveIndicatorVisible, Interpolation = Interpolation, ShowMarkers = ShowMarkers, MarkerSize = MarkerSize, Shape = MarkerShape, ConnectNulls = ConnectNulls, MaxGap = MaxGap, DashPattern = DashPattern };
 }
 
 public sealed class AreaSeries<TItem> : LineSeries<TItem>
@@ -208,22 +213,31 @@ public sealed class AreaSeries<TItem> : LineSeries<TItem>
     public double FillOpacity { get; set; } = 0.1;
 
     [Parameter]
+    public ChartFillMode? FillMode { get; set; }
+
+    [Parameter]
     public string? StackGroup { get; set; }
 
     internal override ChartSeriesKind Kind => ChartSeriesKind.Area;
 
     internal override string? StackKey => String.IsNullOrEmpty(StackGroup) ? null : StackGroup;
 
-    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Opacity = FillOpacity, Stack = StackGroup };
+    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Opacity = FillOpacity, Stack = StackGroup, FillMode = FillMode };
 }
 
 public sealed class BarSeries<TItem> : XySeries<TItem>
 {
     [Parameter]
+    public Func<TItem, double>? ColorValue { get; set; }
+
+    [Parameter]
     public double BarWidthRatio { get; set; } = 0.6;
 
     [Parameter]
     public double MaxBarWidth { get; set; } = 24;
+
+    [Parameter]
+    public ChartFillMode? FillMode { get; set; }
 
     [Parameter]
     public string? StackGroup { get; set; }
@@ -232,14 +246,20 @@ public sealed class BarSeries<TItem> : XySeries<TItem>
 
     internal override string? StackKey => String.IsNullOrEmpty(StackGroup) ? null : StackGroup;
 
-    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = MaxBarWidth, Opacity = BarWidthRatio, Stack = StackGroup };
+    internal override SeriesOptions CreateOptions()
+    {
+        var options = base.CreateOptions();
+        return options with { Thickness = MaxBarWidth, Opacity = BarWidthRatio, Stack = StackGroup, FillMode = FillMode, Selectors = options.Selectors with { ColorValue = ColorValue } };
+    }
+
+    internal override double ReadColorValue(TItem item) => ColorValue?.Invoke(item) ?? Double.NaN;
 }
 
-public sealed class RangeBarSeries<TItem> : ChartSeries
+public abstract class RangeSeries<TItem> : ChartSeries
 {
     private readonly PointReader<TItem> reader;
 
-    public RangeBarSeries()
+    protected RangeSeries()
     {
         reader = new PointReader<TItem>(RequestRender);
     }
@@ -265,19 +285,11 @@ public sealed class RangeBarSeries<TItem> : ChartSeries
     [EditorRequired]
     public Func<TItem, double>? High { get; set; }
 
-    [Parameter]
-    public double BarWidthRatio { get; set; } = 0.6;
-
-    [Parameter]
-    public double MaxBarWidth { get; set; } = 24;
-
-    internal override ChartSeriesKind Kind => ChartSeriesKind.RangeBar;
-
     internal override ChartXKind XKind => PointReader<TItem>.GetKind(XValue, Category);
 
     internal override object? Source => Items;
 
-    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = MaxBarWidth, Opacity = BarWidthRatio, Selectors = new(X, XValue, Category) { Low = Low, High = High } };
+    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Selectors = new(X, XValue, Category) { Low = Low, High = High } };
 
     internal override ChartBufferRead ReadPoints(long afterSequence, int afterGeneration, ChartBufferMark? until, ChartSourceLog? log, TimeZoneInfo zone, List<ChartPointData> destination)
     {
@@ -307,8 +319,43 @@ public sealed class RangeBarSeries<TItem> : ChartSeries
     internal override long FindItem(object item, long after, out int generation) => reader.Find(Items, item, after, out generation);
 }
 
+public sealed class RangeBarSeries<TItem> : RangeSeries<TItem>
+{
+    [Parameter]
+    public double BarWidthRatio { get; set; } = 0.6;
+
+    [Parameter]
+    public double MaxBarWidth { get; set; } = 24;
+
+    internal override ChartSeriesKind Kind => ChartSeriesKind.RangeBar;
+
+    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = MaxBarWidth, Opacity = BarWidthRatio };
+}
+
+public sealed class RangeAreaSeries<TItem> : RangeSeries<TItem>
+{
+    [Parameter]
+    public double FillOpacity { get; set; } = 0.35;
+
+    [Parameter]
+    public ChartLineInterpolation Interpolation { get; set; }
+
+    [Parameter]
+    public bool ConnectNulls { get; set; }
+
+    [Parameter]
+    public TimeSpan? MaxGap { get; set; }
+
+    internal override ChartSeriesKind Kind => ChartSeriesKind.RangeArea;
+
+    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Opacity = FillOpacity, Interpolation = Interpolation, ConnectNulls = ConnectNulls, MaxGap = MaxGap };
+}
+
 public class ScatterSeries<TItem> : XySeries<TItem>
 {
+    [Parameter]
+    public Func<TItem, double>? ColorValue { get; set; }
+
     [Parameter]
     public double MarkerSize { get; set; } = 8;
 
@@ -320,7 +367,13 @@ public class ScatterSeries<TItem> : XySeries<TItem>
 
     internal override ChartSeriesKind Kind => ChartSeriesKind.Scatter;
 
-    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Thickness = MarkerSize, Opacity = FillOpacity ?? 0.5, Shape = MarkerShape };
+    internal override SeriesOptions CreateOptions()
+    {
+        var options = base.CreateOptions();
+        return options with { Thickness = MarkerSize, Opacity = FillOpacity ?? 0.5, Shape = MarkerShape, Selectors = options.Selectors with { ColorValue = ColorValue } };
+    }
+
+    internal override double ReadColorValue(TItem item) => ColorValue?.Invoke(item) ?? Double.NaN;
 }
 
 public sealed class BubbleSeries<TItem> : ScatterSeries<TItem>

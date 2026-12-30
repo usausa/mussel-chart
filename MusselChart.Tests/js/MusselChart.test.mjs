@@ -162,6 +162,47 @@ test('a series reads the places of its lines, bars and markers with its color, k
     assert.deepEqual([second.color, second.kind, second.group, second.plot], ['#B5B3AA', 'Line', groups[1], plots.secondary]);
 });
 
+test('a dashed line is one path whose breaks separate its runs', () => {
+    const read = (attributes, step) => {
+        const line = { getAttribute: (name) => attributes[name] ?? null, dataset: {} };
+        const group = { dataset: { kind: 'Line', ...step }, closest: () => null, querySelectorAll: (selector) => (selector === '.mussel-stroke path' ? [line] : []) };
+        return [...readSeries({ querySelectorAll: () => [group], querySelector: () => null })[0].values];
+    };
+
+    assert.deepEqual(read({ d: 'M0,1 1,2M3,4 4,5', 'stroke-dasharray': '4 2' }, {}), [[0, { y: 1 }], [1, { y: 2 }], [3, { y: 4 }], [4, { y: 5 }]]);
+    assert.deepEqual(read({ d: 'M0,1 1,1 1,2M3,4 4,4 4,5', 'stroke-dasharray': '4 2' }, { step: 'true' }), [[0, { y: 1 }], [1, { y: 2 }], [3, { y: 4 }], [4, { y: 5 }]]);
+});
+
+test('a band reads both of its edges and has a dot on each', () => {
+    const read = (d, step) => {
+        const area = { getAttribute: (name) => (name === 'd' ? d : null), dataset: {} };
+        const group = { dataset: { color: '#fff', kind: 'RangeArea', ...step }, closest: () => null, querySelectorAll: (selector) => (selector === '.mussel-fill path' ? [area] : []) };
+        return readSeries({ querySelectorAll: () => [group], querySelector: () => null });
+    };
+
+    const series = read('M0,30 1,50 1,20 0,10Z', {});
+    assert.deepEqual([...series[0].values], [[0, { y: 30, low: 10 }], [1, { y: 50, low: 20 }]]);
+    assert.deepEqual([...read('M0,30 1,30 1,50 1,20 1,10 0,10Z', { step: 'true' })[0].values], [[0, { y: 30, low: 10 }], [1, { y: 50, low: 20 }]]);
+
+    assert.deepEqual([...read('M0,30 0,50 1,50 1,20 0,20 0,10Z', { step: 'true' })[0].values], [[0, { y: 30, low: 10 }], [1, { y: 50, low: 20 }]]);
+
+    const matrix = { a: 10, b: 0, c: 0, d: -1, e: 0, f: 100 };
+    const item = { ...series[0], plot: null };
+    assert.deepEqual(hoverDots([item], 1, matrix, { left: 0, top: 0, right: 100, bottom: 100 }), [[10, 50, '#fff'], [10, 80, '#fff']]);
+    assert.deepEqual(hoverDots([item], 1, matrix, { left: 0, top: 60, right: 100, bottom: 100 }), [[10, 80, '#fff']]);
+});
+
+test('a marker colored by its value keeps that color for its dot', () => {
+    const marker = { dataset: { x: '1', y: '5' }, getAttribute: (name) => (name === 'fill' ? '#333' : null) };
+    const read = (dataset) => {
+        const group = { dataset: { color: '#fff', kind: 'Scatter', ...dataset }, closest: () => null, querySelectorAll: (selector) => (selector === '.mussel-markers > *' ? [marker] : []) };
+        return [...readSeries({ querySelectorAll: () => [group], querySelector: () => null })[0].values];
+    };
+
+    assert.deepEqual(read({ tones: '["#000","10","#111"]' }), [[1, { y: 5, color: '#333' }]]);
+    assert.deepEqual(read({}), [[1, { y: 5 }]]);
+});
+
 test('a numeric position adds the base of its chart', () => {
     const chart = (base) => ({ dataset: { xKind: 'number' }, querySelector: () => ({ dataset: { base } }) });
     const position = toPosition(chart('1000000'), 2);

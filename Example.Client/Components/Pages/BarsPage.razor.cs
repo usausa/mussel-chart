@@ -62,6 +62,30 @@ public sealed partial class BarsPage
 
     private static readonly DailyOrders[] Orders = CreateOrders();
 
+    private static readonly RankItem[] Stations =
+    [
+        new("Tokyo Station", 462),
+        new("Shinagawa", 301),
+        new("Shin-Yokohama", 261),
+        new("Yokohama Minato Mirai", 198),
+        new("Odawara", 97),
+        new("Atami", 45),
+        new("Nagoya", 420),
+        new("Shin-Osaka", 390)
+    ];
+
+    private static readonly MonthlyMargin[] Margins =
+    [
+        new("Jan", 320, 6),
+        new("Feb", 280, 14),
+        new("Mar", 410, 23),
+        new("Apr", 360, 18),
+        new("May", 450, 8),
+        new("Jun", 390, 26)
+    ];
+
+    private static readonly ChartThreshold[] MarginThresholds = [new() { Value = 10, Color = "#FF9830" }, new() { Value = 20, Color = "#56A64B" }];
+
     private static FlowPoint[] CreateFlows() =>
         Enumerable.Range(0, 12)
             .Select(static i => new FlowPoint(
@@ -88,4 +112,6 @@ public sealed partial class BarsPage
     private sealed record FlowPoint(DateTime Time, double In, double Other, double Out);
 
     private sealed record DailyOrders(string Day, double Web, double App);
+
+    private sealed record MonthlyMargin(string Month, double Amount, double Margin);
 }

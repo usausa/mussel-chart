@@ -12,6 +12,8 @@ public sealed partial class MusselChartView
 
     private const double LabelFontSize = 11;
 
+    private static readonly double LabelLineHeight = ChartText.LineHeight(LabelFontSize);
+
     private const double PlotPadding = 8;
 
     private const double LiveRadius = 10;
@@ -31,9 +33,14 @@ public sealed partial class MusselChartView
     private static readonly (ChartLegendValues Value, ChartLegendSortKey Key, string Text)[] LegendValueHeaders =
     [
         (ChartLegendValues.Last, ChartLegendSortKey.Last, "Last *"),
+        (ChartLegendValues.First, ChartLegendSortKey.First, "First *"),
         (ChartLegendValues.Min, ChartLegendSortKey.Min, "Min"),
         (ChartLegendValues.Max, ChartLegendSortKey.Max, "Max"),
-        (ChartLegendValues.Mean, ChartLegendSortKey.Mean, "Mean")
+        (ChartLegendValues.Mean, ChartLegendSortKey.Mean, "Mean"),
+        (ChartLegendValues.Total, ChartLegendSortKey.Total, "Total"),
+        (ChartLegendValues.Count, ChartLegendSortKey.Count, "Count"),
+        (ChartLegendValues.Range, ChartLegendSortKey.Range, "Range"),
+        (ChartLegendValues.Difference, ChartLegendSortKey.Difference, "Difference")
     ];
 
     private static readonly DateTime SampleTime = new(2000, 10, 20, 20, 0, 0, DateTimeKind.Unspecified);
@@ -56,6 +63,8 @@ public sealed partial class MusselChartView
 
     private const double MaxLabelWidthRatio = 1d / 3;
 
+    private const double MaxLabelHeightRatio = 1d / 3;
+
     private const double HorizontalThresholdLabelX = 4;
 
     private const double HorizontalThresholdLabelY = 16;
@@ -75,6 +84,12 @@ public sealed partial class MusselChartView
     private const int MaxScalePasses = 3;
 
     private const string SecondaryName = "secondary";
+
+    private const string AreaFadeTail = "0";
+
+    private const string BarFadeTail = "0.4";
+
+    private const string DashedMarkerPath = "M0 3h6v2h-6zM8 3h6v2h-6z";
 
     private static readonly bool[] NoLegendSections = [];
 
@@ -138,7 +153,7 @@ public sealed partial class MusselChartView
 
     private readonly List<string> toneColors = [];
 
-    private readonly List<ChartLegendValues> legendValueColumns = [];
+    private readonly List<LegendColumn> legendValueColumns = [];
 
     private readonly Dictionary<(string Group, ChartAxisTarget Axis), int> barGroups = [];
 
@@ -172,6 +187,12 @@ public sealed partial class MusselChartView
 
     private string xLabelY = string.Empty;
 
+    private string xLabelAnchor = "middle";
+
+    private string? xLabelBaseline;
+
+    private LabelTurn labelTurn;
+
     private string secondaryLabelX = string.Empty;
 
     private string secondaryLabelY = string.Empty;
@@ -203,6 +224,10 @@ public sealed partial class MusselChartView
     private double barColumn;
 
     private static bool IsBarKind(ChartSeriesKind kind) => kind is ChartSeriesKind.Bar or ChartSeriesKind.RangeBar;
+
+    private static bool IsRangeKind(ChartSeriesKind kind) => kind is ChartSeriesKind.RangeBar or ChartSeriesKind.RangeArea;
+
+    private static bool IsLineKind(ChartSeriesKind kind) => kind is ChartSeriesKind.Line or ChartSeriesKind.Area or ChartSeriesKind.RangeArea;
 
     private static bool IsMarkerKind(ChartSeriesKind kind) => kind is ChartSeriesKind.Scatter or ChartSeriesKind.Bubble;
 
@@ -282,6 +307,7 @@ public sealed partial class MusselChartView
         bool scrolls;
         PositionRange position;
         var categoryLength = MeasureCategories();
+        labelTurn = default;
         if (horizontal)
         {
             plotTop = rowSpace + topSpace + (secondary.LabelsVisible ? XLabelHeight : PlotPadding);
@@ -300,7 +326,7 @@ public sealed partial class MusselChartView
         else
         {
             plotTop = PlotPadding + rowSpace;
-            plotBottom = Height - bottomSpace - (positionLabelsVisible ? XLabelHeight : PlotPadding);
+            plotBottom = Height - bottomSpace - (positionLabelsVisible ? MeasureLabelHeight() : PlotPadding);
             var right = Width - PlotPadding - rightSpace - (live ? LiveRadius : 0);
             (plotLeft, plotRight) = PlaceValueLabels(window, plotBottom - plotTop, PlotPadding + leftSpace, right);
             var shifted = window;
@@ -326,6 +352,7 @@ public sealed partial class MusselChartView
 
             length = Math.Max(plotRight - plotLeft, categoryLength);
             position = ResolvePosition(visible, window, length);
+            labelTurn = labelTurn with { Before = plotLeft, After = Width - plotRight };
             CollectPositionTicks(position, length, false);
         }
 
@@ -350,7 +377,7 @@ public sealed partial class MusselChartView
             MapValueAxis(secondary, horizontal, scaleP, offsetP, valueLength, horizontal ? plotLeft : plotBottom, secondaryValueBase, secondaryValueScale.Value);
         }
 
-        ArrangeTones(position);
+        ArrangeTones(window, position);
         foreach (var state in visible)
         {
             if (ArrangePointMarks(state, scaleP, position))
@@ -369,7 +396,9 @@ public sealed partial class MusselChartView
         clipWidth = ChartFormat.Pixel(plotWidth + markerMargin + (live ? LiveRadius : markerMargin));
         clipHeight = ChartFormat.Pixel(plotHeight + (clipMargin * 2));
         yLabelX = ChartFormat.Pixel(plotLeft - LabelGap);
-        xLabelY = ChartFormat.Pixel(Height - 6 - bottomSpace - (scrolls && !horizontal ? ScrollBarSpace : 0));
+        xLabelY = ChartFormat.Pixel(labelTurn.Angle.Equals(0d) ? Height - 6 - bottomSpace - (scrolls && !horizontal ? ScrollBarSpace : 0) : plotBottom + LabelGap + (labelTurn.Thickness / 2));
+        xLabelAnchor = labelTurn.Angle > 0 ? "start" : labelTurn.Angle < 0 ? "end" : "middle";
+        xLabelBaseline = labelTurn.Angle.Equals(0d) ? null : "middle";
         secondaryLabelX = ChartFormat.Pixel(view.Right + (live ? LiveRadius : 0) + LabelGap);
         secondaryLabelY = ChartFormat.Pixel(plotTop - LabelGap);
         emptyText = hasData ? string.Empty : EmptyText ?? string.Empty;
@@ -450,7 +479,7 @@ public sealed partial class MusselChartView
         ArrangeLegend(position);
     }
 
-    private void ArrangeTones(in PositionRange position)
+    private void ArrangeTones(in PositionWindow window, in PositionRange position)
     {
         for (var i = 0; i < seriesList.Count; i++)
         {
@@ -459,6 +488,7 @@ public sealed partial class MusselChartView
             if (options.Thresholds is not { Count: > 0 } thresholds)
             {
                 state.ApplyColor();
+                ArrangeFade(state, i, window);
                 continue;
             }
 
@@ -483,13 +513,40 @@ public sealed partial class MusselChartView
             var tones = (state.Tones is { } current) && current.Matches(toneValues, toneLimits, toneColors) ? current : new SeriesTones([.. toneValues], [.. toneLimits], [.. toneColors]);
             tipOutdated = tipOutdated || !ReferenceEquals(tones, state.Tones);
             state.ApplyColor(tones, options.ColorBy == ChartColorBy.Last ? tones[0] : state.Color);
-            if (state.Visible && (tones.Count > 1) && (state.Series.Kind is ChartSeriesKind.Line or ChartSeriesKind.Area))
+            if (tones.Count == 1)
+            {
+                ArrangeFade(state, i, window);
+            }
+            else if (state.Visible && IsLineKind(state.Series.Kind))
             {
                 var axis = AxisOf(state.Series);
                 var span = axis.Scale.Maximum - axis.Scale.Minimum;
                 state.ApplyGradient($"{clipId}-{i}", (axis.Scale.Minimum - span - ValueBaseOf(state)) * ValueScaleOf(state), (axis.Scale.Maximum + span - ValueBaseOf(state)) * ValueScaleOf(state));
             }
         }
+    }
+
+    private void ArrangeFade(SeriesState state, int index, in PositionWindow window)
+    {
+        if (!state.Visible || (state.Series.Kind is not (ChartSeriesKind.Area or ChartSeriesKind.Bar)) || ((state.Series.Options.FillMode ?? FillMode) != ChartFillMode.Gradient))
+        {
+            return;
+        }
+
+        var axis = AxisOf(state.Series);
+        var scale = axis.Scale;
+        var origin = Math.Clamp(axis.Log ? scale.Minimum : 0, scale.Minimum, scale.Maximum);
+        var (low, high) = state.MeasureValueRange(window.Start, window.End, axis.Log, true);
+        low = origin > scale.Minimum ? Math.Min(low, origin) : origin;
+        high = origin < scale.Maximum ? Math.Max(high, origin) : origin;
+        if (!Double.IsFinite(high - low) || !(high > low))
+        {
+            return;
+        }
+
+        var valueOrigin = ValueBaseOf(state);
+        var factor = ValueScaleOf(state);
+        state.ApplyFade($"{clipId}-{index}", (low - valueOrigin) * factor, (origin - valueOrigin) * factor, (high - valueOrigin) * factor, state.Series.Kind == ChartSeriesKind.Bar ? BarFadeTail : AreaFadeTail);
     }
 
     private void CollectTones(SeriesState state, IReadOnlyList<ChartThreshold> thresholds)
@@ -936,6 +993,12 @@ public sealed partial class MusselChartView
 
     private void CollectCategoryTicks(in PositionRange position, double length, bool vertical)
     {
+        if (!labelTurn.Angle.Equals(0d))
+        {
+            CollectTurnedTicks(position, length);
+            return;
+        }
+
         var axis = xAxis as CategoryAxis;
         var span = position.End - position.Start;
         labelExtents.Clear();
@@ -954,6 +1017,57 @@ public sealed partial class MusselChartView
         {
             positionTicks.Add(((index - position.Start) / span, categoryTexts[index]));
         }
+    }
+
+    private void CollectTurnedTicks(in PositionRange position, double length)
+    {
+        var turn = labelTurn;
+        var span = position.End - position.Start;
+        var forward = turn.Angle > 0;
+        labelExtents.Clear();
+        for (var i = 0; i < categoryTexts.Count; i++)
+        {
+            var place = (i - position.Start) / span * length;
+            var room = Math.Max(forward ? length + turn.After - place : place + turn.Before, 0) / turn.Cosine;
+            var text = ChartText.Truncate(categoryTexts[i], LabelFontSize, Math.Min(turn.Limit, room));
+            categoryTexts[i] = text;
+            var taken = Math.Min(LabelLineHeight / turn.Sine, (ChartText.Measure(text, LabelFontSize) * turn.Cosine) + (LabelLineHeight * turn.Sine));
+            labelExtents.Add(forward ? new LabelExtent(place, place + taken) : new LabelExtent(place - taken, place));
+        }
+
+        LabelThinning.Select(labelExtents, CategoryLabelSpacing * turn.Cosine, (xAxis as CategoryAxis)?.MaxLabelCount ?? Int32.MaxValue, selectedLabels);
+        foreach (var index in selectedLabels)
+        {
+            var place = (index - position.Start) / span;
+            positionTicks.Add((place, categoryTexts[index]));
+            var reach = ChartText.Measure(categoryTexts[index], LabelFontSize) * turn.Cosine;
+            var side = LabelLineHeight * turn.Sine / 2;
+            labelExtents[index] = new LabelExtent((place * length) - side - (forward ? 0 : reach), (place * length) + side + (forward ? reach : 0));
+        }
+    }
+
+    private double MeasureLabelHeight()
+    {
+        if ((xKind != ChartXKind.Category) || (xAxis is not CategoryAxis axis) || !Double.IsFinite(axis.LabelRotation) || axis.LabelRotation.Equals(0d))
+        {
+            return XLabelHeight;
+        }
+
+        var angle = Math.Clamp(axis.LabelRotation, -90, 90);
+        var (sine, cosine) = Math.SinCos(Math.Abs(angle) * Math.PI / 180);
+        var widest = 0d;
+        categoryTexts.Clear();
+        foreach (var category in categories)
+        {
+            var text = FormatCategory(category, axis);
+            categoryTexts.Add(text);
+            widest = Math.Max(widest, ChartText.Measure(text, LabelFontSize));
+        }
+
+        var thickness = LabelLineHeight * cosine;
+        var limit = Math.Max((Height * MaxLabelHeightRatio) - LabelGap - thickness, 0) / sine;
+        labelTurn = new LabelTurn(angle, sine, cosine, thickness, limit, 0, 0);
+        return Math.Max(LabelGap + thickness + (Math.Min(widest, limit) * sine), XLabelHeight);
     }
 
     private string FormatCategory(string category, CategoryAxis? axis)
@@ -1155,7 +1269,7 @@ public sealed partial class MusselChartView
 
             if (labelsVisible)
             {
-                (horizontal ? yLabels : xLabels).Add(new AxisLabel(position, text));
+                (horizontal ? yLabels : xLabels).Add(new AxisLabel(position, text, labelTurn.Angle.Equals(0d) ? null : String.Create(CultureInfo.InvariantCulture, $"rotate({labelTurn.Angle:0.###} {position} {xLabelY})")));
             }
         }
     }
@@ -1489,7 +1603,7 @@ public sealed partial class MusselChartView
                 MarkerGeometry.Path(x, y, radius, options.Shape),
                 (marker.X < position.Start) || (marker.X > position.End) ? "true" : null)
             {
-                Color = state.Tones is { Count: > 1 } tones ? tones.ColorOf(marker.Y) : null,
+                Color = state.Tones is { Count: > 1 } tones ? tones.ColorOf(state.PaintedValueOf(marker)) : null,
                 Class = IsPicked(state, marker.Key, marker.X) ? "mussel-selected" : null
             });
         }
@@ -1553,17 +1667,18 @@ public sealed partial class MusselChartView
         }
 
         legendValueColumns.Clear();
+        foreach (var (value, key, text) in LegendValueHeaders)
+        {
+            if ((LegendValues & value) != 0)
+            {
+                legendValueColumns.Add(new LegendColumn(key, text));
+            }
+        }
+
         if (LegendMode == ChartLegendMode.Table)
         {
             legendColumns.Add(new LegendColumn(ChartLegendSortKey.Name, "Name"));
-            foreach (var (value, key, text) in LegendValueHeaders)
-            {
-                if ((LegendValues & value) != 0)
-                {
-                    legendValueColumns.Add(value);
-                    legendColumns.Add(new LegendColumn(key, text));
-                }
-            }
+            legendColumns.AddRange(legendValueColumns);
         }
 
         var left = false;
@@ -1576,8 +1691,8 @@ public sealed partial class MusselChartView
                 var secondaryRow = series.YAxis == ChartAxisTarget.Secondary;
                 left |= !secondaryRow;
                 right |= secondaryRow;
-                var values = CreateLegendValues(state, position, out var sortValue);
-                legendRows.Add(new LegendRow(series, series.Title!, state.LegendColor, !state.Visible, series.Kind is not (ChartSeriesKind.Line or ChartSeriesKind.Area), secondaryRow, values, legendRows.Count, sortValue));
+                var values = CreateLegendValues(state, position, LegendMode == ChartLegendMode.List, out var sortValue);
+                legendRows.Add(new LegendRow(series, series.Title!, state.LegendColor, !state.Visible, !IsLineKind(series.Kind), (series.Options.DashPattern is { } pattern) && pattern.Any(static x => Double.IsFinite(x) && (x > 0)), secondaryRow, values, legendRows.Count, sortValue));
             }
         }
 
@@ -1617,7 +1732,7 @@ public sealed partial class MusselChartView
 
     private static double SortValueOf(LegendRow row) => Double.IsNaN(row.SortValue) ? Double.NegativeInfinity : row.SortValue;
 
-    private List<string> CreateLegendValues(SeriesState state, in PositionRange position, out double sortValue)
+    private List<string> CreateLegendValues(SeriesState state, in PositionRange position, bool named, out double sortValue)
     {
         sortValue = Double.NaN;
         if (legendValueColumns.Count == 0)
@@ -1625,42 +1740,38 @@ public sealed partial class MusselChartView
             return NoLegendValues;
         }
 
-        var values = new List<string>(legendValueColumns.Count);
-        var (count, last, sum, minimum, maximum, _, _, _, _, _, _) = state.MeasureStatistics(position.Start, position.End);
-
-        if (count > 0)
+        var statistics = state.MeasureStatistics(position.Start, position.End);
+        if (statistics.Count == 0)
         {
-            sortValue = legendSortBy switch
-            {
-                ChartLegendSortKey.Last => last,
-                ChartLegendSortKey.Min => minimum,
-                ChartLegendSortKey.Max => maximum,
-                ChartLegendSortKey.Mean => sum / count,
-                _ => Double.NaN
-            };
+            return named ? NoLegendValues : [.. Enumerable.Repeat(string.Empty, legendValueColumns.Count)];
         }
 
+        sortValue = LegendValueOf(statistics, legendSortBy);
+        var values = new List<string>(legendValueColumns.Count);
         var (format, formatter) = ValueFormatOf(state.Series);
-        foreach (var column in legendValueColumns)
+        foreach (var (key, header) in legendValueColumns)
         {
-            if (count == 0)
-            {
-                values.Add(string.Empty);
-                continue;
-            }
-
-            var value = column switch
-            {
-                ChartLegendValues.Last => last,
-                ChartLegendValues.Min => minimum,
-                ChartLegendValues.Max => maximum,
-                _ => sum / count
-            };
-            values.Add(ChartFormat.Value(value, format, formatter, culture));
+            var value = LegendValueOf(statistics, key);
+            var text = key == ChartLegendSortKey.Count ? value.ToString("N0", culture) : ChartFormat.Value(value, format, formatter, culture);
+            values.Add(named ? $"{header}: {text}" : text);
         }
 
         return values;
     }
+
+    private static double LegendValueOf(in SeriesStatistics statistics, ChartLegendSortKey key) => key switch
+    {
+        ChartLegendSortKey.Last => statistics.Last,
+        ChartLegendSortKey.Min => statistics.Minimum,
+        ChartLegendSortKey.Max => statistics.Maximum,
+        ChartLegendSortKey.Mean => statistics.Sum / statistics.Count,
+        ChartLegendSortKey.First => statistics.First,
+        ChartLegendSortKey.Total => statistics.Sum,
+        ChartLegendSortKey.Count => statistics.Count,
+        ChartLegendSortKey.Range => statistics.Maximum - statistics.Minimum,
+        ChartLegendSortKey.Difference => statistics.Last - statistics.First,
+        _ => Double.NaN
+    };
 
     private (string? Format, Func<double, string>? Formatter) ValueFormatOf(ChartSeries series)
     {
@@ -1744,6 +1855,8 @@ public sealed partial class MusselChartView
             ? ((value - ValueBase) * ScaleV, (position - PositionBase) * ScaleP)
             : ((position - PositionBase) * ScaleP, (ValueBase - value) * ScaleV);
     }
+
+    private readonly record struct LabelTurn(double Angle, double Sine, double Cosine, double Thickness, double Limit, double Before, double After);
 
     private readonly record struct PlotGroup(string Transform, string? Axis, int Start, int End, string? Style);
 

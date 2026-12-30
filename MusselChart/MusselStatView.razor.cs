@@ -29,6 +29,8 @@ public sealed partial class MusselStatView : IDisposable
 
     private string valueText = string.Empty;
 
+    private string? unitText;
+
     private string? valueStyle;
 
     private string changeClass = string.Empty;
@@ -116,6 +118,9 @@ public sealed partial class MusselStatView : IDisposable
     public IReadOnlyList<ChartThreshold>? Thresholds { get; set; }
 
     [Parameter]
+    public IReadOnlyList<ChartValueMapping>? ValueMappings { get; set; }
+
+    [Parameter]
     public ChartStatColorMode ColorMode { get; set; }
 
     [Parameter]
@@ -173,8 +178,10 @@ public sealed partial class MusselStatView : IDisposable
         exporter.Building();
         var value = Double.IsFinite(Value) ? Value : Double.NaN;
         var threshold = ChartFormat.FindThreshold(Thresholds, value);
-        tileColor = ChartColor.IsSafe(Fill) ? Fill : ChartColor.SafeThreshold(threshold, ChartColor.SafeAt(Palette ?? ChartPalettes.DefaultLight, 0));
-        valueText = Double.IsNaN(value) ? EmptyText ?? "-" : ChartFormat.Value(value, ValueFormat, ValueFormatter, culture);
+        var mapping = ValueMap.Find(ValueMappings, value);
+        tileColor = ValueMap.ColorOf(mapping) ?? (ChartColor.IsSafe(Fill) ? Fill : ChartColor.SafeThreshold(threshold, ChartColor.SafeAt(Palette ?? ChartPalettes.DefaultLight, 0)));
+        valueText = Double.IsNaN(value) ? EmptyText ?? "-" : mapping?.Text ?? ChartFormat.Value(value, ValueFormat, ValueFormatter, culture);
+        unitText = Double.IsNaN(value) || (mapping?.Text is not null) ? null : Unit;
         change = StatDelta.Create(value, PreviousValue, Delta, DeltaMode, DeltaFormat, IncreaseIsGood, culture);
         changeClass = change.Tone switch
         {

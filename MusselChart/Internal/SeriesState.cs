@@ -36,7 +36,7 @@ internal readonly record struct ValueRangeKey(int Version, double Start, double 
 
 internal readonly record struct StatisticsKey(int Version, double Start, double End);
 
-internal readonly record struct SeriesStatistics(int Count, double Last, double Sum, double Minimum, double Maximum, double High, int HighIndex, double Low, int LowIndex, double LowBottom, int LowBottomIndex);
+internal readonly record struct SeriesStatistics(int Count, double First, double Last, double Sum, double Minimum, double Maximum, double High, int HighIndex, double Low, int LowIndex, double LowBottom, int LowBottomIndex);
 
 internal readonly record struct ChunkPoint(long Sequence, string XText, double X, double Top, double Bottom)
 {
@@ -67,8 +67,6 @@ internal sealed class SeriesChunk
 
     private ChunkPoint? after;
 
-    private bool continued;
-
     private SeriesTones? markerTones;
 
     private string[] markerPaths = [];
@@ -96,6 +94,8 @@ internal sealed class SeriesChunk
     public long LastSequence => points[^1].Sequence;
 
     public bool Closed => after.HasValue;
+
+    public bool Continued { get; private set; }
 
     [AllowNull]
     public string LinePath
@@ -138,7 +138,7 @@ internal sealed class SeriesChunk
     {
         before = previous.points.Count > 1 ? previous.points[^2] : previous.before;
         points.Add(previous.points[^1]);
-        continued = true;
+        Continued = true;
     }
 
     public void Close(in ChunkPoint next)
@@ -214,7 +214,7 @@ internal sealed class SeriesChunk
         var count = CountBefore(sequence);
         points.RemoveRange(0, count);
         before = null;
-        continued &= count == 0;
+        Continued &= count == 0;
         Invalidate();
     }
 
@@ -376,7 +376,7 @@ internal sealed class SeriesChunk
     private string CreateMarkerPath()
     {
         var builder = ChartStringBuilder.Rent();
-        for (var i = continued ? 1 : 0; i < points.Count; i++)
+        for (var i = Continued ? 1 : 0; i < points.Count; i++)
         {
             AppendMarker(builder, points[i].XText, points[i].Top);
         }
@@ -387,7 +387,7 @@ internal sealed class SeriesChunk
     private string[] CreateMarkerPaths(SeriesTones tones)
     {
         var builders = new StringBuilder?[tones.Count];
-        for (var i = continued ? 1 : 0; i < points.Count; i++)
+        for (var i = Continued ? 1 : 0; i < points.Count; i++)
         {
             AppendMarker(builders[tones.IndexAt(points[i].Top)] ??= ChartStringBuilder.Rent(), points[i].XText, points[i].Top);
         }
@@ -426,6 +426,8 @@ internal sealed class SeriesState
     private bool provisionalGap;
 
     private string gradientPaint = string.Empty;
+
+    private string dashedPath = string.Empty;
 
     private int chunksBefore;
 
@@ -492,6 +494,8 @@ internal sealed class SeriesState
 
     public string Paint { get; private set; } = string.Empty;
 
+    public string FillPaint { get; private set; } = string.Empty;
+
     public SeriesTones? Tones { get; private set; }
 
     public string? GradientId { get; private set; }
@@ -509,6 +513,8 @@ internal sealed class SeriesState
     public int ToneCount => Tones?.Count ?? 1;
 
     public string ThicknessText { get; private set; } = string.Empty;
+
+    public string? DashText { get; private set; }
 
     public string OpacityText { get; private set; } = string.Empty;
 
@@ -584,6 +590,7 @@ internal sealed class SeriesState
         {
             options = value;
             ThicknessText = ChartFormat.Pixel(value.Thickness);
+            DashText = value.DashPattern is null ? null : ChartFormat.Dash(value.DashPattern, value.Thickness);
             OpacityText = value.Opacity.ToString("0.###", CultureInfo.InvariantCulture);
             var radius = value.MarkerSize > 0 ? value.MarkerSize / 2 : 0;
             MarkerExtent = MarkerGeometry.Extent(radius, value.Shape);
@@ -620,6 +627,7 @@ internal sealed class SeriesState
         LegendColor = Color;
         GroupColor = Color;
         Paint = Color;
+        FillPaint = Color;
     }
 
     public void ApplyColor(SeriesTones tones, string legendColor)
@@ -629,22 +637,57 @@ internal sealed class SeriesState
         LegendColor = legendColor;
         GroupColor = tones.Count == 1 ? tones[0] : Color;
         Paint = GroupColor;
+        FillPaint = GroupColor;
     }
 
     public void ApplyGradient(string id, double start, double end)
     {
-        if (!String.Equals(GradientId, id, StringComparison.Ordinal))
-        {
-            GradientId = id;
-            gradientPaint = $"url(#{id})";
-        }
-
-        HasGradient = true;
+        SetGradient(id, start, end);
         Paint = gradientPaint;
-        GradientStart = ChartFormat.Position(start);
-        GradientEnd = ChartFormat.Position(end);
         Tones!.AddStops(start, end, GradientStops);
     }
+
+    public void ApplyFade(string id, double low, double origin, double high, string tail)
+    {
+        SetGradient(id, low, high);
+        GradientStops.Clear();
+        if (low < origin)
+        {
+            GradientStops.Add(new ToneStop("0", GroupColor));
+        }
+
+        GradientStops.Add(new ToneStop(ChartFormat.Position((origin - low) / (high - low)), GroupColor, tail));
+        if (high > origin)
+        {
+            GradientStops.Add(new ToneStop("1", GroupColor));
+        }
+    }
+
+    public string GetDashedPath()
+    {
+        var builder = ChartStringBuilder.Rent();
+        for (var i = ChunkStart; i < ChunkEnd; i++)
+        {
+            var line = Chunks[i].LinePath.AsSpan();
+            if ((i > ChunkStart) && Chunks[i].Continued)
+            {
+                var next = line.IndexOf(' ');
+                line = next < 0 ? [] : line[next..];
+            }
+
+            builder.Append(line);
+        }
+
+        if (!builder.Equals(dashedPath.AsSpan()))
+        {
+            dashedPath = builder.ToString();
+        }
+
+        ChartStringBuilder.Return(builder);
+        return dashedPath;
+    }
+
+    private bool HasColorValues => Series.Options.Selectors.ColorValue is not null;
 
     public string ToneOf(int index) => Tones is null ? Color : Tones[index];
 
@@ -652,13 +695,17 @@ internal sealed class SeriesState
 
     public string? FillAt(double place) => Tones is { Count: > 1 } tones ? tones[tones.IndexAt(place)] : null;
 
-    public string? FillOf(in SeriesBar bar) => Tones is { Count: > 1 } tones ? tones.ColorOf(ValueOf(bar)) : null;
+    public string? FillOf(in SeriesBar bar) => Tones is { Count: > 1 } tones ? tones.ColorOf(PaintedValueOf(bar)) : null;
 
     public double ValueOf(in SeriesBar bar) => Shares ? Math.Sign(bar.Value) * (bar.Top - bar.Bottom) : bar.Value;
 
     public double ValueOf(in SeriesPoint point) => Shares ? Math.Sign(point.Value) * (point.Top - point.Bottom) : point.Value;
 
-    public double PaintedValueOf(in SeriesPoint point) => Series.Kind is ChartSeriesKind.Line or ChartSeriesKind.Area ? point.Top : ValueOf(point);
+    public double PaintedValueOf(in SeriesBar bar) => HasColorValues ? ColorValueOf(bar.Key) : ValueOf(bar);
+
+    public double PaintedValueOf(in SeriesMarker marker) => HasColorValues ? ColorValueOf(marker.Key) : marker.Y;
+
+    public double PaintedValueOf(in SeriesPoint point) => HasColorValues ? ColorValueOf(point.Sequence) : Series.Kind is ChartSeriesKind.Line or ChartSeriesKind.Area or ChartSeriesKind.RangeArea ? point.Top : ValueOf(point);
 
     public double FindLast(double start, double end)
     {
@@ -668,7 +715,7 @@ internal sealed class SeriesState
             var point = Points[i];
             if (Double.IsFinite(point.Value) && (point.X >= start) && (point.X <= end))
             {
-                return ValueOf(point);
+                return HasColorValues ? ColorValueOf(point.Sequence) : ValueOf(point);
             }
         }
 
@@ -778,6 +825,7 @@ internal sealed class SeriesState
         }
 
         var count = 0;
+        var first = 0d;
         var last = 0d;
         var sum = 0d;
         var minimum = Double.PositiveInfinity;
@@ -797,6 +845,7 @@ internal sealed class SeriesState
                 continue;
             }
 
+            first = count == 0 ? point.Value : first;
             count++;
             last = point.Value;
             sum += point.Value;
@@ -822,7 +871,7 @@ internal sealed class SeriesState
         }
 
         statisticsKey = key;
-        statistics = new SeriesStatistics(count, last, sum, minimum, maximum, high, highIndex, low, lowIndex, lowBottom, lowBottomIndex);
+        statistics = new SeriesStatistics(count, first, last, sum, minimum, maximum, high, highIndex, low, lowIndex, lowBottom, lowBottomIndex);
         return statistics;
     }
 
@@ -1132,6 +1181,22 @@ internal sealed class SeriesState
         }
 
         Markers.RemoveRange(kept, Markers.Count - kept);
+    }
+
+    private double ColorValueOf(long sequence) => Data[(int)(sequence - Sequence) + Data.Count - 1].ColorValue;
+
+    private void SetGradient(string id, double start, double end)
+    {
+        if (!String.Equals(GradientId, id, StringComparison.Ordinal))
+        {
+            GradientId = id;
+            gradientPaint = $"url(#{id})";
+        }
+
+        HasGradient = true;
+        FillPaint = gradientPaint;
+        GradientStart = ChartFormat.Position(start);
+        GradientEnd = ChartFormat.Position(end);
     }
 
     private int CountNonFinite(int from, int to)
@@ -1501,7 +1566,7 @@ internal readonly record struct SelectionMarkKey(SeriesState State, int Id);
 
 internal readonly record struct SelectionMarkView(SelectionMarkKey Key, string X, string Y, string R, string? Path, string Color);
 
-internal readonly record struct AxisLabel(string Position, string Text);
+internal readonly record struct AxisLabel(string Position, string Text, string? Transform = null);
 
 internal sealed record AxisTitleView(string Text, string X, string Y, string Anchor, string? Transform, IReadOnlyList<AxisTitleMarker> Markers, ScrollAnchor Place);
 
@@ -1515,6 +1580,6 @@ internal readonly record struct ThresholdBand(string X, string Y, string Width, 
 
 internal readonly record struct LivePoint(string X, string Y, string Color);
 
-internal sealed record LegendRow(ChartSeries Series, string Title, string Color, bool Hidden, bool Dot, bool Secondary, List<string> Values, int Index, double SortValue);
+internal sealed record LegendRow(ChartSeries Series, string Title, string Color, bool Hidden, bool Dot, bool Dashed, bool Secondary, List<string> Values, int Index, double SortValue);
 
 internal readonly record struct LegendColumn(ChartLegendSortKey Key, string Text);

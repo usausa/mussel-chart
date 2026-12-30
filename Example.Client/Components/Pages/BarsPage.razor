@@ -62,4 +62,16 @@
             <BarSeries Items="Countries" Category="static x => x.Name" Y="static x => x.Value" Title="Requests" Color="#8F3BB8" ValueFormat="N0" />
         </MusselChartView>
     </SampleCard>
+    <SampleCard Title="Rotated labels">
+        <MusselChartView Height="240" LegendVisible="false" KeyboardEnabled="true">
+            <CategoryAxis LabelRotation="-45" />
+            <BarSeries Items="Stations" Category="static x => x.Name" Y="static x => x.Value" Title="Passengers" Color="#3274D9" ValueFormat="N0" />
+        </MusselChartView>
+    </SampleCard>
+    <SampleCard Title="Bars colored by another value">
+        <MusselChartView Height="240" LegendVisible="false" KeyboardEnabled="true">
+            <CategoryAxis />
+            <BarSeries Items="Margins" Category="static x => x.Month" Y="static x => x.Amount" ColorValue="static x => x.Margin" Title="Sales" Color="#E02F44" Thresholds="MarginThresholds" ValueFormat="N0" />
+        </MusselChartView>
+    </SampleCard>
 </div>

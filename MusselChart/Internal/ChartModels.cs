@@ -8,6 +8,7 @@ internal enum ChartSeriesKind
     Area,
     Bar,
     RangeBar,
+    RangeArea,
     Scatter,
     Bubble
 }
@@ -19,7 +20,10 @@ internal enum ChartXKind
     Category
 }
 
-internal readonly record struct ChartPointData(long Ticks, double Number, string? Category, double Value, double Low, double Size);
+internal readonly record struct ChartPointData(long Ticks, double Number, string? Category, double Value, double Low, double Size)
+{
+    public double ColorValue => Low;
+}
 
 internal readonly record struct SeriesSelectors(Delegate? X, Delegate? XValue, Delegate? Category)
 {
@@ -30,6 +34,8 @@ internal readonly record struct SeriesSelectors(Delegate? X, Delegate? XValue, D
     public Delegate? High { get; init; }
 
     public Delegate? Size { get; init; }
+
+    public Delegate? ColorValue { get; init; }
 }
 
 internal sealed record SeriesOptions(
@@ -71,6 +77,10 @@ internal sealed record SeriesOptions(
     public ChartVisibilityMode ShowMarkers { get; init; }
 
     public double MarkerSize { get; init; }
+
+    public ChartFillMode? FillMode { get; init; }
+
+    public IReadOnlyList<double>? DashPattern { get; init; }
 
     public bool Tracked { get; init; }
 }
@@ -167,6 +177,31 @@ internal static class ChartFormat
         }
 
         return format.Contains('{', StringComparison.Ordinal) ? String.Format(culture, format, value) : value.ToString(format, culture);
+    }
+
+    public static string? Dash(IEnumerable<double> pattern, double unit)
+    {
+        var builder = ChartStringBuilder.Rent();
+        var total = 0d;
+        foreach (var item in pattern)
+        {
+            var value = Double.IsFinite(item) && (item > 0) ? item * unit : 0;
+            total += value;
+            if (builder.Length > 0)
+            {
+                builder.Append(' ');
+            }
+
+            builder.Append(Pixel(value));
+        }
+
+        if (!(total > 0))
+        {
+            ChartStringBuilder.Return(builder);
+            return null;
+        }
+
+        return ChartStringBuilder.ToStringAndReturn(builder);
     }
 
     public static string AxisValue(double value, double step, bool exponent, string? format, Func<double, string>? formatter, CultureInfo culture) =>

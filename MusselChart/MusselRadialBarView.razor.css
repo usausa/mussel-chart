@@ -57,6 +57,11 @@
     pointer-events: none;
 }
 
+.mussel-radial-thresholds {
+    fill: var(--mussel-secondary-text, #52514E);
+    pointer-events: none;
+}
+
 .mussel-radial-caption {
     fill: var(--mussel-secondary-text, #52514E);
     pointer-events: none;

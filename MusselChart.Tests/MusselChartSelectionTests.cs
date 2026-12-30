@@ -345,6 +345,35 @@ public sealed class MusselChartSelectionTests : BunitContext
         Assert.Equal(items[2], selected);
     }
 
+    [Theory]
+    [InlineData(ChartScaleDistribution.Linear, 5)]
+    [InlineData(ChartScaleDistribution.Log, 5)]
+    [InlineData(ChartScaleDistribution.Log, 0)]
+    public async Task TappingInsideABandPicksItsNearerPoint(ChartScaleDistribution distribution, double low)
+    {
+        object? selected = null;
+        CategoryItem[] items = [new("A", low, 100), new("B", low, 100), new("C", low, 100)];
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
+            .Add(static p => p.SelectedItemChanged, value => selected = value)
+            .AddChildContent<NumericAxis>(axis => axis.Add(static p => p.ScaleDistribution, distribution).Add(static p => p.Minimum, 1).Add(static p => p.Maximum, 1000))
+            .AddChildContent<RangeAreaSeries<CategoryItem>>(series => series
+                .Add(static p => p.Items, items)
+                .Add(static p => p.Category, static x => x.Name)
+                .Add(static p => p.Low, static x => x.Value)
+                .Add(static p => p.High, static x => x.Other)));
+        var plot = cut.Find("svg.mussel-chart-svg");
+        var (width, height) = (Number(plot, "width"), Number(plot, "height"));
+
+        await Tap(cut, (width / 2, height * (distribution == ChartScaleDistribution.Log ? 0.6 : 0.88)));
+        var inside = selected;
+        selected = null;
+        await Tap(cut, (width / 2, height * 0.1));
+
+        Assert.Equal(items[1], inside);
+        Assert.Null(selected);
+    }
+
     [Fact]
     public async Task TheSelectionFollowsItsItemInAListWithoutTelling()
     {

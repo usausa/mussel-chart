@@ -62,36 +62,6 @@ public sealed partial class MusselChartView
         }
     }
 
-    private static string? FormatDash(IReadOnlyList<double>? pattern)
-    {
-        if (pattern is null)
-        {
-            return DefaultAnnotationDash;
-        }
-
-        var builder = ChartStringBuilder.Rent();
-        var total = 0d;
-        foreach (var item in pattern)
-        {
-            var value = Double.IsFinite(item) && (item > 0) ? item : 0;
-            total += value;
-            if (builder.Length > 0)
-            {
-                builder.Append(' ');
-            }
-
-            builder.Append(ChartFormat.Pixel(value));
-        }
-
-        if (!(total > 0))
-        {
-            ChartStringBuilder.Return(builder);
-            return null;
-        }
-
-        return ChartStringBuilder.ToStringAndReturn(builder);
-    }
-
     private static void AddAnnotationLabel(List<AnnotationLabel> labels, int key, string x, string y, string anchor, string? text, string? color, string? style)
     {
         if (!String.IsNullOrEmpty(text))
@@ -167,7 +137,7 @@ public sealed partial class MusselChartView
                 }
 
                 var (x, y) = map.Map(0, low);
-                var dash = FormatDash(line.DashPattern);
+                var dash = line.DashPattern is null ? DefaultAnnotationDash : ChartFormat.Dash(line.DashPattern, 1);
                 if (map.Horizontal)
                 {
                     var text = ChartFormat.Pixel(x);
@@ -229,7 +199,7 @@ public sealed partial class MusselChartView
                 }
 
                 var text = FormatX(low);
-                var dash = FormatDash(line.DashPattern);
+                var dash = line.DashPattern is null ? DefaultAnnotationDash : ChartFormat.Dash(line.DashPattern, 1);
                 if (horizontal)
                 {
                     xAnnotationLines.Add(new AnnotationLine(key, plotLeftText, text, plotRightText, text, dash, line.Color));

@@ -26,6 +26,8 @@ public sealed partial class PointsPage
         new(72, 60, 90)
     ];
 
+    private static readonly ChartThreshold[] SizeThresholds = [new() { Value = 100, Color = "#FF9830" }, new() { Value = 300, Color = "#E02F44" }];
+
     private static readonly PointItem[] Curve = Enumerable.Range(0, 41).Select(static i => new PointItem(i * 0.25, Math.Sin(i * 0.25) + (i * 0.05))).ToArray();
 
     private static readonly PointItem[] Measured = Enumerable.Range(0, 11).Select(static i => new PointItem(i, Math.Sin(i) + (i * 0.2) + (((i * 7) % 5) * 0.08) - 0.16)).ToArray();

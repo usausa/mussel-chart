@@ -33,4 +33,17 @@ public sealed partial class RadialPage
         new("db-01", 88),
         new("batch", 15)
     ];
+
+    private static readonly ChartEntry[] Pumps =
+    [
+        new("Pump 1", 72),
+        new("Pump 2", 0),
+        new("Pump 3", 100)
+    ];
+
+    private static readonly ChartValueMapping[] PumpStates =
+    [
+        new() { Value = 0, Text = "Stopped", Color = "#8E8E8E" },
+        new() { Value = 100, Text = "Full", Color = "#8F3BB8" }
+    ];
 }

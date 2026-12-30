@@ -3,7 +3,7 @@ namespace MusselChart.Internal;
 using System.Globalization;
 using System.Text;
 
-internal readonly record struct ChartTipRow(string? Color, string? Name, string? Value);
+internal readonly record struct ChartTipRow(string? Color, string? Name, string? Value, double Number = Double.NaN);
 
 internal readonly record struct ChartTipMark(double X, double Y, string Color);
 
