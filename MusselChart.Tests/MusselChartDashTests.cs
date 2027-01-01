@@ -83,10 +83,10 @@ public sealed class MusselChartDashTests : BunitContext
         var paths = cut.FindAll(".mussel-stroke path");
         var place = 0d;
         Assert.False(paths[0].HasAttribute("stroke-dashoffset"));
-        for (var i = 0; i < paths.Count; i++)
+        foreach (var path in paths)
         {
-            Assert.InRange(Apart(OffsetOf(paths[i]), place, total), 0, tolerance);
-            place += LengthsOf(cut, paths[i])[^1].Length;
+            Assert.InRange(Apart(OffsetOf(path), place, total), 0, tolerance);
+            place += LengthsOf(cut, path)[^1].Length;
         }
     }
 
@@ -554,7 +554,7 @@ public sealed class MusselChartDashTests : BunitContext
 
     private static List<(string Key, double Length)> LengthsOf(IRenderedComponent<MusselChartView> cut, IElement path)
     {
-        const int Steps = 200;
+        const int steps = 200;
 
         var matrix = cut.Find(".mussel-plot").GetAttribute("transform")!["matrix(".Length..^1].Split(' ').Select(Number).ToArray();
         var lengths = new List<(string, double)>();
@@ -578,9 +578,9 @@ public sealed class MusselChartDashTests : BunitContext
             if (lengths.Count > 0)
             {
                 var (startX, startY) = (x, y);
-                for (var i = 1; i <= Steps; i++)
+                for (var i = 1; i <= steps; i++)
                 {
-                    var t = (double)i / Steps;
+                    var t = (double)i / steps;
                     var u = 1 - t;
                     var (nextX, nextY) = curve
                         ? ((u * u * u * startX) + (3 * u * u * t * controls[0].X) + (3 * u * t * t * controls[1].X) + (t * t * t * controls[2].X), (u * u * u * startY) + (3 * u * u * t * controls[0].Y) + (3 * u * t * t * controls[1].Y) + (t * t * t * controls[2].Y))

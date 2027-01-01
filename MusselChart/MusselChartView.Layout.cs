@@ -1447,14 +1447,14 @@ public sealed partial class MusselChartView
 
     private bool ArrangePointMarks(SeriesState state, double scaleP, in PositionRange position)
     {
-        var marks = state.PointMarkViews;
-        marks.Clear();
+        var views = state.PointMarkViews;
+        views.Clear();
         state.MarksAll = false;
         if (state.Series.Kind == ChartSeriesKind.RangeArea)
         {
             CollectBandMarks(state, scaleP, position);
             WritePointMarks(state);
-            return marks.Count > 0;
+            return views.Count > 0;
         }
 
         var options = state.Series.Options;
@@ -1505,11 +1505,11 @@ public sealed partial class MusselChartView
                 source[next] = mark;
             }
 
-            marks.Add(mark);
+            views.Add(mark);
         }
 
         WritePointMarks(state);
-        return marks.Count > 0;
+        return views.Count > 0;
     }
 
     private void CollectBandMarks(SeriesState state, double scaleP, in PositionRange position)
