@@ -348,7 +348,7 @@ public sealed class RangeAreaSeries<TItem> : RangeSeries<TItem>
 
     internal override ChartSeriesKind Kind => ChartSeriesKind.RangeArea;
 
-    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Opacity = FillOpacity, Interpolation = Interpolation, ConnectNulls = ConnectNulls, MaxGap = MaxGap };
+    internal override SeriesOptions CreateOptions() => base.CreateOptions() with { Opacity = FillOpacity, Interpolation = Interpolation, ConnectNulls = ConnectNulls, MaxGap = MaxGap, MarkerSize = 8 };
 }
 
 public class ScatterSeries<TItem> : XySeries<TItem>

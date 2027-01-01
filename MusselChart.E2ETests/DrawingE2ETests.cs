@@ -96,7 +96,7 @@ public sealed class DrawingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
                 const top = view.getBoundingClientRect().top;
                 card.style.top = `${Math.ceil(top) - top}px`;
                 await new Promise(resolve => setTimeout(resolve, 300));
-                await Promise.all(view.getAnimations({ subtree: true }).map(animation => animation.finished));
+                await Promise.allSettled(view.getAnimations({ subtree: true }).map(animation => animation.finished));
             }
             """);
 

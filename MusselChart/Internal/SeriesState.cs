@@ -30,9 +30,22 @@ internal readonly record struct StackTop(double Positive, double Negative)
     public long NegativeSequence { get; init; }
 }
 
+internal readonly record struct DashShape(int Generation, int Shift, ChartLineInterpolation Interpolation, bool ConnectsNulls, long LongestGap);
+
+internal readonly record struct DashFrame(DashShape Shape, double ScaleP, double ScaleV)
+{
+    private const double ScaleTolerance = 1e-6;
+
+    public static bool IsNear(double written, double scale) => Math.Abs(written - scale) <= scale * ScaleTolerance;
+
+    public bool KeepsLengths(in DashFrame other) => (Shape == other.Shape) && IsNear(ScaleP, other.ScaleP) && IsNear(ScaleV, other.ScaleV);
+}
+
 internal readonly record struct DownsampleLevel(int Shift, double? FixedStart, double? FixedEnd, double? Size, double Origin);
 
 internal readonly record struct ValueRangeKey(int Version, double Start, double End, bool Log, bool Bottom);
+
+internal readonly record struct FillRangeKey(int Version, double Start, double End);
 
 internal readonly record struct StatisticsKey(int Version, double Start, double End);
 
@@ -53,6 +66,8 @@ internal readonly record struct ChunkPoint(long Sequence, string XText, double X
 
 internal sealed class SeriesChunk
 {
+    private const double DashTolerance = 0.01;
+
     private readonly List<ChunkPoint> points;
 
     private readonly ChartLineInterpolation interpolation;
@@ -70,6 +85,16 @@ internal sealed class SeriesChunk
     private SeriesTones? markerTones;
 
     private string[] markerPaths = [];
+
+    private double dashStart;
+
+    private double writtenDashOffset;
+
+    private double length = Double.NaN;
+
+    private double lengthScaleX;
+
+    private double lengthScaleY;
 
     public SeriesChunk(long key, int capacity, ChartLineInterpolation interpolation, bool area, bool stacked, bool timeX)
     {
@@ -96,6 +121,8 @@ internal sealed class SeriesChunk
     public bool Closed => after.HasValue;
 
     public bool Continued { get; private set; }
+
+    public string? DashOffset { get; private set; }
 
     [AllowNull]
     public string LinePath
@@ -146,6 +173,7 @@ internal sealed class SeriesChunk
         after = next;
         if (interpolation == ChartLineInterpolation.Smooth)
         {
+            length = Double.NaN;
             LinePath = null;
             AreaPath = null;
         }
@@ -182,6 +210,7 @@ internal sealed class SeriesChunk
         after = null;
         if (interpolation == ChartLineInterpolation.Smooth)
         {
+            length = Double.NaN;
             LinePath = null;
             AreaPath = null;
         }
@@ -209,13 +238,81 @@ internal sealed class SeriesChunk
         return reach > limit;
     }
 
+    public bool IsAlone(long sequence) => !Closed && (points.Count == 1 ? !Continued : points[^2].Sequence < sequence);
+
     public void DropBefore(long sequence)
     {
         var count = CountBefore(sequence);
+        var end = HasDashes ? dashStart + MeasureLength() : 0;
         points.RemoveRange(0, count);
         before = null;
         Continued &= count == 0;
         Invalidate();
+        if (HasDashes)
+        {
+            dashStart = end - MeasureLength();
+        }
+    }
+
+    public void PlaceDashesBefore(SeriesChunk next)
+    {
+        if (next.Continued && next.HasDashes && HasDashes)
+        {
+            dashStart = next.dashStart - MeasureLength();
+        }
+    }
+
+    public bool CarryDashes(SeriesChunk other, long middle)
+    {
+        var shared = Int64.MaxValue;
+        var from = 0;
+        foreach (ref readonly var point in Points)
+        {
+            while ((from < other.points.Count) && (other.points[from].Sequence < point.Sequence))
+            {
+                from++;
+            }
+
+            if ((from < other.points.Count) && (other.points[from].Sequence == point.Sequence) && (Math.Abs(point.Sequence - middle) < Math.Abs(shared - middle)))
+            {
+                shared = point.Sequence;
+            }
+        }
+
+        if (shared == Int64.MaxValue)
+        {
+            return false;
+        }
+
+        dashStart = other.dashStart + other.MeasureLength(other.CountBefore(shared)) - MeasureLength(CountBefore(shared));
+        return true;
+    }
+
+    public void ScaleDashes(double scaleX, double scaleY)
+    {
+        if (!DashFrame.IsNear(lengthScaleX, scaleX) || !DashFrame.IsNear(lengthScaleY, scaleY))
+        {
+            lengthScaleX = scaleX;
+            lengthScaleY = scaleY;
+            length = Double.NaN;
+        }
+    }
+
+    public void PlaceDashes(SeriesChunk? previous, double scaleX, double scaleY, double total)
+    {
+        ScaleDashes(scaleX, scaleY);
+        if (Continued && (previous is not null))
+        {
+            dashStart = previous.dashStart + previous.MeasureLength();
+        }
+
+        var offset = total > 0 ? dashStart - (Math.Floor(dashStart / total) * total) : 0;
+        var moved = Math.Abs(offset - writtenDashOffset);
+        if (Math.Min(moved, Math.Abs(total - moved)) >= DashTolerance)
+        {
+            writtenDashOffset = offset;
+            DashOffset = ChartFormat.Coordinate(offset);
+        }
     }
 
     public void RewritePositions(Func<long, double, (double X, string Text)> rewrite)
@@ -249,6 +346,43 @@ internal sealed class SeriesChunk
         }
     }
 
+    private bool HasDashes => lengthScaleX > 0;
+
+    private double MeasureLength()
+    {
+        if (Double.IsNaN(length))
+        {
+            length = MeasureLength(points.Count - 1);
+        }
+
+        return length;
+    }
+
+    private double MeasureLength(int last)
+    {
+        var total = 0d;
+        for (var i = 1; i <= last; i++)
+        {
+            total += MeasureStep(i);
+        }
+
+        return total;
+    }
+
+    private double MeasureStep(int index)
+    {
+        var from = points[index - 1];
+        var to = points[index];
+        var width = Math.Abs(to.X - from.X) * lengthScaleX;
+        var height = (to.Top - from.Top) * lengthScaleY;
+        return interpolation switch
+        {
+            ChartLineInterpolation.StepBefore or ChartLineInterpolation.StepAfter => width + Math.Abs(height),
+            ChartLineInterpolation.Smooth when to.X > from.X => MonotoneCurve.Length(width, height, Tangent(index - 1, false) * lengthScaleY / lengthScaleX, Tangent(index, false) * lengthScaleY / lengthScaleX),
+            _ => Math.Sqrt((width * width) + (height * height))
+        };
+    }
+
     private int CountBefore(long sequence)
     {
         var count = 0;
@@ -262,6 +396,7 @@ internal sealed class SeriesChunk
 
     private void Invalidate()
     {
+        length = Double.NaN;
         LinePath = null;
         AreaPath = null;
         MarkerPath = null;
@@ -413,6 +548,10 @@ internal sealed class SeriesState
 
     private readonly List<DrawnLevel> levels = [];
 
+    private readonly List<SeriesChunk> heldChunks = [];
+
+    private DashFrame dashFrame;
+
     private SeriesOptions? options;
 
     private int drawnVersion = -1;
@@ -426,8 +565,6 @@ internal sealed class SeriesState
     private bool provisionalGap;
 
     private string gradientPaint = string.Empty;
-
-    private string dashedPath = string.Empty;
 
     private int chunksBefore;
 
@@ -447,9 +584,19 @@ internal sealed class SeriesState
 
     private double valueRangeMaximum;
 
+    private FillRangeKey fillRangeKey = new(-1, Double.NaN, Double.NaN);
+
+    private double fillRangeMinimum;
+
+    private double fillRangeMaximum;
+
     private double writtenBarOffset = Double.NaN;
 
     private double writtenBarWidth = Double.NaN;
+
+    private int colorValuesVersion = -1;
+
+    private bool lacksColorValues;
 
     private StatisticsKey statisticsKey = new(-1, Double.NaN, Double.NaN);
 
@@ -510,11 +657,15 @@ internal sealed class SeriesState
 
     public bool Shares { get; set; }
 
+    public bool IsSplit { get; private set; }
+
     public int ToneCount => Tones?.Count ?? 1;
 
     public string ThicknessText { get; private set; } = string.Empty;
 
     public string? DashText { get; private set; }
+
+    public double DashTotal { get; private set; }
 
     public string OpacityText { get; private set; } = string.Empty;
 
@@ -591,6 +742,12 @@ internal sealed class SeriesState
             options = value;
             ThicknessText = ChartFormat.Pixel(value.Thickness);
             DashText = value.DashPattern is null ? null : ChartFormat.Dash(value.DashPattern, value.Thickness);
+            DashTotal = ChartFormat.DashTotal(DashText);
+            if (DashText is null)
+            {
+                heldChunks.Clear();
+            }
+
             OpacityText = value.Opacity.ToString("0.###", CultureInfo.InvariantCulture);
             var radius = value.MarkerSize > 0 ? value.MarkerSize / 2 : 0;
             MarkerExtent = MarkerGeometry.Extent(radius, value.Shape);
@@ -623,6 +780,7 @@ internal sealed class SeriesState
     public void ApplyColor()
     {
         Tones = null;
+        IsSplit = false;
         HasGradient = false;
         LegendColor = Color;
         GroupColor = Color;
@@ -633,6 +791,7 @@ internal sealed class SeriesState
     public void ApplyColor(SeriesTones tones, string legendColor)
     {
         Tones = tones;
+        IsSplit = (tones.Count > 1) || ((Series.Options.ColorBy == ChartColorBy.Value) && LacksColorValues());
         HasGradient = false;
         LegendColor = legendColor;
         GroupColor = tones.Count == 1 ? tones[0] : Color;
@@ -663,39 +822,17 @@ internal sealed class SeriesState
         }
     }
 
-    public string GetDashedPath()
-    {
-        var builder = ChartStringBuilder.Rent();
-        for (var i = ChunkStart; i < ChunkEnd; i++)
-        {
-            var line = Chunks[i].LinePath.AsSpan();
-            if ((i > ChunkStart) && Chunks[i].Continued)
-            {
-                var next = line.IndexOf(' ');
-                line = next < 0 ? [] : line[next..];
-            }
-
-            builder.Append(line);
-        }
-
-        if (!builder.Equals(dashedPath.AsSpan()))
-        {
-            dashedPath = builder.ToString();
-        }
-
-        ChartStringBuilder.Return(builder);
-        return dashedPath;
-    }
-
     private bool HasColorValues => Series.Options.Selectors.ColorValue is not null;
 
     public string ToneOf(int index) => Tones is null ? Color : Tones[index];
 
-    public string ColorOf(double value) => Tones is null ? Color : Tones.ColorOf(value);
+    public string ColorOf(double value) => (Tones is null) || (IsSplit && !Double.IsFinite(value)) ? Color : Tones.ColorOf(value);
 
     public string? FillAt(double place) => Tones is { Count: > 1 } tones ? tones[tones.IndexAt(place)] : null;
 
-    public string? FillOf(in SeriesBar bar) => Tones is { Count: > 1 } tones ? tones.ColorOf(PaintedValueOf(bar)) : null;
+    public string? FillOf(in SeriesBar bar) => IsSplit ? ColorOf(PaintedValueOf(bar)) : null;
+
+    public string? FillOf(in SeriesMarker marker) => IsSplit ? ColorOf(PaintedValueOf(marker)) : null;
 
     public double ValueOf(in SeriesBar bar) => Shares ? Math.Sign(bar.Value) * (bar.Top - bar.Bottom) : bar.Value;
 
@@ -813,6 +950,53 @@ internal sealed class SeriesState
         valueRangeKey = key;
         valueRangeMinimum = minimum;
         valueRangeMaximum = maximum;
+        return (minimum, maximum);
+    }
+
+    public (double Minimum, double Maximum) MeasureFillRange(double start, double end)
+    {
+        if (Series.Kind == ChartSeriesKind.Bar)
+        {
+            return MeasureBarRange(start, end);
+        }
+
+        var key = new FillRangeKey(PointsVersion, start, end);
+        if (key == fillRangeKey)
+        {
+            return (fillRangeMinimum, fillRangeMaximum);
+        }
+
+        var minimum = Double.PositiveInfinity;
+        var maximum = Double.NegativeInfinity;
+        var (from, to) = FindPoints(start, end);
+        from = Math.Max(SkipNulls(from - 1, -1), 0);
+        to = Math.Min(SkipNulls(to, 1) + 1, Points.Count);
+        var previous = -1;
+        for (var i = from; i < to; i++)
+        {
+            var point = Points[i];
+            if (!Double.IsFinite(point.Value))
+            {
+                previous = ConnectsNulls ? previous : -1;
+                continue;
+            }
+
+            if ((previous >= 0) && !IsCut(Points[previous], point))
+            {
+                var other = Points[previous];
+                if ((Math.Min(other.X, point.X) < end) && (Math.Max(other.X, point.X) > start))
+                {
+                    minimum = Math.Min(minimum, Math.Min(other.Top, point.Top));
+                    maximum = Math.Max(maximum, Math.Max(other.Top, point.Top));
+                }
+            }
+
+            previous = i;
+        }
+
+        fillRangeKey = key;
+        fillRangeMinimum = minimum;
+        fillRangeMaximum = maximum;
         return (minimum, maximum);
     }
 
@@ -969,6 +1153,47 @@ internal sealed class SeriesState
         BarEnd = FindBar(last + 1);
     }
 
+    public void HoldDashes()
+    {
+        if (Visible && (DashText is not null) && (Chunks.Count > 0))
+        {
+            heldChunks.Clear();
+            heldChunks.AddRange(Chunks);
+        }
+    }
+
+    public void PlaceDashes(double scaleX, double scaleY, in DashFrame frame)
+    {
+        if (heldChunks.Count > 0)
+        {
+            if (frame.KeepsLengths(dashFrame))
+            {
+                CarryDashes(scaleX, scaleY);
+            }
+
+            heldChunks.Clear();
+        }
+
+        dashFrame = frame;
+        SeriesChunk? previous = null;
+        foreach (var chunk in Chunks)
+        {
+            chunk.PlaceDashes(previous, scaleX, scaleY, DashTotal);
+            previous = chunk;
+        }
+    }
+
+    public (int From, int To) FindChunks(double start, double end)
+    {
+        if (!Ascending)
+        {
+            return (0, Chunks.Count);
+        }
+
+        var (from, to) = FindPoints(start, end);
+        return from < to ? (FindChunk(Points[from].Sequence, false), FindChunk(Points[to - 1].Sequence, true)) : (0, 0);
+    }
+
     public void StoreLevel(in DownsampleLevel key, in DownsampleLevel kept)
     {
         if ((drawnVersion != PointsVersion) || (Chunks.Count == 0))
@@ -1061,6 +1286,7 @@ internal sealed class SeriesState
 
     public void Clear()
     {
+        HoldDashes();
         Points.Clear();
         Chunks.Clear();
         Bars.Clear();
@@ -1181,6 +1407,92 @@ internal sealed class SeriesState
         }
 
         Markers.RemoveRange(kept, Markers.Count - kept);
+    }
+
+    private void CarryDashes(double scaleX, double scaleY)
+    {
+        foreach (var chunk in Chunks)
+        {
+            chunk.ScaleDashes(scaleX, scaleY);
+        }
+
+        var held = 0;
+        var from = 0;
+        while (from < Chunks.Count)
+        {
+            var to = from + 1;
+            while ((to < Chunks.Count) && Chunks[to].Continued)
+            {
+                to++;
+            }
+
+            var first = Math.Max(Chunks[from].First.Sequence, heldChunks[0].First.Sequence);
+            var last = Math.Min(Chunks[to - 1].LastSequence, heldChunks[^1].LastSequence);
+            CarryDashes(from, to, first + ((last - first) / 2), ref held);
+            from = to;
+        }
+    }
+
+    private void CarryDashes(int from, int to, long middle, ref int held)
+    {
+        var index = from;
+        while ((index < to) && (held < heldChunks.Count))
+        {
+            var chunk = Chunks[index];
+            if (chunk.CarryDashes(heldChunks[held], middle))
+            {
+                while (index > from)
+                {
+                    index--;
+                    Chunks[index].PlaceDashesBefore(Chunks[index + 1]);
+                }
+
+                return;
+            }
+
+            if (heldChunks[held].LastSequence <= chunk.LastSequence)
+            {
+                held++;
+            }
+            else
+            {
+                index++;
+            }
+        }
+    }
+
+    private (double Minimum, double Maximum) MeasureBarRange(double start, double end)
+    {
+        var minimum = Double.PositiveInfinity;
+        var maximum = Double.NegativeInfinity;
+        for (var i = BarStart; i < BarEnd; i++)
+        {
+            var bar = Bars[i];
+            var center = bar.X + BarOffset;
+            if ((center - (BarWidth / 2) < end) && (center + (BarWidth / 2) > start))
+            {
+                minimum = Math.Min(minimum, bar.Bottom);
+                maximum = Math.Max(maximum, bar.Top);
+            }
+        }
+
+        return (minimum, maximum);
+    }
+
+    private bool LacksColorValues()
+    {
+        if (!HasColorValues)
+        {
+            return false;
+        }
+
+        if (colorValuesVersion != PointsVersion)
+        {
+            colorValuesVersion = PointsVersion;
+            lacksColorValues = Points.Exists(x => Double.IsFinite(x.Value) && !Double.IsFinite(ColorValueOf(x.Sequence)));
+        }
+
+        return lacksColorValues;
     }
 
     private double ColorValueOf(long sequence) => Data[(int)(sequence - Sequence) + Data.Count - 1].ColorValue;
@@ -1308,6 +1620,11 @@ internal sealed class SeriesState
         for (var i = 0; i < count; i++)
         {
             Chunks[i].DropBefore(oldestSequence);
+        }
+
+        for (var i = count - 2; i >= 0; i--)
+        {
+            Chunks[i].PlaceDashesBefore(Chunks[i + 1]);
         }
 
         return count;
@@ -1562,7 +1879,7 @@ internal sealed class SelectionPicks
     public bool Contains(SeriesState state, long sequence, double x) => points.Contains((state, sequence)) || positions.Contains(x);
 }
 
-internal readonly record struct SelectionMarkKey(SeriesState State, int Id);
+internal readonly record struct SelectionMarkKey(SeriesState State, int Id, bool Low);
 
 internal readonly record struct SelectionMarkView(SelectionMarkKey Key, string X, string Y, string R, string? Path, string Color);
 

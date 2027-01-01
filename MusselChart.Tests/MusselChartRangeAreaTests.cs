@@ -86,10 +86,174 @@ public sealed class MusselChartRangeAreaTests : BunitContext
     [Fact]
     public void ABandHasNoLabelsAndNoPointsAndIsNotStacked()
     {
-        var cut = RenderBand([new(0, 10, 30)], null, static parameters => parameters.Add(static p => p.DataLabelsMode, ChartDataLabelsMode.All));
+        var cut = RenderBand([new(0, 10, 30), new(1, 20, 50)], null, static parameters => parameters.Add(static p => p.DataLabelsMode, ChartDataLabelsMode.All));
 
         Assert.Empty(cut.FindAll(".mussel-data-label"));
         Assert.Empty(cut.FindAll(".mussel-point-caps"));
+    }
+
+    [Fact]
+    public void APointWithoutAnotherBesideItHasADotOnBothEnds()
+    {
+        var one = RenderBand([new(0, 10, 30)]);
+        var gaps = RenderBand([new(0, 11, 31), new(1, Double.NaN, 3), new(2, 12, 32), new(3, 1, Double.NaN), new(4, 13, 33), new(5, 14, 34), new(6, Double.NaN, 3), new(7, 15, 35)]);
+
+        Assert.Equal([(0, 30), (0, 10)], Dots(one));
+        Assert.Equal([(0, 31), (0, 11), (2, 32), (2, 12), (7, 35), (7, 15)], Dots(gaps));
+        var dots = Assert.Single(gaps.FindAll(".mussel-point-caps"));
+        Assert.Equal([Own, "8", "round"], [dots.GetAttribute("stroke"), dots.GetAttribute("stroke-width"), dots.GetAttribute("stroke-linecap")]);
+        Assert.Empty(gaps.FindAll(".mussel-stroke"));
+        Assert.Empty(one.Find(".mussel-empty").TextContent);
+        Assert.Equal(PlotLeft(gaps) - 4, Double.Parse(gaps.Find("clipPath rect").GetAttribute("x")!, CultureInfo.InvariantCulture), 1);
+    }
+
+    [Fact]
+    public void ConnectedPointsHaveNoDots()
+    {
+        var cut = RenderBand([new(0, 10, 30), new(1, Double.NaN, 3), new(2, 12, 32)], static series => series.Add(static p => p.ConnectNulls, true));
+
+        Assert.Empty(cut.FindAll(".mussel-point-caps"));
+    }
+
+    [Fact]
+    public void PointsApartByMoreThanTheLongestGapHaveDots()
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var cut = Render<MusselChartView>(parameters => parameters.AddChildContent<RangeAreaSeries<Band>>(series => series
+            .Add(static p => p.Items, [new(0, 10, 30), new(1, 11, 31), new(9, 12, 32)])
+            .Add(static p => p.X, x => start.AddMinutes(x.X))
+            .Add(static p => p.Low, static x => x.Low)
+            .Add(static p => p.High, static x => x.High)
+            .Add(static p => p.MaxGap, TimeSpan.FromMinutes(2))));
+
+        Assert.Equal([32, 12], Dots(cut).Select(static x => x.Y));
+    }
+
+    [Fact]
+    public void ADotOutsideTheViewIsNotDrawn()
+    {
+        var cut = RenderBand(
+            [new(0, 11, 31), new(1, Double.NaN, 3), new(2, 12, 32), new(3, 13, 33), new(4, Double.NaN, 3), new(5, 14, 34)],
+            null,
+            static parameters => parameters.AddChildContent<NumericXAxis>(static axis => axis.Add(static p => p.Minimum, 1.5).Add(static p => p.Maximum, 3.5)));
+
+        Assert.Empty(cut.FindAll(".mussel-point-caps"));
+    }
+
+    [Fact]
+    public void ADotOutsideTheViewIsNotDrawnWhenXGoesBack()
+    {
+        var cut = RenderBand(
+            [new(5, 14, 34), new(4, Double.NaN, 3), new(3, 13, 33), new(2, Double.NaN, 3), new(0, 11, 31)],
+            null,
+            static parameters => parameters.AddChildContent<NumericXAxis>(static axis => axis.Add(static p => p.Minimum, 1.5).Add(static p => p.Maximum, 3.5)));
+
+        Assert.Equal([33, 13], Dots(cut).Select(static x => x.Y));
+    }
+
+    [Fact]
+    public void EachDotTakesTheColorOfItsHeight()
+    {
+        var cut = RenderBand([new(0, 10, 30)], static series => series.Add(static p => p.Thresholds, [new ChartThreshold { Value = 25, Color = Other }]), Select);
+
+        var marks = cut.FindAll(".mussel-point-caps");
+        Assert.Equal([Own, Other], marks.Select(static x => x.GetAttribute("stroke")));
+        Assert.Equal([(0, 10), (0, 30)], Dots(cut));
+        Assert.Equal([Other, Own], cut.FindAll(".mussel-selection-marks > circle").Select(static x => x.GetAttribute("fill")));
+
+        static void Select(ComponentParameterCollectionBuilder<MusselChartView> parameters) => parameters.Add(static p => p.SelectionMode, ChartSelectionMode.Item).Add(static p => p.SelectedItem, new Band(0, 10, 30));
+    }
+
+    [Theory]
+    [InlineData(5, 20.95, false)]
+    [InlineData(5, 20.95, true)]
+    [InlineData(19.05, 35, false)]
+    [InlineData(19.05, 35, true)]
+    public void APointThatIsJoinedOutsideTheViewHasNoDot(double from, double to, bool log)
+    {
+        Band[] items = [.. Enumerable.Range(0, 40).Select(static i => new Band(i, i == 20 ? Double.NaN : 10, 30))];
+        var cut = RenderBand(items, null, parameters => parameters
+            .AddChildContent<NumericXAxis>(axis => axis.Add(static p => p.Minimum, from).Add(static p => p.Maximum, to))
+            .AddChildContent<NumericAxis>(axis => axis.Add(static p => p.ScaleDistribution, log ? ChartScaleDistribution.Log : ChartScaleDistribution.Linear)));
+
+        Assert.Empty(Dots(cut));
+    }
+
+    [Fact]
+    public void AnIsolatedPointBesideTheViewKeepsItsDots()
+    {
+        Band[] items = [.. Enumerable.Range(0, 40).Select(static i => new Band(i, i is 20 or 22 ? Double.NaN : 10, 30))];
+        var cut = RenderBand(items, null, static parameters => parameters.AddChildContent<NumericXAxis>(static axis => axis.Add(static p => p.Minimum, 5).Add(static p => p.Maximum, 20.95)));
+
+        Assert.Equal([30, 10], Dots(cut).Select(static x => x.Y));
+    }
+
+    [Theory]
+    [InlineData(new[] { 1, 3 }, 5, 30)]
+    [InlineData(new[] { 5 }, 37, 90)]
+    public void AFlowingBandKeepsTheDotsOfItsPoints(int[] missing, int cycle, int count)
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var buffer = new ChartRingBuffer<Band>(6);
+        for (var i = 0; i < 6; i++)
+        {
+            Push(i);
+        }
+
+        var cut = Render<MusselChartView>(parameters => parameters
+            .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+            .AddChildContent<RangeAreaSeries<Band>>(series => series
+                .Add(static p => p.Items, buffer)
+                .Add(static p => p.X, x => start.AddSeconds(x.X))
+                .Add(static p => p.Low, static x => x.Low)
+                .Add(static p => p.High, static x => x.High)));
+        for (var i = 6; i < count; i++)
+        {
+            Push(i);
+            cut.Render();
+
+            var expected = buffer.Where((x, index) => Double.IsFinite(x.Low) && ((index == 0) || Double.IsNaN(buffer[index - 1].Low)) && ((index == buffer.Count - 1) || Double.IsNaN(buffer[index + 1].Low))).SelectMany(static x => new[] { x.High, x.Low });
+            Assert.Equal(expected, Dots(cut).Select(static x => x.Y));
+        }
+
+        void Push(int index) => buffer.Push(new Band(index, missing.Contains(index % cycle) ? Double.NaN : index, index + 100));
+    }
+
+    [Theory]
+    [InlineData(ChartSelectionMode.Item)]
+    [InlineData(ChartSelectionMode.Category)]
+    public void ASelectedPointHasADotOnBothEnds(ChartSelectionMode mode)
+    {
+        Band[] items = [new(0, 10, 30), new(1, 20, 50), new(2, 10, 40)];
+        var cut = RenderBand(items, null, parameters => parameters.Add(static p => p.SelectionMode, mode).Add(static p => p.MultiSelectEnabled, true).Add(static p => p.SelectedItems, [new ChartSelection(null, items[1]), new ChartSelection(null, items[2])]));
+
+        var marks = cut.FindAll(".mussel-selection-marks > circle");
+        Assert.Equal(4, marks.Count);
+        Assert.All(marks, static x => Assert.Equal([Own, "4"], [x.GetAttribute("fill"), x.GetAttribute("r")]));
+        Assert.Equal(2, marks.Select(static x => x.GetAttribute("cx")).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal([50, 20, 40, 10], marks.Select(x => Math.Round(ValueAt(cut, x.GetAttribute("cy")!), 1)));
+        Assert.Equal("mussel-series", cut.Find(".mussel-series").GetAttribute("class"));
+    }
+
+    [Fact]
+    public void ALowOutsideALogarithmicAxisHasNoDot()
+    {
+        Band[] items = [new(0, -5, 100), new(1, Double.NaN, 3), new(2, 10, 1000)];
+        var cut = RenderBand(items, null, parameters => parameters
+            .Add(static p => p.SelectionMode, ChartSelectionMode.Item)
+            .Add(static p => p.SelectedItem, items[0])
+            .AddChildContent<NumericAxis>(static axis => axis.Add(static p => p.ScaleDistribution, ChartScaleDistribution.Log)));
+
+        Assert.Single(cut.FindAll(".mussel-selection-marks > circle"));
+        Assert.Equal([2, 3, 1], Dots(cut).Select(static x => Math.Round(x.Y, 6)));
+    }
+
+    [Fact]
+    public void APointBelowALogarithmicAxisHasNoDot()
+    {
+        var cut = RenderBand([new(0, -5, -1), new(1, Double.NaN, 3), new(2, 10, 1000)], null, static parameters => parameters.AddChildContent<NumericAxis>(static axis => axis.Add(static p => p.ScaleDistribution, ChartScaleDistribution.Log)));
+
+        Assert.Equal([3, 1], Dots(cut).Select(static x => Math.Round(x.Y, 6)));
     }
 
     [Fact]
@@ -126,6 +290,20 @@ public sealed class MusselChartRangeAreaTests : BunitContext
 
         cut.Find(".mussel-legend-item").Click();
         Assert.Empty(cut.FindAll(".mussel-fill path"));
+    }
+
+    private static (double X, double Y)[] Dots(IRenderedComponent<MusselChartView> cut) =>
+        cut.FindAll(".mussel-point-caps path").SelectMany(x => Points(cut, x.GetAttribute("d")!.Replace("h5e-4", string.Empty, StringComparison.Ordinal))).ToArray();
+
+    private static double[] Matrix(IRenderedComponent<MusselChartView> cut) =>
+        cut.Find(".mussel-plot").GetAttribute("transform")!["matrix(".Length..^1].Split(' ').Select(static x => Double.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+
+    private static double PlotLeft(IRenderedComponent<MusselChartView> cut) => Matrix(cut)[4];
+
+    private static double ValueAt(IRenderedComponent<MusselChartView> cut, string y)
+    {
+        var matrix = Matrix(cut);
+        return ((Double.Parse(y, CultureInfo.InvariantCulture) - matrix[5]) / matrix[3] / cut.ValueScale()) + cut.ValueBase();
     }
 
     private static (double X, double Y)[] Places(string path) =>

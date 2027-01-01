@@ -179,6 +179,23 @@ internal static class ChartFormat
         return format.Contains('{', StringComparison.Ordinal) ? String.Format(culture, format, value) : value.ToString(format, culture);
     }
 
+    public static double DashTotal(string? dash)
+    {
+        var text = dash.AsSpan();
+        var total = 0d;
+        var count = 0;
+        foreach (var range in text.Split(' '))
+        {
+            if (Double.TryParse(text[range], CultureInfo.InvariantCulture, out var value))
+            {
+                total += value;
+                count++;
+            }
+        }
+
+        return count % 2 == 0 ? total : total * 2;
+    }
+
     public static string? Dash(IEnumerable<double> pattern, double unit)
     {
         var builder = ChartStringBuilder.Rent();

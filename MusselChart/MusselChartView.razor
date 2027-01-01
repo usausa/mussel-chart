@@ -153,22 +153,29 @@
                                                         }
                                                     </g>
                                                 }
-                                                else if (view.Kind != ChartSeriesKind.RangeArea)
+                                                else
                                                 {
-                                                    <g class="mussel-stroke">
-                                                        @if (view.State.DashText is { } dash)
-                                                        {
-                                                            <path d="@view.State.GetDashedPath()" stroke="@view.State.Paint" stroke-width="@view.State.ThicknessText" stroke-dasharray="@dash" />
-                                                        }
-                                                        else
-                                                        {
-                                                            for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
+                                                    @if (view.Kind != ChartSeriesKind.RangeArea)
+                                                    {
+                                                        <g class="mussel-stroke">
+                                                            @if (view.State.DashText is { } dash)
                                                             {
-                                                                var chunk = view.State.Chunks[c];
-                                                                <path @key="chunk.Key" d="@chunk.LinePath" stroke="@view.State.Paint" stroke-width="@view.State.ThicknessText" />
+                                                                for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
+                                                                {
+                                                                    var chunk = view.State.Chunks[c];
+                                                                    <path @key="chunk.Key" d="@chunk.LinePath" stroke="@view.State.Paint" stroke-width="@view.State.ThicknessText" stroke-dasharray="@dash" stroke-dashoffset="@chunk.DashOffset" />
+                                                                }
                                                             }
-                                                        }
-                                                    </g>
+                                                            else
+                                                            {
+                                                                for (var c = view.State.ChunkStart; c < view.State.ChunkEnd; c++)
+                                                                {
+                                                                    var chunk = view.State.Chunks[c];
+                                                                    <path @key="chunk.Key" d="@chunk.LinePath" stroke="@view.State.Paint" stroke-width="@view.State.ThicknessText" />
+                                                                }
+                                                            }
+                                                        </g>
+                                                    }
                                                     @if (view.State.MarksAll)
                                                     {
                                                         for (var t = 0; t < view.State.ToneCount; t++)

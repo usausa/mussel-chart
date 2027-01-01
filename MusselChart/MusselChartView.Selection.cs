@@ -185,7 +185,7 @@ public sealed partial class MusselChartView
 
         foreach (var view in seriesViews)
         {
-            if (view.Kind is not (ChartSeriesKind.Line or ChartSeriesKind.Area))
+            if (!IsLineKind(view.Kind))
             {
                 continue;
             }
@@ -211,21 +211,36 @@ public sealed partial class MusselChartView
 
         var point = state.Points[index];
         var options = state.Series.Options;
-        if (!Double.IsFinite(point.Value) || !(options.MarkerSize > 0) || (view.Log && !(point.Top > 0)) || (point.X < position.Start) || (point.X > position.End))
+        if (!Double.IsFinite(point.Value) || !(options.MarkerSize > 0) || (point.X < position.Start) || (point.X > position.End))
         {
             return;
         }
 
+        AddSelectionMark(view, pick.Id, point.X, point.Top, false);
+        if (view.Kind == ChartSeriesKind.RangeArea)
+        {
+            AddSelectionMark(view, pick.Id, point.X, point.Bottom, true);
+        }
+    }
+
+    private void AddSelectionMark(SeriesView view, int id, double position, double value, bool low)
+    {
+        if (view.Log && !(value > 0))
+        {
+            return;
+        }
+
+        var state = view.State;
         var axis = AxisOf(state.Series);
-        var (x, y) = axis.Map.Map(point.X, axis.Coordinate(point.Top));
-        var radius = options.MarkerSize / 2;
+        var (x, y) = axis.Map.Map(position, axis.Coordinate(value));
+        var radius = state.Series.Options.MarkerSize / 2;
         selectionMarks.Add(new SelectionMarkView(
-            new SelectionMarkKey(state, pick.Id),
+            new SelectionMarkKey(state, id, low),
             ChartGeometry.Text(x),
             ChartGeometry.Text(y),
             ChartGeometry.Text(radius),
-            MarkerGeometry.Path(x, y, radius, options.Shape),
-            state.ColorOf(point.Top)));
+            MarkerGeometry.Path(x, y, radius, state.Series.Options.Shape),
+            state.ColorOf(value)));
     }
 
     private string? SeriesText(int index) => (KeysText is not null) && Selectable ? index.ToString(CultureInfo.InvariantCulture) : null;

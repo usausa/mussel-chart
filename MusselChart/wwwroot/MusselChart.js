@@ -1195,7 +1195,7 @@ function showPinnedPoint(chart, pin) {
             && isNear(chart, pin.position, x, target)
             && contains(bounds, (own.a * x) + (own.c * y) + own.e, (own.b * x) + (own.d * y) + own.f)
             && (best === null || Math.abs(y - pin.y) < Math.abs(best.y - pin.y))) {
-            best = { item, x, y, matrix: own };
+            best = { item, x, y, matrix: own, fill: fillOf(item, marker) };
         }
     }
 
@@ -1292,14 +1292,11 @@ export function readSeries(chart) {
         const toned = group.dataset.tones !== undefined;
         const values = new Map();
         for (const line of group.querySelectorAll('.mussel-stroke path')) {
-            const d = line.getAttribute('d') ?? '';
-            for (const run of line.getAttribute('stroke-dasharray') ? d.split(/(?=M)/) : [d]) {
-                pathPoints(run).forEach(([x, y], index) => {
-                    if (!(step && (index % 2 === 1))) {
-                        values.set(x, { y });
-                    }
-                });
-            }
+            pathPoints(line.getAttribute('d') ?? '').forEach(([x, y], index) => {
+                if (!(step && (index % 2 === 1))) {
+                    values.set(x, { y });
+                }
+            });
         }
 
         if (group.dataset.kind === 'RangeArea') {
@@ -1471,6 +1468,10 @@ export function hoverDots(series, x, matrix, bounds) {
     return dots;
 }
 
+function fillOf(item, marker) {
+    return item.tones ? marker.getAttribute('fill') : null;
+}
+
 export function nearestMarker(series, ctm, matrix, bounds, clientX, clientY) {
     let best = null;
     let distance = Infinity;
@@ -1489,7 +1490,7 @@ export function nearestMarker(series, ctm, matrix, bounds, clientX, clientY) {
             const current = (dx * dx) + (dy * dy);
             if (current < distance) {
                 distance = current;
-                best = { item, x, y, matrix: own };
+                best = { item, x, y, matrix: own, fill: fillOf(item, marker) };
             }
         }
     }
@@ -1540,7 +1541,7 @@ function drawPoint(chart, series, best) {
     placeCross(chart, px, py);
     const hover = chart.querySelector('.mussel-hover');
     hover.replaceChildren();
-    addDot(hover, px, py, colorAt(best.item, best.y));
+    addDot(hover, px, py, best.fill ?? colorAt(best.item, best.y));
 
     if (chart.dataset.tooltip !== 'true') {
         hideTip(chart);

@@ -332,6 +332,7 @@ public sealed partial class MusselChartView
                 var restored = true;
                 foreach (var member in group)
                 {
+                    member.HoldDashes();
                     member.StoreLevel(drawn, level);
                     member.ClearDrawn();
                     restored &= member.HasLevel(level);

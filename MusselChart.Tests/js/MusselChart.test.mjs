@@ -26,7 +26,7 @@ test('the nearest marker is chosen among the markers inside the clip', () => {
     const bounds = { left: 0, top: 0, right: 100, bottom: 100 };
 
     const item = { group: { querySelectorAll: () => [outside, inside] } };
-    assert.deepEqual(nearestMarker([item], matrix, matrix, bounds, 10, -50), { item, x: 2, y: 50, matrix });
+    assert.deepEqual(nearestMarker([item], matrix, matrix, bounds, 10, -50), { item, x: 2, y: 50, matrix, fill: null });
     assert.equal(nearestMarker([{ group: { querySelectorAll: () => [outside] } }], matrix, matrix, bounds, 10, -50), null);
 });
 
@@ -160,17 +160,6 @@ test('a series reads the places of its lines, bars and markers with its color, k
     assert.deepEqual([first.color, first.kind, first.group, first.plot], ['#fff', 'Bar', groups[0], plots.undefined]);
     assert.deepEqual([first.tones, second.tones], [null, ['#000', '1', '#111']]);
     assert.deepEqual([second.color, second.kind, second.group, second.plot], ['#B5B3AA', 'Line', groups[1], plots.secondary]);
-});
-
-test('a dashed line is one path whose breaks separate its runs', () => {
-    const read = (attributes, step) => {
-        const line = { getAttribute: (name) => attributes[name] ?? null, dataset: {} };
-        const group = { dataset: { kind: 'Line', ...step }, closest: () => null, querySelectorAll: (selector) => (selector === '.mussel-stroke path' ? [line] : []) };
-        return [...readSeries({ querySelectorAll: () => [group], querySelector: () => null })[0].values];
-    };
-
-    assert.deepEqual(read({ d: 'M0,1 1,2M3,4 4,5', 'stroke-dasharray': '4 2' }, {}), [[0, { y: 1 }], [1, { y: 2 }], [3, { y: 4 }], [4, { y: 5 }]]);
-    assert.deepEqual(read({ d: 'M0,1 1,1 1,2M3,4 4,4 4,5', 'stroke-dasharray': '4 2' }, { step: 'true' }), [[0, { y: 1 }], [1, { y: 2 }], [3, { y: 4 }], [4, { y: 5 }]]);
 });
 
 test('a band reads both of its edges and has a dot on each', () => {
@@ -2348,6 +2337,26 @@ test('a point is asked with its place among the series of points while a line co
         shown = [own];
         await update();
         assert.deepEqual([isPinned(), calls.at(-1).slice(3)], [true, [0, 3, 100]]);
+    }, {}, undefined, points);
+});
+
+test('the dot of a point keeps the color of its marker while it is hovered and while it is pinned', async () => {
+    const marker = (x, y, fill) => ({ dataset: { x: String(x), y: String(y) }, getAttribute: name => (name === 'fill' ? fill : null) });
+    const points = [marker(3, 100, '#333'), marker(8, 100, null)];
+    await pinnedChart(async ({ fire, chart, reply, update }) => {
+        const [own] = chart.element.querySelectorAll('.mussel-series');
+        own.dataset.tones = '["#000","50","#111"]';
+        const dots = () => chart.element.querySelector('.mussel-hover').dots.map(dot => dot.attributes.fill);
+        fire('pointermove', { ...AT, type: 'pointermove' });
+        assert.deepEqual(dots(), ['#333']);
+        press(fire, AT);
+        await reply();
+        points[0] = marker(3, 100, '#444');
+        await update();
+        assert.deepEqual(dots(), ['#444']);
+        points[0] = marker(3, 100, null);
+        await update();
+        assert.deepEqual(dots(), ['#111']);
     }, {}, undefined, points);
 });
 

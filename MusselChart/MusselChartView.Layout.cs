@@ -377,7 +377,7 @@ public sealed partial class MusselChartView
             MapValueAxis(secondary, horizontal, scaleP, offsetP, valueLength, horizontal ? plotLeft : plotBottom, secondaryValueBase, secondaryValueScale.Value);
         }
 
-        ArrangeTones(window, position);
+        ArrangeTones(position);
         foreach (var state in visible)
         {
             if (ArrangePointMarks(state, scaleP, position))
@@ -428,6 +428,8 @@ public sealed partial class MusselChartView
             state.Frame(position.Start - reach, position.End + reach);
         }
 
+        ArrangeFades(position);
+
         foreach (var state in visible)
         {
             var series = state.Series;
@@ -437,6 +439,11 @@ public sealed partial class MusselChartView
             var map = axis.Map;
             var scale = axis.Scale;
             var stacked = IsBarKind(kind) && (series.StackKey is not null);
+            if (state.DashText is not null)
+            {
+                state.PlaceDashes(map.DrawnP, map.DrawnV, new DashFrame(new DashShape(state.Generation, downsampleShift, options.Interpolation, state.ConnectsNulls, state.LongestGap), map.ScaleP, map.ScaleV));
+            }
+
             seriesViews.Add(new SeriesView(
                 state,
                 kind,
@@ -479,7 +486,7 @@ public sealed partial class MusselChartView
         ArrangeLegend(position);
     }
 
-    private void ArrangeTones(in PositionWindow window, in PositionRange position)
+    private void ArrangeTones(in PositionRange position)
     {
         for (var i = 0; i < seriesList.Count; i++)
         {
@@ -488,7 +495,6 @@ public sealed partial class MusselChartView
             if (options.Thresholds is not { Count: > 0 } thresholds)
             {
                 state.ApplyColor();
-                ArrangeFade(state, i, window);
                 continue;
             }
 
@@ -503,7 +509,7 @@ public sealed partial class MusselChartView
                     index--;
                 }
 
-                var color = Double.IsNaN(last) ? state.Color : toneColors[index];
+                var color = Double.IsFinite(last) ? toneColors[index] : state.Color;
                 toneValues.Clear();
                 toneLimits.Clear();
                 toneColors.Clear();
@@ -513,11 +519,7 @@ public sealed partial class MusselChartView
             var tones = (state.Tones is { } current) && current.Matches(toneValues, toneLimits, toneColors) ? current : new SeriesTones([.. toneValues], [.. toneLimits], [.. toneColors]);
             tipOutdated = tipOutdated || !ReferenceEquals(tones, state.Tones);
             state.ApplyColor(tones, options.ColorBy == ChartColorBy.Last ? tones[0] : state.Color);
-            if (tones.Count == 1)
-            {
-                ArrangeFade(state, i, window);
-            }
-            else if (state.Visible && IsLineKind(state.Series.Kind))
+            if ((tones.Count > 1) && state.Visible && IsLineKind(state.Series.Kind))
             {
                 var axis = AxisOf(state.Series);
                 var span = axis.Scale.Maximum - axis.Scale.Minimum;
@@ -526,9 +528,17 @@ public sealed partial class MusselChartView
         }
     }
 
-    private void ArrangeFade(SeriesState state, int index, in PositionWindow window)
+    private void ArrangeFades(in PositionRange position)
     {
-        if (!state.Visible || (state.Series.Kind is not (ChartSeriesKind.Area or ChartSeriesKind.Bar)) || ((state.Series.Options.FillMode ?? FillMode) != ChartFillMode.Gradient))
+        for (var i = 0; i < seriesList.Count; i++)
+        {
+            ArrangeFade(states[seriesList[i]], i, position);
+        }
+    }
+
+    private void ArrangeFade(SeriesState state, int index, in PositionRange position)
+    {
+        if (!state.Visible || state.IsSplit || (state.Series.Kind is not (ChartSeriesKind.Area or ChartSeriesKind.Bar)) || ((state.Series.Options.FillMode ?? FillMode) != ChartFillMode.Gradient))
         {
             return;
         }
@@ -536,10 +546,15 @@ public sealed partial class MusselChartView
         var axis = AxisOf(state.Series);
         var scale = axis.Scale;
         var origin = Math.Clamp(axis.Log ? scale.Minimum : 0, scale.Minimum, scale.Maximum);
-        var (low, high) = state.MeasureValueRange(window.Start, window.End, axis.Log, true);
-        low = origin > scale.Minimum ? Math.Min(low, origin) : origin;
-        high = origin < scale.Maximum ? Math.Max(high, origin) : origin;
-        if (!Double.IsFinite(high - low) || !(high > low))
+        var (minimum, maximum) = state.MeasureFillRange(position.Start, position.End);
+        if (minimum > maximum)
+        {
+            return;
+        }
+
+        var low = Math.Max(Math.Min(axis.Coordinate(minimum), origin), scale.Minimum);
+        var high = Math.Min(Math.Max(axis.Coordinate(maximum), origin), scale.Maximum);
+        if (!(high > low))
         {
             return;
         }
@@ -1430,11 +1445,18 @@ public sealed partial class MusselChartView
         }
     }
 
-    private static bool ArrangePointMarks(SeriesState state, double scaleP, in PositionRange position)
+    private bool ArrangePointMarks(SeriesState state, double scaleP, in PositionRange position)
     {
         var marks = state.PointMarkViews;
         marks.Clear();
         state.MarksAll = false;
+        if (state.Series.Kind == ChartSeriesKind.RangeArea)
+        {
+            CollectBandMarks(state, scaleP, position);
+            WritePointMarks(state);
+            return marks.Count > 0;
+        }
+
         var options = state.Series.Options;
         var source = state.PointMarks;
         if ((state.Series.Kind is not (ChartSeriesKind.Line or ChartSeriesKind.Area)) || (options.ShowMarkers == ChartVisibilityMode.Never) || !(state.MarkerExtent > 0) || (source.Count == 0))
@@ -1486,24 +1508,71 @@ public sealed partial class MusselChartView
             marks.Add(mark);
         }
 
-        if ((state.MarkerCap is not null) && (marks.Count > 0))
-        {
-            for (var i = 0; i < state.ToneCount; i++)
-            {
-                var builder = ChartStringBuilder.Rent();
-                foreach (var mark in marks)
-                {
-                    if ((state.Tones is not { Count: > 1 } tones) || (tones.IndexAt(mark.Y) == i))
-                    {
-                        SeriesChunk.AppendMarker(builder, mark.XText, mark.Y);
-                    }
-                }
+        WritePointMarks(state);
+        return marks.Count > 0;
+    }
 
-                state.SetIsolatedMarkerPath(i, builder);
-            }
+    private void CollectBandMarks(SeriesState state, double scaleP, in PositionRange position)
+    {
+        if ((state.NonFinite == 0) && !state.HasCuts && (state.Points.Count != 1))
+        {
+            return;
         }
 
-        return marks.Count > 0;
+        var log = IsLogOf(state);
+        var reach = state.MarkerExtent / scaleP;
+        var start = PlaceX(position.Start - reach);
+        var end = PlaceX(position.End + reach);
+        var (from, to) = state.FindChunks(position.Start - reach, position.End + reach);
+        for (var i = from; i < to; i++)
+        {
+            var chunk = state.Chunks[i];
+            var mark = chunk.Last;
+            if (!chunk.IsAlone(state.Points[0].Sequence) || !(mark.X >= start) || !(mark.X <= end))
+            {
+                continue;
+            }
+
+            var index = IndexOfSequence(state.Points, mark.Sequence);
+            if (!IsIsolated(state, index))
+            {
+                continue;
+            }
+
+            var point = state.Points[index];
+            if (!log || (point.Top > 0))
+            {
+                state.PointMarkViews.Add(new PointMark(mark.Sequence, mark.XText, mark.Top));
+            }
+
+            if (!log || (point.Bottom > 0))
+            {
+                state.PointMarkViews.Add(new PointMark(mark.Sequence, mark.XText, mark.Bottom));
+            }
+        }
+    }
+
+    private static void WritePointMarks(SeriesState state)
+    {
+        var marks = state.PointMarkViews;
+        if ((state.MarkerCap is null) || (marks.Count == 0))
+        {
+            return;
+        }
+
+        for (var i = 0; i < state.ToneCount; i++)
+        {
+            var builder = ChartStringBuilder.Rent();
+            foreach (var mark in marks)
+            {
+                if ((state.Tones is not { Count: > 1 } tones) || (tones.IndexAt(mark.Y) == i))
+                {
+                    SeriesChunk.AppendMarker(builder, mark.XText, mark.Y);
+                }
+            }
+
+            state.SetIsolatedMarkerPath(i, builder);
+        }
     }
 
     private static bool IsSparse(SeriesState state, double thickness, double scaleP, in PositionRange position)
@@ -1603,7 +1672,7 @@ public sealed partial class MusselChartView
                 MarkerGeometry.Path(x, y, radius, options.Shape),
                 (marker.X < position.Start) || (marker.X > position.End) ? "true" : null)
             {
-                Color = state.Tones is { Count: > 1 } tones ? tones.ColorOf(state.PaintedValueOf(marker)) : null,
+                Color = state.FillOf(marker),
                 Class = IsPicked(state, marker.Key, marker.X) ? "mussel-selected" : null
             });
         }

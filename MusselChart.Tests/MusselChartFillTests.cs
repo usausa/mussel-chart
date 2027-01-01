@@ -194,6 +194,153 @@ public sealed class MusselChartFillTests : BunitContext
         Assert.Equal([("0", Own, null), ("1", Own, "0")], Stops(gradient));
     }
 
+    [Theory]
+    [InlineData(new double[] { 50, 80, 10000, 60 }, 0, 100, 0, 100)]
+    [InlineData(new double[] { 50, 80, -10000, 60 }, -40, 100, -40, 80)]
+    [InlineData(new double[] { 0, 100, 50 }, 40, 60, 40, 60)]
+    public void AValuePastAnEndOfTheAxisFadesFromThatEnd(double[] values, double minimum, double maximum, double low, double high)
+    {
+        Assert.All([RenderFixed(chart => AddArea(chart, values), minimum, maximum), RenderFixed(chart => AddBars(chart, values), minimum, maximum)], cut =>
+        {
+            var gradient = cut.Find("linearGradient");
+            Assert.Equal([low, high], Ends(cut, gradient));
+            Assert.Equal(low < 0 ? 3 : 2, gradient.QuerySelectorAll("stop").Length);
+        });
+    }
+
+    [Theory]
+    [InlineData(new double[] { 500, 50, 80, 60, 700 }, 1.2, 1.8, 80)]
+    [InlineData(new double[] { 500, 50, 80, 60, 700 }, 1.2, 2.2, 80)]
+    [InlineData(new double[] { 500, 50, 80, 60, 700 }, 2.2, 2.8, 80)]
+    [InlineData(new double[] { 500, 50, 80, 60, 700 }, 2.2, 3.2, 700)]
+    [InlineData(new double[] { 500, 50, 80, 60, 700 }, 1, 3, 80)]
+    public void AnAreaCountsThePointsBesideTheView(double[] values, double from, double to, double expected)
+    {
+        var cut = RenderFixed(chart => AddArea(chart, values), 0, 1000, from, to);
+
+        Assert.Equal([0, expected], Ends(cut, cut.Find("linearGradient")));
+    }
+
+    [Theory]
+    [InlineData(false, 40)]
+    [InlineData(true, 90)]
+    public void APointWithoutAFillIsNotCounted(bool connect, double expected)
+    {
+        var cut = RenderFixed(chart => AddArea(chart, [10, 40, Double.NaN, 90, Double.NaN, 20, 30], series => series.Add(static p => p.ConnectNulls, connect)), 0, 1000);
+
+        Assert.Equal([0, expected], Ends(cut, cut.Find("linearGradient")));
+    }
+
+    [Fact]
+    public void AMissingValueBesideTheViewIsPassedOnlyWhenItIsConnected()
+    {
+        var connected = RenderFixed(static chart => AddArea(chart, [90, Double.NaN, Double.NaN, 40], static series => series.Add(static p => p.ConnectNulls, true)), 0, 1000, 1.2, 1.8);
+        var broken = RenderFixed(static chart => AddArea(chart, [90, Double.NaN, Double.NaN, 40]), 0, 1000, 1.2, 1.8);
+
+        Assert.Equal([0, 90], Ends(connected, connected.Find("linearGradient")));
+        Assert.Empty(broken.FindAll("linearGradient"));
+    }
+
+    [Fact]
+    public void APointCutOffByTheLongestGapIsNotCounted()
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        Sample[] items = [new(0, 10), new(1, 40), new(9, 90), new(17, 20), new(18, 30)];
+
+        var cut = RenderFixed(
+            chart => chart.AddChildContent<AreaSeries<Sample>>(series => series
+                .Add(static p => p.Items, items)
+                .Add(static p => p.X, x => start.AddMinutes(x.X))
+                .Add(static p => p.Y, static x => x.Value)
+                .Add(static p => p.MaxGap, TimeSpan.FromMinutes(2))),
+            0,
+            1000);
+
+        Assert.Equal([0, 40], Ends(cut, cut.Find("linearGradient")));
+    }
+
+    [Fact]
+    public void AnAreaWhoseXGoesBackCountsItsPartsInTheView()
+    {
+        Sample[] items = [new(4, 700), new(3, 60), new(1, 80), new(0, 500)];
+
+        var cut = RenderFixed(chart => AddItems(chart, items), 0, 1000, 1.2, 2);
+
+        Assert.Equal([0, 80], Ends(cut, cut.Find("linearGradient")));
+
+        static void AddItems(ComponentParameterCollectionBuilder<MusselChartView> chart, Sample[] items) => chart.AddChildContent<AreaSeries<Sample>>(series => series
+            .Add(static p => p.Items, items)
+            .Add(static p => p.XValue, static x => x.X)
+            .Add(static p => p.Y, static x => x.Value));
+    }
+
+    [Theory]
+    [InlineData(1.02, 3.2, 90)]
+    [InlineData(1.2, 3.2, 80)]
+    [InlineData(1.2, 3.98, 700)]
+    public void ABarCountsWhileAPartOfItIsInTheView(double from, double to, double expected)
+    {
+        var cut = RenderFixed(static chart => AddBars(chart, [500, 90, 80, 60, 700]), 0, 1000, from, to);
+
+        Assert.Equal([0, expected], Ends(cut, cut.Find("linearGradient")));
+    }
+
+    [Fact]
+    public void ABarBesideAnotherCountsAtItsOwnPlace()
+    {
+        var cut = RenderFixed(
+            static chart =>
+            {
+                AddBars(chart, [500, 90, 80]);
+                AddBars(chart, [500, 90, 80]);
+            },
+            0,
+            1000,
+            1.01,
+            2);
+
+        Assert.Equal([80, 90], cut.FindAll("linearGradient").Select(x => Ends(cut, x)[1]));
+    }
+
+    [Fact]
+    public void AnAreaFollowsAPointAddedInTheView()
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var buffer = new ChartRingBuffer<Sample>(10);
+        buffer.Push(new Sample(0, 20));
+        buffer.Push(new Sample(1, 40));
+        var cut = RenderChart(
+            parameters => parameters
+                .Add(static p => p.TimeZone, TimeZoneInfo.Utc)
+                .AddChildContent<DateTimeAxis>(axis => axis.Add(static p => p.Minimum, start).Add(static p => p.Maximum, start.AddSeconds(10)))
+                .AddChildContent<NumericAxis>(static axis => axis.Add(static p => p.Minimum, 0).Add(static p => p.Maximum, 100))
+                .AddChildContent<AreaSeries<Sample>>(series => series
+                    .Add(static p => p.Items, buffer)
+                    .Add(static p => p.X, x => start.AddSeconds(x.X))
+                    .Add(static p => p.Y, static x => x.Value)),
+            ChartFillMode.Gradient);
+        Assert.Equal([0, 40], Ends(cut, cut.Find("linearGradient")));
+
+        buffer.Push(new Sample(2, 80));
+        cut.Render();
+
+        Assert.Equal([0, 80], Ends(cut, cut.Find("linearGradient")));
+    }
+
+    [Fact]
+    public void AValueOfZeroIsAtTheBottomOfALogarithmicAxis()
+    {
+        var cut = RenderChart(
+            static parameters =>
+            {
+                parameters.AddChildContent<NumericAxis>(static axis => axis.Add(static p => p.ScaleDistribution, ChartScaleDistribution.Log).Add(static p => p.Minimum, 1).Add(static p => p.Maximum, 1000));
+                AddArea(parameters, [0, 100]);
+            },
+            ChartFillMode.Gradient);
+
+        Assert.Equal([0, 2], Ends(cut, cut.Find("linearGradient")));
+    }
+
     [Fact]
     public void GradientsOfTheChartsOfAPageHaveTheirOwnNames()
     {
@@ -314,6 +461,20 @@ public sealed class MusselChartFillTests : BunitContext
             Setup(series, values);
             setup?.Invoke(series);
         });
+
+    private IRenderedComponent<MusselChartView> RenderFixed(Action<ComponentParameterCollectionBuilder<MusselChartView>> setup, double minimum, double maximum, double? from = null, double? to = null) =>
+        RenderChart(
+            parameters =>
+            {
+                parameters.AddChildContent<NumericAxis>(axis => axis.Add(static p => p.Minimum, minimum).Add(static p => p.Maximum, maximum));
+                if (from is not null)
+                {
+                    parameters.AddChildContent<NumericXAxis>(axis => axis.Add(static p => p.Minimum, from).Add(static p => p.Maximum, to));
+                }
+
+                setup(parameters);
+            },
+            ChartFillMode.Gradient);
 
     private IRenderedComponent<MusselChartView> RenderChart(Action<ComponentParameterCollectionBuilder<MusselChartView>> setup, ChartFillMode mode = ChartFillMode.Solid) =>
         Render<MusselChartView>(parameters =>

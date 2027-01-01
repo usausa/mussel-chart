@@ -438,6 +438,89 @@ public sealed class MusselChartToneTests : BunitContext
     }
 
     [Theory]
+    [InlineData(Double.NaN)]
+    [InlineData(Double.PositiveInfinity)]
+    [InlineData(Double.NegativeInfinity)]
+    public void AnItemWithoutAColorValueHasTheColorOfItsSeriesUnderAThresholdForEveryValue(double missing)
+    {
+        ChartThreshold[] all = [new() { Value = Double.NegativeInfinity, Color = Middle }];
+        ChartThreshold[] steps = [.. all, new() { Value = 20, Color = High }];
+        var cut = RenderChart(parameters =>
+        {
+            AddBars(parameters, [30, 30, 30], series => series.Add(static p => p.Thresholds, steps).Add(static p => p.ColorValue, ColorOf));
+            AddBars(parameters, [30, 30, 30], series => series.Add(static p => p.Thresholds, all).Add(static p => p.ColorValue, ColorOf));
+            parameters.AddChildContent<ScatterSeries<Sample>>(series => Setup(series, Items([1, 2, 3])).Add(static p => p.Thresholds, steps).Add(static p => p.ColorValue, ColorOf));
+            parameters.AddChildContent<ScatterSeries<Sample>>(series => Setup(series, Items([1, 2, 3])).Add(static p => p.Thresholds, all).Add(static p => p.ColorValue, ColorOf));
+        });
+
+        var bars = cut.FindAll(".mussel-bars");
+        var markers = cut.FindAll(".mussel-markers");
+        Assert.Equal([Middle, Own, High], bars[0].QuerySelectorAll("rect").Select(static x => x.GetAttribute("fill")));
+        Assert.Equal([Middle, Own, Middle], bars[1].QuerySelectorAll("rect").Select(static x => x.GetAttribute("fill")));
+        Assert.Equal([Middle, Own, High], markers[0].QuerySelectorAll("circle").Select(static x => x.GetAttribute("fill")));
+        Assert.Equal([Middle, Own, Middle], markers[1].QuerySelectorAll("circle").Select(static x => x.GetAttribute("stroke")));
+        Assert.Equal([Own, Own, Own, Own], cut.Tip(1)!.Rows.Select(static x => x.Color));
+
+        double ColorOf(Sample item) => item.Second switch { 0 => 5, 1 => missing, _ => 25 };
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(Double.NaN, false)]
+    public void AGradientOfOneColorIsUsedWhileEveryBarHasAColorValue(double value, bool graded)
+    {
+        var cut = RenderChart(parameters =>
+        {
+            parameters.Add(static p => p.FillMode, ChartFillMode.Gradient);
+            AddBars(parameters, [30, 30, Double.NaN], series => series
+                .Add(static p => p.Thresholds, [new ChartThreshold { Value = Double.NegativeInfinity, Color = Middle }])
+                .Add(static p => p.ColorValue, x => x.Second == 0 ? value : x.Second == 1 ? 1 : Double.NaN));
+        });
+
+        Assert.Equal(graded ? 1 : 0, cut.FindAll("linearGradient").Count);
+        Assert.Equal(graded ? [null, null] : [Own, Middle], cut.FindAll(".mussel-bars rect").Select(static x => x.GetAttribute("fill")));
+    }
+
+    [Fact]
+    public void ABarAddedWithoutAColorValueHasTheColorOfItsSeries()
+    {
+        var buffer = new ChartRingBuffer<Sample>(10);
+        buffer.Push(new Sample(0, 30));
+        buffer.Push(new Sample(1, 30));
+        var cut = RenderChart(parameters => parameters.AddChildContent<BarSeries<Sample>>(series => series
+            .Add(static p => p.Items, buffer)
+            .Add(static p => p.X, static x => Start.AddSeconds(x.Second))
+            .Add(static p => p.Y, static x => x.Value)
+            .Add(static p => p.Color, Own)
+            .Add(static p => p.Thresholds, [new ChartThreshold { Value = Double.NegativeInfinity, Color = Middle }])
+            .Add(static p => p.ColorValue, static x => x.Second == 2 ? Double.NaN : 1)));
+        Assert.All(cut.FindAll(".mussel-bars rect"), static x => Assert.False(x.HasAttribute("fill")));
+
+        buffer.Push(new Sample(2, 30));
+        cut.Render();
+
+        Assert.Equal([Middle, Middle, Own], cut.FindAll(".mussel-bars rect").Select(static x => x.GetAttribute("fill")));
+    }
+
+    [Theory]
+    [InlineData(Double.NaN)]
+    [InlineData(Double.PositiveInfinity)]
+    public void ALastColorValueThatIsMissingGivesTheColorOfTheSeries(double missing)
+    {
+        var own = Draw(x => x.Second == 2 ? missing : 15);
+        var last = Draw(x => x.Second == 0 ? missing : 15);
+
+        Assert.Equal([Own, Own], [own.Find(".mussel-bars").GetAttribute("fill"), own.Tip(0)!.Rows[0].Color]);
+        Assert.Equal([Middle, Middle], [last.Find(".mussel-bars").GetAttribute("fill"), last.Tip(0)!.Rows[0].Color]);
+        Assert.All(last.FindAll(".mussel-bars rect"), static x => Assert.False(x.HasAttribute("fill")));
+
+        IRenderedComponent<MusselChartView> Draw(Func<Sample, double> color) => RenderChart(parameters => AddBars(parameters, [5, 5, 5], series => series
+            .Add(static p => p.Thresholds, Steps)
+            .Add(static p => p.ColorBy, ChartColorBy.Last)
+            .Add(static p => p.ColorValue, color)));
+    }
+
+    [Theory]
     [InlineData(ChartStackMode.Normal)]
     [InlineData(ChartStackMode.Percent)]
     public void AStackedBarIsColoredByTheValueAsItIs(ChartStackMode mode)
